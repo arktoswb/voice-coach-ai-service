@@ -1,0 +1,55 @@
+# REPO_ARCHITECTURE.md
+
+Where files go in this repo, including folders that do not exist yet. Do not create empty folders. When a new file needs a home, find it here.
+
+`CLAUDE.md` tells each session: read this file first, then `configs/versions.json`.
+
+This repo is the DB and API service. It has no frontend: the website and the analytics service are separate repos that call it.
+
+## Layout
+
+- `README.md`. Concise. What is included, what is not, how the repo can be useful.
+- `LICENSE`. MIT.
+- `.github/workflows/ci.yml`. Spellcheck, lint, format, type check, tests.
+- `CLAUDE.md`. Commands, session start and end routine, rules.
+- `REPO_ARCHITECTURE.md`. This file.
+- `pyproject.toml`, `uv.lock`, `.python-version`. Dependencies and tool settings (ruff, mypy, pytest, codespell).
+- `.env.example`. Every secret named in `configs/secrets.json`, empty. The real `.env` is never committed.
+- `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them.
+  - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Released versions stay compatible. Unreleased features need no compatibility. The client passes its version in every API call, and the service answers by the rules at the top of this file.
+  - `secrets.json`. Describes each secret. Values live in `.env`.
+  - `system/`. Server, DB, API, session, telemetry, etc.
+    - `server.json`. Host, port, CORS.
+    - `database.json`. DB URL. A SQLite file in `data/`.
+    - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
+  - `providers/`
+    - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
+    - `experiments.json`. A/B agent tests.
+  - `agents/`. One config per agent. System prompt, settings, input construction rules, etc.
+  - `services/`. Service-related configs. Most business logic is implemented by services.
+  - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
+- `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.
+  - `API_USER.md`. Endpoints for clients, with input and output examples.
+  - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
+  - `COACH_ARTIFACT_SCHEMA.md`
+  - `TELEMETRY.md`
+- `strategy_docs/`. Strategy, decisions and implementation plans.
+- `scripts/`
+  - `integration_tests/`
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable.
+  - `reports/`
+  - `call_agent/`. Run any agent by name.
+- `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts.
+- `danger_zone/`
+  - `DB_SQL_GUIDE.md`
+  - `CURL_GUIDE.md`
+- `data/`. Local SQLite DB file. Gitignored, created on first run.
+- `app/`. Source code: boilerplate that implements the configs.
+  - `main.py`. `create_app()` and the `serve` entry point.
+  - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), DB and session setup.
+  - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
+  - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
+  - `models/`. DB models.
+  - `schemas/`. Request and response models shared by several routers.
+- `migrations/`. DB migrations, starting from one clean initial migration.
+- `tests/`. Unit and API tests (pytest), mirroring `app/`.

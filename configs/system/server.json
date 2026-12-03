@@ -1,0 +1,9 @@
+{
+  "service_name": "voice-coach-ai-service",
+  "title": "Voice Coach AI service",
+  "host": "127.0.0.1",
+  "port": 8000,
+  "reload": true,
+  "cors_allow_origins": [],
+  "cors_allow_origin_regex": "https?://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?"
+}

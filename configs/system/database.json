@@ -1,0 +1,4 @@
+{
+  "description": "SQLite file in data/ (gitignored). Chosen over Postgres in docker-compose because the service runs on a local PC, analytics keeps its own DB and reads through the change feed, and installing needs no Docker. A relative sqlite path is resolved from the repo root.",
+  "url": "sqlite:///data/voice_coach.db"
+}
