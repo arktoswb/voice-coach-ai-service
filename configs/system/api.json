@@ -1,0 +1,29 @@
+{
+  "version_check": {
+    "client_version_header": "X-Client-Version",
+    "api_version_header": "X-API-Version",
+    "exempt_paths": ["/health", "/docs", "/redoc", "/openapi.json"],
+    "answers": {
+      "missing": {
+        "status": 400,
+        "code": "client_version_missing",
+        "message": "Send the client version in the X-Client-Version header."
+      },
+      "invalid": {
+        "status": 400,
+        "code": "client_version_invalid",
+        "message": "The client version must be MAJOR.MINOR.PATCH."
+      },
+      "unknown": {
+        "status": 400,
+        "code": "client_version_unknown",
+        "message": "This service does not know the client version."
+      },
+      "retired": {
+        "status": 426,
+        "code": "client_version_retired",
+        "message": "The client version is no longer supported. Update the client."
+      }
+    }
+  }
+}

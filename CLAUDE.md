@@ -1,0 +1,41 @@
+# CLAUDE.md
+
+Guidance for Claude Code sessions in this repo.
+
+## Session routine
+
+Start:
+
+1. Read `REPO_ARCHITECTURE.md`.
+2. Read `configs/versions.json`.
+
+End:
+
+1. Add what changed to the version in development in `configs/versions.json`: `changes`, and `compatibility` if it changes. Never edit a released version's entry except to retire it.
+2. Update every file in `integration_docs/` the change touches (endpoints, schemas, telemetry).
+3. Run all checks (below) and make them pass.
+
+## Commands
+
+```bash
+uv sync                      # install (also the dev tools)
+uv run serve                 # run at http://127.0.0.1:8000, reloads on change
+
+# All CI checks
+uv run codespell && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+
+uv run ruff check . --fix    # fix lint
+uv run ruff format .         # format
+uv run pytest tests/test_health.py::test_health -v   # one test
+```
+
+## Rules
+
+- Business logic lives in `configs/`. Code is boilerplate that implements configs. No loose constants in code: a value that could change goes in a config.
+- Code reads configs, `.env` and the environment only through `app/core/config.py`. Routers get the loaded config with the `ConfigDep` dependency from `app/core/deps.py`. A test fails if other code reads them directly.
+- A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`. Startup fails on a JSON file under `configs/` without one.
+- A new secret goes in three places: `configs/secrets.json`, the `Secrets` model, and `.env.example`. Tests check they agree. Read a secret with `config.secrets.require(name)`.
+- Every API call carries `X-Client-Version`. Released versions stay compatible: a change that would break a released client needs a new endpoint or a version-aware answer, not an edit.
+- No names, logos, texts, bundle ids or namespaces of the source product anywhere. Do not mention source features that were left out.
+- Port code from the source repos by reading it and rewriting it into this architecture. Never copy a file and trim it.
+- In docs and comments, use plain text and lists. No unicode or ASCII art, box-drawing characters or arrows.
