@@ -30,7 +30,7 @@ def versions() -> VersionsConfig:
     return VersionsConfig(
         rules=[],
         versions=[
-            _entry("0.1.0", VersionStatus.RETIRED),
+            _entry("0.1.0", VersionStatus.RELEASED),
             _entry("0.2.0", VersionStatus.RELEASED),
             _entry("0.3.0", VersionStatus.DEVELOPMENT),
         ],
@@ -45,7 +45,7 @@ def versions() -> VersionsConfig:
         ("1.0", "client_version_invalid"),
         ("v0.2.0", "client_version_invalid"),
         ("9.9.9", "client_version_unknown"),
-        ("0.1.0", "client_version_retired"),
+        ("0.1.0", None),
         ("0.2.0", None),
         ("0.3.0", None),
     ],
@@ -80,15 +80,13 @@ def test_accepted_client_passes(app_client: TestClient, config: AppConfig) -> No
     assert response.headers[check.api_version_header] == "0.3.0"
 
 
-def test_retired_client_told_to_upgrade(
-    app_client: TestClient, config: AppConfig
-) -> None:
+def test_unknown_client_rejected(app_client: TestClient, config: AppConfig) -> None:
     check = config.api.version_check
-    response = app_client.get("/ping", headers={check.client_version_header: "0.1.0"})
-    assert response.status_code == 426
+    response = app_client.get("/ping", headers={check.client_version_header: "0.0.9"})
+    assert response.status_code == 400
     error = response.json()["error"]
-    assert error["code"] == "client_version_retired"
-    assert error["accepted_versions"] == ["0.2.0", "0.3.0"]
+    assert error["code"] == "client_version_unknown"
+    assert error["accepted_versions"] == ["0.1.0", "0.2.0", "0.3.0"]
     assert response.headers[check.api_version_header] == "0.3.0"
 
 

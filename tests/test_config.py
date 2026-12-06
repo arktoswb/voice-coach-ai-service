@@ -62,7 +62,7 @@ def _version(version: str, status: str) -> dict[str, Any]:
         [_version("1.0", "development")],
         [{**_version("0.1.0", "released"), "released_on": None}],
     ],
-    ids=["order", "two-dev", "retired-after-released", "not-semver", "no-date"],
+    ids=["order", "two-dev", "unknown-status", "not-semver", "no-date"],
 )
 def test_versions_rules_enforced(
     configs_copy: Path, versions: list[dict[str, Any]]

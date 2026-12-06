@@ -9,7 +9,6 @@ from app.core.config import (
     VersionAnswer,
     VersionCheckConfig,
     VersionsConfig,
-    VersionStatus,
     parse_version,
 )
 
@@ -23,11 +22,8 @@ def check_client_version(
         return answers.missing
     if parse_version(client_version) is None:
         return answers.invalid
-    entry = versions.find(client_version)
-    if entry is None:
+    if versions.find(client_version) is None:
         return answers.unknown
-    if entry.status is VersionStatus.RETIRED:
-        return answers.retired
     return None
 
 

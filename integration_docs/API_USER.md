@@ -8,11 +8,10 @@ Every call sends the client's version in the `X-Client-Version` header, as `MAJO
 
 The service answers by the rules in `configs/versions.json`:
 
-- Released or in-development version: the call goes through.
+- Any version listed in `versions.json`, released or in development: the call goes through.
 - Header missing: `400`, code `client_version_missing`.
 - Not `MAJOR.MINOR.PATCH`: `400`, code `client_version_invalid`.
 - Not listed in `versions.json`: `400`, code `client_version_unknown`.
-- Retired: `426 Upgrade Required`, code `client_version_retired`.
 
 `GET /health`, `/docs`, `/redoc`, `/openapi.json` and CORS preflight requests need no version.
 

@@ -1,13 +1,13 @@
 {
   "rules": [
     "Versions are listed oldest first. Each version is MAJOR.MINOR.PATCH.",
-    "status is one of: development, released, retired.",
+    "status is one of: development, released.",
     "At most one version is in development, and it is the last entry. It is the version the service is building now.",
     "The service version is the last entry.",
-    "Clients send their version in every API call. The service accepts a client whose version is released or in development.",
+    "Clients send their version in every API call. The service accepts any listed version.",
     "A released version stays compatible: every later version keeps serving its clients as documented when it was released.",
     "A version in development promises no compatibility. Its features may change until it is released.",
-    "A retired version is answered with Upgrade Required. Only the oldest versions can be retired: no retired version comes after a released one.",
+    "To deprecate or remove behavior of a released version, a later version implements a deprecation mechanism and describes it in its compatibility field. Compatibility breaks only in those defined ways.",
     "A version that is not listed is unknown to this service and is rejected.",
     "Releasing: set status to released and released_on to the date, then add the next version in development."
   ],

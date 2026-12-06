@@ -45,7 +45,6 @@ class _Model(BaseModel):
 class VersionStatus(StrEnum):
     DEVELOPMENT = "development"
     RELEASED = "released"
-    RETIRED = "retired"
 
 
 def parse_version(text: str) -> tuple[int, int, int] | None:
@@ -93,10 +92,6 @@ class VersionsConfig(_Model):
         statuses = [v.status for v in self.versions]
         if VersionStatus.DEVELOPMENT in statuses[:-1]:
             raise ValueError("only the last version can be in development")
-        if VersionStatus.RELEASED in statuses:
-            first_released = statuses.index(VersionStatus.RELEASED)
-            if VersionStatus.RETIRED in statuses[first_released:]:
-                raise ValueError("a retired version cannot follow a released one")
         return self
 
     @property
@@ -108,9 +103,7 @@ class VersionsConfig(_Model):
 
     @property
     def accepted(self) -> list[str]:
-        return [
-            v.version for v in self.versions if v.status is not VersionStatus.RETIRED
-        ]
+        return [v.version for v in self.versions]
 
 
 # configs/secrets.json
@@ -183,7 +176,6 @@ class VersionAnswers(_Model):
     missing: VersionAnswer
     invalid: VersionAnswer
     unknown: VersionAnswer
-    retired: VersionAnswer
 
 
 class VersionCheckConfig(_Model):

@@ -18,11 +18,6 @@
         "status": 400,
         "code": "client_version_unknown",
         "message": "This service does not know the client version."
-      },
-      "retired": {
-        "status": 426,
-        "code": "client_version_retired",
-        "message": "The client version is no longer supported. Update the client."
       }
     }
   }
