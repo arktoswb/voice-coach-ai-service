@@ -1,0 +1,27 @@
+{
+  "rules": [
+    "Versions are listed oldest first. Each version is MAJOR.MINOR.PATCH.",
+    "status is one of: development, released.",
+    "At most one version is in development, and it is the last entry. It is the version the service is building now.",
+    "The service version is the last entry.",
+    "These are versions of this service's API. Clients have their own version lines. Every API call sends the API version the client was built against, and the service accepts any listed version.",
+    "A released version stays compatible: every later version keeps serving its clients as documented when it was released.",
+    "A version in development promises no compatibility. Its features may change until it is released.",
+    "To deprecate or remove behavior of a released version, a later version implements a deprecation mechanism and describes it in its compatibility field. Compatibility breaks only in those defined ways.",
+    "A version that is not listed is unknown to this service and is rejected.",
+    "Releasing: set status to released and released_on to the date, then add the next version in development."
+  ],
+  "versions": [
+    {
+      "version": "0.1.0",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "Repo scaffold: FastAPI service, typed config loader validated at startup, configs/secrets.json, CI with spellcheck, lint, format, type check and tests.",
+        "API version check: clients send X-API-Version, the API version they were built against, which the service checks by the rules in this file, and X-Client-Version, their own version, which is only recorded. Responses carry X-Service-API-Version.",
+        "GET /health."
+      ],
+      "compatibility": "In development. No compatibility promised until released."
+    }
+  ]
+}

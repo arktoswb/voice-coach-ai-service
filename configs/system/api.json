@@ -1,0 +1,25 @@
+{
+  "version_check": {
+    "requested_api_version_header": "X-API-Version",
+    "client_version_header": "X-Client-Version",
+    "service_api_version_header": "X-Service-API-Version",
+    "exempt_paths": ["/health", "/docs", "/redoc", "/openapi.json"],
+    "answers": {
+      "missing": {
+        "status": 400,
+        "code": "api_version_missing",
+        "message": "Send the API version the client was built against in the X-API-Version header."
+      },
+      "invalid": {
+        "status": 400,
+        "code": "api_version_invalid",
+        "message": "The API version must be MAJOR.MINOR.PATCH."
+      },
+      "unknown": {
+        "status": 400,
+        "code": "api_version_unknown",
+        "message": "This service does not know the requested API version."
+      }
+    }
+  }
+}
