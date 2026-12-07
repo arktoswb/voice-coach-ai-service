@@ -37,7 +37,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 - `strategy_docs/`. Strategy, decisions and implementation plans.
 - `scripts/`
   - `integration_tests/`
-  - `user_data_migration/`. Update all users' data instead of keeping old formats readable.
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/system/telemetry.json` changes. The analytics repo needs a matching script for its copy.
   - `reports/`
   - `call_agent/`. Run any agent by name.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts.
