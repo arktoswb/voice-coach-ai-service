@@ -123,7 +123,7 @@ The analytics in this project is built for small data. A real product would also
 - Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; clients do not repeat it.
 - Clients emit what only they see: screens, clicks, the coach player, voice commands, client errors.
 - New events, fields, screens, areas and enum values may be added at any time.
-- Stored events are not kept in old formats. A change to the catalog that existing events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy.
+- A change to the catalog that existing events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy.
 - Released clients keep sending the events they were built with. A change that would reject them needs a version-aware answer: accept the old form and convert it on ingest, or deprecate it by the rules in configs/versions.json.
 - Agent calls are not telemetry events. The agent call log records them.
 
