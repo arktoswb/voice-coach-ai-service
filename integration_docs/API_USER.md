@@ -76,7 +76,7 @@ X-Client-Version: 0.1.0
     {
       "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "event": "screen_viewed",
-      "client_system": {"client": "website", "device_type": "desktop", "browser": "Chrome"},
+      "client_system": {"client": "website", "device_type": "desktop", "browser": "chrome"},
       "time_user": "2026-12-07T10:15:02.300+01:00",
       "session_id": "s_8d2f",
       "user_id": "u_42",

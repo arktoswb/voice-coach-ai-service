@@ -23,7 +23,7 @@ The stored record, as the service keeps it:
   "time_user": "2026-12-07T10:15:02.300000+01:00",
   "user_id": "u_42",
   "session_id": "s_8d2f",
-  "client_system": {"client": "website", "device_type": "phone", "os": "iOS", "browser": "Safari"},
+  "client_system": {"client": "website", "device_type": "phone", "os": "ios", "browser": "safari"},
   "client_version": "0.1.0",
   "api_version": "0.1.0",
   "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
@@ -47,7 +47,7 @@ Content-Type: application/json
     {
       "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "event": "player_command",
-      "client_system": {"client": "website", "device_type": "phone", "os": "iOS", "browser": "Safari"},
+      "client_system": {"client": "website", "device_type": "phone", "os": "ios", "browser": "safari"},
       "time_user": "2026-12-07T10:15:02.300+01:00",
       "session_id": "s_8d2f",
       "user_id": "u_42",
@@ -217,9 +217,9 @@ Optional keys of `client_system`, next to the required `client`. Each client's o
 
 - `device_type` (enum: `desktop`, `phone`, `tablet`). The kind of device.
 - `device_model` (string). The device model, where the client can read it.
-- `os` (string). The operating system, such as macOS, Windows, iOS or Android.
+- `os` (enum: `windows`, `macos`, `linux`, `chromeos`, `ios`, `android`, `other`). The operating system. iPadOS counts as ios.
 - `os_version` (string). The operating system's version.
-- `browser` (string). The browser, for a web client.
+- `browser` (enum: `chrome`, `safari`, `firefox`, `edge`, `samsung_internet`, `opera`, `other`). The browser, for a web client. Browsers built on another engine count as themselves when the client can tell, otherwise as other.
 - `browser_version` (string). The browser's version.
 - `language` (string). The user's preferred language as a BCP 47 tag, such as en-US.
 - `screen_width` (integer). Screen width in CSS pixels or points.

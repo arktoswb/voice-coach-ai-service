@@ -111,9 +111,9 @@
   "client_system_fields": {
     "device_type": {"type": "enum", "values": ["desktop", "phone", "tablet"], "description": "The kind of device."},
     "device_model": {"type": "string", "description": "The device model, where the client can read it."},
-    "os": {"type": "string", "description": "The operating system, such as macOS, Windows, iOS or Android."},
+    "os": {"type": "enum", "values": ["windows", "macos", "linux", "chromeos", "ios", "android", "other"], "description": "The operating system. iPadOS counts as ios."},
     "os_version": {"type": "string", "description": "The operating system's version."},
-    "browser": {"type": "string", "description": "The browser, for a web client."},
+    "browser": {"type": "enum", "values": ["chrome", "safari", "firefox", "edge", "samsung_internet", "opera", "other"], "description": "The browser, for a web client. Browsers built on another engine count as themselves when the client can tell, otherwise as other."},
     "browser_version": {"type": "string", "description": "The browser's version."},
     "language": {"type": "string", "description": "The user's preferred language as a BCP 47 tag, such as en-US."},
     "screen_width": {"type": "integer", "description": "Screen width in CSS pixels or points."},

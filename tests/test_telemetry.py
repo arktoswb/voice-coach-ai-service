@@ -19,7 +19,7 @@ from app.services.telemetry.events import (
 from app.services.telemetry.store import TelemetryStore, emit
 
 PARTS = {"state_before", "state_after", "data"}
-SYSTEM = {"client": "website", "device_type": "phone", "browser": "Safari"}
+SYSTEM = {"client": "website", "device_type": "phone", "browser": "safari"}
 
 
 @pytest.fixture
@@ -462,3 +462,12 @@ def test_client_system_with_only_client_is_valid(
 ) -> None:
     response = _send(client, headers, _event(client_system={"client": "website"}))
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("field", ["os", "browser"])
+def test_free_text_os_or_browser_rejected(
+    client: TestClient, headers: dict[str, str], field: str
+) -> None:
+    response = _send(client, headers, _event(client_system={**SYSTEM, field: "iOS"}))
+    assert response.status_code == 422
+    assert f"client_system.{field} must be one of" in str(response.json())
