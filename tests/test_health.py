@@ -10,6 +10,6 @@ def test_health(client: TestClient, config: AppConfig, current_version: str) -> 
     assert body["status"] == "ok"
     assert body["service"] == config.server.service_name
     assert body["api_version"] == current_version
-    assert response.headers[config.api.version_check.api_version_header] == (
+    assert response.headers[config.api.version_check.service_api_version_header] == (
         current_version
     )

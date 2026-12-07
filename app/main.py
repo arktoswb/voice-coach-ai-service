@@ -24,7 +24,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=[check.api_version_header],
+        expose_headers=[check.service_api_version_header],
     )
 
     app.include_router(health.router, tags=["health"])

@@ -179,8 +179,9 @@ class VersionAnswers(_Model):
 
 
 class VersionCheckConfig(_Model):
+    requested_api_version_header: str
     client_version_header: str
-    api_version_header: str
+    service_api_version_header: str
     exempt_paths: list[str]
     answers: VersionAnswers
 
