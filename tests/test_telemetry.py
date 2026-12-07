@@ -405,3 +405,19 @@ def test_accepted_events_are_not_logged(
     with caplog.at_level(logging.ERROR, logger="app.routers.telemetry"):
         _send(client, headers, _event())
     assert caplog.records == []
+
+
+@pytest.mark.parametrize("separator", [" ", " ", "\x85", "\r", "\n"])
+def test_store_reads_text_with_line_separators(
+    client: TestClient,
+    headers: dict[str, str],
+    telemetry_store: TelemetryStore,
+    separator: str,
+) -> None:
+    heard = f"next{separator}step"
+    data = {"artifact_id": "a1", "command": "next", "input": "voice"}
+    event = _event(data={**data, "heard_text": heard})
+    assert _send(client, headers, event, _event()).status_code == 200
+    records = telemetry_store.read()
+    assert len(records) == 2
+    assert records[0].data["heard_text"] == heard

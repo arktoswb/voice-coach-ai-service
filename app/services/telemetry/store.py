@@ -28,7 +28,9 @@ class TelemetryStore:
     def read(self) -> list[TelemetryRecord]:
         if not self.path.exists():
             return []
-        lines = self.path.read_text(encoding="utf-8").splitlines()
+        # Split on the newline append() writes, not splitlines(): JSON keeps
+        # characters such as U+2028 unescaped inside strings.
+        lines = self.path.read_text(encoding="utf-8").split("\n")
         return [TelemetryRecord.model_validate_json(line) for line in lines if line]
 
 
