@@ -22,6 +22,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `server.json`. Host, port, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
+    - `telemetry.json`. The telemetry contract: closed list of events, envelope, request headers, where accepted events are stored. `integration_docs/TELEMETRY.md` is generated from it.
   - `providers/`
     - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.
@@ -32,7 +33,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
   - `COACH_ARTIFACT_SCHEMA.md`
-  - `TELEMETRY.md`
+  - `TELEMETRY.md`. Hand-written intro and a catalog generated from `configs/system/telemetry.json` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
 - `scripts/`
   - `integration_tests/`
@@ -49,6 +50,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), DB and session setup.
   - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
+    - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
   - `models/`. DB models.
   - `schemas/`. Request and response models shared by several routers.
 - `migrations/`. DB migrations, starting from one clean initial migration.

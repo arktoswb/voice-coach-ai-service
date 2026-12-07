@@ -1,0 +1,588 @@
+# Telemetry
+
+One telemetry contract for every repo: the service and the website emit only the events listed here, in one envelope. The source of truth is `configs/system/telemetry.json`. The catalog below is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
+
+## How an event looks
+
+Every event has three parts next to the envelope:
+
+- `state_before`: the state when the event happened, such as the open screen and the player's settings. `screen` names the screen when the event lists screens.
+- `state_after`: the state the event led to, such as the screen it opened or the player state after a command. Absent when the event does not change state.
+- `data`: what the event is about, such as the artifact id or the command given.
+
+Each part may hold only the fields the event lists. Required fields must be there. Anything else is rejected.
+
+The stored record, as the service keeps it:
+
+```json
+{
+  "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
+  "event": "player_command",
+  "emitter": "website",
+  "time_server": "2026-12-07T09:15:02.481000Z",
+  "time_user": "2026-12-07T10:15:02.300000+01:00",
+  "user_id": "u_42",
+  "session_id": "s_8d2f",
+  "client_kind": "website",
+  "client_version": "0.1.0",
+  "api_version": "0.1.0",
+  "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
+  "state_after": {"player_state": "paused", "step_index": 3},
+  "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
+}
+```
+
+## Sending events: POST /telemetry/events
+
+The website sends the events it emits in batches. The usual `X-API-Version` and `X-Client-Version` headers apply. Each event carries the envelope fields marked "from client" required or optional below, and never the ones marked never: the service sets `emitter`, `time_server`, `client_version` and `api_version` itself.
+
+```http
+POST /telemetry/events
+X-API-Version: 0.1.0
+X-Client-Version: 0.1.0
+Content-Type: application/json
+
+{
+  "events": [
+    {
+      "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
+      "event": "player_command",
+      "client_kind": "website",
+      "time_user": "2026-12-07T10:15:02.300+01:00",
+      "session_id": "s_8d2f",
+      "user_id": "u_42",
+      "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
+      "state_after": {"player_state": "paused", "step_index": 3},
+      "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
+    },
+    {
+      "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
+      "event": "button_clicked",
+      "client_kind": "website",
+      "time_user": "2026-12-07T10:15:04.000+01:00",
+      "session_id": "s_8d2f",
+      "user_id": "u_42"
+    }
+  ]
+}
+```
+
+Each event is checked on its own. Valid events are stored even when others in the batch are rejected. The answer is `200` when every event was accepted and `422` when any was rejected:
+
+```json
+{
+  "accepted": ["0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10"],
+  "rejected": [
+    {
+      "index": 1,
+      "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
+      "errors": ["unknown event 'button_clicked'"]
+    }
+  ]
+}
+```
+
+Do not resend after either answer: accepted events are stored, and rejected ones never will be. A rejected event is a bug in the client. Resend only when the request itself failed, with the same `event_id`s, so duplicates can be dropped.
+
+More events in one request than the config allows: `413`, code `telemetry_too_many_events`.
+
+Until the service has login sessions, the client sends `user_id`. With sessions, the service will take it from the session.
+
+## Server events
+
+The service emits its own events while it handles a request, through the same check. It takes `client_kind`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
+
+## Mapping to a third-party analytics tool later
+
+The analytics in this project is built for small data. A real product would also send these events to a third-party tool such as Amplitude, Mixpanel, PostHog or Google Analytics. The contract is made so that this is a forwarding job, not a redesign:
+
+- `event` becomes the tool's event name as it is. Names are short snake_case and stable, which every tool accepts.
+- `user_id` becomes the tool's user id (identify call). `session_id` becomes its session id where the tool lets you set one.
+- `time_user` becomes the event time. Keep `time_server` as a property for clock skew checks.
+- `event_id` becomes the tool's deduplication id (insert id), so retries do not double count.
+- `state_before`, `state_after` and `data` are flat, so they become event properties with a prefix: `before_screen`, `after_player_state`, `artifact_id`. Prefix only the state parts and keep data fields as they are.
+- `client_kind`, `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
+- `screen_viewed` can also be sent as the tool's own screen or page view event.
+- Areas group events into the tool's categories or dashboards.
+- Properties stay within the usual tool limits: no event has more than a few fields. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
+- Forward from one place, the service's store, which holds both server and website events. The closed list means the tool's tracking plan can be generated from `configs/system/telemetry.json` the same way as this doc.
+
+<!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit by hand. -->
+
+## Rules
+
+- Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; the website does not repeat it.
+- The website emits what only it sees: screens, clicks, the coach player, voice commands, client errors.
+- An event, field, screen, area or enum value that a released API version lists is never removed or renamed, and an optional field never becomes required. New ones may be added. A new required field goes on a new event.
+- Agent calls are not telemetry events. The agent call log records them.
+
+## Emitters
+
+- `server`: This service, while handling a request. Takes the client kind, session id and user time from the request headers.
+- `website`: The web client. Sends its events to POST /telemetry/events.
+
+## Envelope
+
+- `event_id` (UUID; from client: required). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate.
+- `event` (event name; from client: required). One of the events below.
+- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and the client kind for events it receives.
+- `time_server` (datetime, UTC; from client: never). Set by the service when it emits or receives the event.
+- `time_user` (datetime with UTC offset, nullable; from client: required). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it.
+- `user_id` (string, nullable; from client: optional). The logged-in user. Null before login.
+- `session_id` (string, nullable; from client: required). One visit: made by the website when a browser tab opens it, and kept across page refreshes in that tab. Not the login session. Server events take it from the X-Session-Id header and are null without it.
+- `client_kind` (website, nullable; from client: required). The kind of client the event comes from. Server events take it from the X-Client-Kind header and are null without it.
+- `client_version` (string, nullable; from client: never). The client's own version. The service takes it from the X-Client-Version header.
+- `api_version` (MAJOR.MINOR.PATCH; from client: never). The API version the client was built against. The service takes it from the X-API-Version header.
+
+## Request headers
+
+Clients send these on every API call, next to `X-API-Version` and `X-Client-Version`. Server events take their envelope from them.
+
+- `X-Client-Kind`: `client_kind`
+- `X-Session-Id`: `session_id`
+- `X-Client-Time`: `time_user`
+
+## Areas
+
+- `app`: Starting the app, moving between screens, client errors.
+- `users`: Register, log in, log out.
+- `settings`: Theme and coach voice.
+- `artifacts`: Coach artifacts: create by hand, edit, delete, AI permission.
+- `ai`: Create and remake an artifact with AI.
+- `player`: The coach player and voice commands.
+- `session_log`: Finished coach sessions.
+- `feedback`: Feature requests and contact messages.
+
+## Screens
+
+- `login`: Pick an existing user or type a name to register.
+- `artifact_list`: The user's artifacts. When empty, it shows the example prompts.
+- `create`: The box where the user describes a new artifact for AI to create.
+- `artifact`: One open artifact: its steps, the remake box and the AI permission switch.
+- `artifact_edit`: Manual edit of an artifact's title, steps and settings.
+- `player`: The coach player.
+- `session_log`: The list of finished coach sessions.
+- `settings`: Theme picker and coach voice picker.
+- `feature_request`: The feature request form.
+- `contact_message`: The contact message form.
+
+## Fields
+
+Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
+
+- `artifact_id` (string). An artifact's id.
+- `session_log_id` (string). A Session Log row's id.
+- `task_id` (string). A create or remake task's id.
+- `example_prompt_id` (string). An example prompt's id from the content config.
+- `voice_id` (string). A coach voice's id from the voice catalog.
+- `theme` (string). A color theme's id.
+- `step_count` (integer). Number of steps in the artifact.
+- `step_index` (integer). Index of the current step, from 0.
+- `steps_done` (integer). Number of steps finished in a coach session.
+- `duration_ms` (integer). Duration in milliseconds.
+- `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact.
+- `message` (string, at most 10000 characters). The text of a feature request or contact message.
+- `heard_text` (string, at most 500 characters). What speech recognition heard.
+- `error_message` (string, at most 1000 characters). A human-readable error message.
+- `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given.
+- `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one.
+- `shuffle` (boolean). Playlist setting: play the steps in shuffled order.
+- `random` (boolean). Playlist setting: pick each next step at random.
+- `repeat` (boolean). Playlist setting: start again after the last step.
+- `restored` (boolean). Whether the website returned to the screen the user was on before.
+- `error_code` (string). A short machine-readable error code.
+- `player_state` (enum: `playing`, `paused`). Whether the coach player is playing or paused.
+- `command` (enum: `pause`, `resume`, `repeat`, `next`, `done`, `extra`, `exit`). A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.
+- `input` (enum: `button`, `voice`). How the user gave a command.
+- `origin` (enum: `manual`, `ai`). Whether the user wrote the change by hand or AI made it.
+- `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended.
+- `finish_reason` (enum: `completed`, `exited`). Whether the coach session reached the end or the user left it.
+- `issue` (enum: `microphone_denied`, `speech_recognition_unsupported`, `audio_autoplay_blocked`, `speech_audio_failed`). A problem that stops voice from working in the player. The buttons keep working.
+
+## Events
+
+### Area `app`
+
+#### `app_opened`
+
+The website page loaded or was refreshed.
+
+- Emitted by: `website`
+- `user_id`: may be null
+- State before: none
+- State after:
+  - `screen`: any screen
+  - Required: none
+  - Optional: `artifact_id`
+- Data:
+  - Required: `restored`
+  - Optional: none
+
+#### `screen_viewed`
+
+The user moved from one screen to another.
+
+- Emitted by: `website`
+- `user_id`: may be null
+- State before:
+  - `screen`: any screen
+  - Required: none
+  - Optional: `artifact_id`
+- State after:
+  - `screen`: any screen
+  - Required: none
+  - Optional: `artifact_id`
+- Data:
+  - Required: none
+  - Optional: none
+
+#### `client_error`
+
+The client hit an error it showed to the user or recovered from.
+
+- Emitted by: `website`
+- `user_id`: may be null
+- State before:
+  - `screen`: any screen
+  - Required: none
+  - Optional: `artifact_id`
+- State after: none
+- Data:
+  - Required: `error_code`
+  - Optional: `error_message`
+
+### Area `users`
+
+#### `user_registered`
+
+A new user was created by typing a name. Also counts as a login.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: none
+  - Optional: none
+
+#### `user_logged_in`
+
+An existing user logged in.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: none
+  - Optional: none
+
+#### `user_logged_out`
+
+The user logged out.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: none
+  - Optional: none
+
+### Area `settings`
+
+#### `settings_changed`
+
+The user saved new settings.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before:
+  - Required: `theme`, `voice_id`
+  - Optional: none
+- State after:
+  - Required: `theme`, `voice_id`
+  - Optional: none
+- Data:
+  - Required: none
+  - Optional: none
+
+#### `voice_previewed`
+
+The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `settings`
+  - Required: `voice_id`
+  - Optional: none
+- State after: none
+- Data:
+  - Required: `voice_id`
+  - Optional: none
+
+### Area `artifacts`
+
+#### `artifact_created`
+
+An artifact was saved for the first time, by hand or by a create task.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `artifact_id`, `origin`, `step_count`
+  - Optional: `task_id`
+
+#### `artifact_updated`
+
+An artifact was changed, by a manual edit or by a remake task.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before:
+  - Required: `step_count`
+  - Optional: none
+- State after:
+  - Required: `step_count`
+  - Optional: none
+- Data:
+  - Required: `artifact_id`, `origin`
+  - Optional: `task_id`
+
+#### `artifact_deleted`
+
+The user deleted an artifact.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `artifact_id`
+  - Optional: none
+
+#### `artifact_ai_access_changed`
+
+The user turned the AI permission of an artifact on or off.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before:
+  - Required: `ai_can_read`
+  - Optional: none
+- State after:
+  - Required: `ai_can_read`
+  - Optional: none
+- Data:
+  - Required: `artifact_id`
+  - Optional: none
+
+### Area `ai`
+
+#### `example_prompt_picked`
+
+The user picked an example prompt, which opens the create box filled with it.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `artifact_list`
+  - Required: none
+  - Optional: none
+- State after:
+  - `screen`: `create`
+  - Required: none
+  - Optional: none
+- Data:
+  - Required: `example_prompt_id`
+  - Optional: none
+
+#### `create_requested`
+
+The user asked AI to create an artifact. The task starts.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `task_id`, `prompt`, `context_artifact_count`
+  - Optional: none
+
+#### `create_finished`
+
+A create task ended. On success, artifact_id is the new artifact.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `task_id`, `task_status`, `duration_ms`
+  - Optional: `artifact_id`, `error_code`, `error_message`
+
+#### `remake_requested`
+
+The user asked AI to remake an open artifact. The task starts.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `task_id`, `artifact_id`, `prompt`, `context_artifact_count`
+  - Optional: none
+
+#### `remake_finished`
+
+A remake task ended.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `task_id`, `artifact_id`, `task_status`, `duration_ms`
+  - Optional: `error_code`, `error_message`
+
+### Area `player`
+
+#### `player_started`
+
+The user started the coach player on an artifact. state_before holds the playlist settings it starts with.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `artifact`
+  - Required: `shuffle`, `random`, `repeat`
+  - Optional: none
+- State after:
+  - `screen`: `player`
+  - Required: none
+  - Optional: none
+- Data:
+  - Required: `artifact_id`, `step_count`
+  - Optional: none
+
+#### `player_command`
+
+The player took a command, from a button or by voice. heard_text is what was heard for a voice command.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `player`
+  - Required: `player_state`, `step_index`
+  - Optional: none
+- State after:
+  - Required: `player_state`, `step_index`
+  - Optional: none
+- Data:
+  - Required: `artifact_id`, `command`, `input`
+  - Optional: `heard_text`
+
+#### `voice_command_unmatched`
+
+Speech recognition heard something in the player that matched no command.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `player`
+  - Required: `player_state`, `step_index`
+  - Optional: none
+- State after: none
+- Data:
+  - Required: `artifact_id`, `heard_text`
+  - Optional: none
+
+#### `player_issue`
+
+Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `player`
+  - Required: none
+  - Optional: none
+- State after: none
+- Data:
+  - Required: `artifact_id`, `issue`
+  - Optional: none
+
+#### `player_finished`
+
+A coach session ended, at the last step or because the user left the player.
+
+- Emitted by: `website`
+- `user_id`: required
+- State before:
+  - `screen`: `player`
+  - Required: `step_index`
+  - Optional: none
+- State after:
+  - `screen`: any screen
+  - Required: none
+  - Optional: none
+- Data:
+  - Required: `artifact_id`, `finish_reason`, `duration_ms`, `steps_done`, `step_count`
+  - Optional: none
+
+### Area `session_log`
+
+#### `session_logged`
+
+A finished coach session was saved to the Session Log.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `session_log_id`, `artifact_id`, `duration_ms`, `steps_done`
+  - Optional: none
+
+#### `session_log_deleted`
+
+The user deleted a Session Log row.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `session_log_id`
+  - Optional: none
+
+### Area `feedback`
+
+#### `feature_request_submitted`
+
+The user sent a feature request.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `message`
+  - Optional: none
+
+#### `contact_message_submitted`
+
+The user sent a contact message. Also allowed before login.
+
+- Emitted by: `server`
+- `user_id`: may be null
+- State before: none
+- State after: none
+- Data:
+  - Required: `message`
+  - Optional: none
+
+<!-- END GENERATED -->

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import CONFIGS_DIR, AppConfig, load_config
 from app.main import create_app
+from app.services.telemetry.store import TelemetryStore
 
 
 @pytest.fixture
@@ -15,8 +16,14 @@ def config() -> AppConfig:
 
 
 @pytest.fixture
-def client(config: AppConfig) -> TestClient:
-    return TestClient(create_app(config))
+def telemetry_store(tmp_path: Path) -> TelemetryStore:
+    """A telemetry store in a temp folder, so tests never write to data/."""
+    return TelemetryStore(tmp_path / "telemetry.jsonl")
+
+
+@pytest.fixture
+def client(config: AppConfig, telemetry_store: TelemetryStore) -> TestClient:
+    return TestClient(create_app(config, telemetry_store))
 
 
 @pytest.fixture

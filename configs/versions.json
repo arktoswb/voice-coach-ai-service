@@ -19,7 +19,9 @@
       "changes": [
         "Repo scaffold: FastAPI service, typed config loader validated at startup, configs/secrets.json, CI with spellcheck, lint, format, type check and tests.",
         "API version check: clients send X-API-Version, the API version they were built against, which the service checks by the rules in this file, and X-Client-Version, their own version, which is only recorded. Responses carry X-Service-API-Version.",
-        "GET /health."
+        "GET /health.",
+        "Telemetry contract in configs/system/telemetry.json: the closed list of events with emitters, state before and after, and fields, one envelope for all events, and request headers X-Client-Kind, X-Session-Id and X-Client-Time that clients send on every call. integration_docs/TELEMETRY.md is generated from it with uv run telemetry-doc and checked by a test.",
+        "POST /telemetry/events: clients send batches of events. Each event is checked against the config; matching events are stored, the rest are rejected with reasons. Server events go through the same check. Events are stored in data/telemetry.jsonl until the service has a database."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

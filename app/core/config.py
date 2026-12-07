@@ -12,7 +12,7 @@ import re
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -190,6 +190,184 @@ class ApiConfig(_Model):
     version_check: VersionCheckConfig
 
 
+# configs/system/telemetry.json
+
+
+def _resolve(path: str) -> Path:
+    """A path from a config, made absolute from the repo root when relative."""
+    resolved = Path(path)
+    return resolved if resolved.is_absolute() else REPO_ROOT / resolved
+
+
+class TelemetryEmitter(_Model):
+    name: str
+    description: str
+    is_client: bool
+
+
+class FromClient(StrEnum):
+    REQUIRED = "required"
+    OPTIONAL = "optional"
+    NEVER = "never"
+
+
+class TelemetryEnvelopeField(_Model):
+    name: str
+    type: str
+    nullable: bool
+    from_client: FromClient
+    description: str
+
+
+class TelemetryRequestHeaders(_Model):
+    client_kind: str
+    session_id: str
+    time_user: str
+
+
+class TelemetryIngest(_Model):
+    max_events_per_request: int = Field(ge=1)
+    store_file: str
+    too_many_events: VersionAnswer
+
+    @property
+    def store_path(self) -> Path:
+        return _resolve(self.store_file)
+
+
+class TelemetryFieldType(StrEnum):
+    STRING = "string"
+    INTEGER = "integer"
+    BOOLEAN = "boolean"
+    ENUM = "enum"
+
+
+class TelemetryField(_Model):
+    type: TelemetryFieldType
+    values: list[str] | None = None
+    max_length: int | None = Field(default=None, ge=1)
+    description: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.max_length is not None and self.type is not TelemetryFieldType.STRING:
+            raise ValueError("only a string field has max_length")
+        is_enum = self.type is TelemetryFieldType.ENUM
+        if is_enum and not self.values:
+            raise ValueError("an enum field needs values")
+        if not is_enum and self.values is not None:
+            raise ValueError("only an enum field has values")
+        return self
+
+
+class TelemetryFields(_Model):
+    """The fields of one part of an event: which must be sent, which may be."""
+
+    required: list[str]
+    optional: list[str]
+
+    @property
+    def names(self) -> list[str]:
+        return [*self.required, *self.optional]
+
+
+# A state's screens: a list of screen names, or any screen.
+ANY_SCREEN = "any"
+
+
+class TelemetryState(TelemetryFields):
+    """State before or after an event. With screens, the state names its screen."""
+
+    screens: list[str] | Literal["any"] | None = None
+
+
+class TelemetryEventSpec(_Model):
+    name: str
+    area: str
+    description: str
+    emitted_by: list[str] = Field(min_length=1)
+    requires_user: bool
+    state_before: TelemetryState | None
+    state_after: TelemetryState | None
+    data: TelemetryFields
+
+    @property
+    def parts(self) -> dict[str, TelemetryFields | None]:
+        return {
+            "state_before": self.state_before,
+            "state_after": self.state_after,
+            "data": self.data,
+        }
+
+
+class TelemetryConfig(_Model):
+    description: str
+    rules: list[str]
+    event_name_pattern: str
+    max_string_length: int = Field(ge=1)
+    emitters: list[TelemetryEmitter]
+    envelope: list[TelemetryEnvelopeField]
+    request_headers: TelemetryRequestHeaders
+    ingest: TelemetryIngest
+    doc_file: str
+    areas: dict[str, str]
+    screens: dict[str, str]
+    fields: dict[str, TelemetryField]
+    events: list[TelemetryEventSpec]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if sum(not e.is_client for e in self.emitters) != 1:
+            raise ValueError("exactly one emitter is the server (is_client false)")
+        if "screen" in self.fields:
+            raise ValueError("'screen' is reserved for the screen of a state")
+        pattern = re.compile(self.event_name_pattern)
+        names = [e.name for e in self.events]
+        if len(set(names)) != len(names):
+            raise ValueError("event names must be unique")
+        emitters = {e.name for e in self.emitters}
+        for event in self.events:
+            where = f"event {event.name}"
+            if not pattern.match(event.name):
+                raise ValueError(f"{where}: name does not match event_name_pattern")
+            if event.area not in self.areas:
+                raise ValueError(f"{where}: unknown area {event.area!r}")
+            if unknown := set(event.emitted_by) - emitters:
+                raise ValueError(f"{where}: unknown emitters {sorted(unknown)}")
+            for part_name, part in event.parts.items():
+                if part is None:
+                    continue
+                if set(part.required) & set(part.optional):
+                    raise ValueError(f"{where}: {part_name} lists a field twice")
+                if unknown := set(part.names) - set(self.fields):
+                    raise ValueError(
+                        f"{where}: {part_name} uses unknown fields {sorted(unknown)}"
+                    )
+                screens = getattr(part, "screens", None)
+                if isinstance(screens, list) and (
+                    unknown := set(screens) - set(self.screens)
+                ):
+                    raise ValueError(
+                        f"{where}: {part_name} uses unknown screens {sorted(unknown)}"
+                    )
+        return self
+
+    @property
+    def server_emitter(self) -> str:
+        return next(e.name for e in self.emitters if not e.is_client)
+
+    @property
+    def client_kinds(self) -> list[str]:
+        return [e.name for e in self.emitters if e.is_client]
+
+    def find(self, name: str) -> TelemetryEventSpec | None:
+        return next((e for e in self.events if e.name == name), None)
+
+    @property
+    def doc_path(self) -> Path:
+        return _resolve(self.doc_file)
+
+
 # The whole config
 
 
@@ -199,6 +377,7 @@ class AppConfig(_Model):
     server: ServerConfig
     database: DatabaseConfig
     api: ApiConfig
+    telemetry: TelemetryConfig
     secrets: Secrets
 
 
@@ -210,6 +389,7 @@ CONFIG_FILES: dict[str, tuple[str, type[_Model]]] = {
     "server": ("system/server.json", ServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
+    "telemetry": ("system/telemetry.json", TelemetryConfig),
 }
 
 
