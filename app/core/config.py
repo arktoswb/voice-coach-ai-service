@@ -221,7 +221,7 @@ class TelemetryEnvelopeField(_Model):
 
 
 class TelemetryRequestHeaders(_Model):
-    client_kind: str
+    client_system: str
     session_id: str
     time_user: str
 
@@ -309,6 +309,7 @@ class TelemetryConfig(_Model):
     emitters: list[TelemetryEmitter]
     envelope: list[TelemetryEnvelopeField]
     request_headers: TelemetryRequestHeaders
+    client_system_fields: dict[str, TelemetryField]
     ingest: TelemetryIngest
     doc_file: str
     areas: dict[str, str]
@@ -324,6 +325,8 @@ class TelemetryConfig(_Model):
             raise ValueError("at least one emitter is a client (is_client true)")
         if "screen" in self.fields:
             raise ValueError("'screen' is reserved for the screen of a state")
+        if "client" in self.client_system_fields:
+            raise ValueError("'client' is reserved for the client of client_system")
         pattern = re.compile(self.event_name_pattern)
         names = [e.name for e in self.events]
         if len(set(names)) != len(names):
@@ -360,8 +363,9 @@ class TelemetryConfig(_Model):
         return next(e.name for e in self.emitters if not e.is_client)
 
     @property
-    def client_kinds(self) -> list[str]:
-        """Names of the emitters that are clients, the values of client_kind."""
+    def client_emitters(self) -> list[str]:
+        """Names of the emitters that are clients, the values of
+        client_system.client."""
         return [e.name for e in self.emitters if e.is_client]
 
     def find(self, name: str) -> TelemetryEventSpec | None:

@@ -8,6 +8,7 @@ of date.
 from app.core.config import (
     ANY_SCREEN,
     TelemetryConfig,
+    TelemetryField,
     TelemetryFields,
     TelemetryState,
     load_config,
@@ -35,6 +36,15 @@ def _part(label: str, part: TelemetryFields | None) -> list[str]:
     return lines
 
 
+def _field(name: str, field: TelemetryField) -> str:
+    kind = field.type.value
+    if field.values:
+        kind += ": " + ", ".join(f"`{v}`" for v in field.values)
+    if field.max_length:
+        kind += f", at most {field.max_length} characters"
+    return f"- `{name}` ({kind}). {field.description}"
+
+
 def render_catalog(telemetry: TelemetryConfig) -> str:
     lines = ["## Rules", ""]
     lines += [f"- {rule}" for rule in telemetry.rules]
@@ -58,7 +68,7 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         "Clients send these on every API call, next to `X-API-Version` and "
         "`X-Client-Version`. Server events take their envelope from them.",
         "",
-        f"- `{headers.client_kind}`: `client_kind`",
+        f"- `{headers.client_system}`: `client_system`, as JSON",
         f"- `{headers.session_id}`: `session_id`",
         f"- `{headers.time_user}`: `time_user`",
     ]
@@ -77,13 +87,17 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         "the field says otherwise. Integers are 0 or more.",
         "",
     ]
-    for name, field in telemetry.fields.items():
-        kind = field.type.value
-        if field.values:
-            kind += ": " + ", ".join(f"`{v}`" for v in field.values)
-        if field.max_length:
-            kind += f", at most {field.max_length} characters"
-        lines.append(f"- `{name}` ({kind}). {field.description}")
+    lines += [_field(n, f) for n, f in telemetry.fields.items()]
+
+    lines += [
+        "",
+        "## Client system fields",
+        "",
+        "Optional keys of `client_system`, next to the required `client`. "
+        "Each client's own config picks which of them it collects.",
+        "",
+    ]
+    lines += [_field(n, f) for n, f in telemetry.client_system_fields.items()]
 
     lines += ["", "## Events", ""]
     for area in telemetry.areas:

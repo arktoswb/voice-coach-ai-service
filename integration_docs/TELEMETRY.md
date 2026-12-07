@@ -23,7 +23,7 @@ The stored record, as the service keeps it:
   "time_user": "2026-12-07T10:15:02.300000+01:00",
   "user_id": "u_42",
   "session_id": "s_8d2f",
-  "client_kind": "website",
+  "client_system": {"client": "website", "device_type": "phone", "os": "iOS", "browser": "Safari"},
   "client_version": "0.1.0",
   "api_version": "0.1.0",
   "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
@@ -47,7 +47,7 @@ Content-Type: application/json
     {
       "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "event": "player_command",
-      "client_kind": "website",
+      "client_system": {"client": "website", "device_type": "phone", "os": "iOS", "browser": "Safari"},
       "time_user": "2026-12-07T10:15:02.300+01:00",
       "session_id": "s_8d2f",
       "user_id": "u_42",
@@ -58,7 +58,7 @@ Content-Type: application/json
     {
       "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
       "event": "button_clicked",
-      "client_kind": "website",
+      "client_system": {"client": "website"},
       "time_user": "2026-12-07T10:15:04.000+01:00",
       "session_id": "s_8d2f",
       "user_id": "u_42"
@@ -90,7 +90,7 @@ Until the service has login sessions, the client sends `user_id`. With sessions,
 
 ## Server events
 
-The service emits its own events while it handles a request, through the same check. It takes `client_kind`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
+The service emits its own events while it handles a request, through the same check. It takes `client_system`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
 
 ## Rejected events are logged
 
@@ -110,7 +110,8 @@ The analytics in this project is built for small data. A real product would also
 - `time_user` becomes the event time. Keep `time_server` as a property for clock skew checks.
 - `event_id` becomes the tool's deduplication id (insert id), so retries do not double count.
 - `state_before`, `state_after` and `data` are flat, so they become event properties with a prefix: `before_screen`, `after_player_state`, `artifact_id`. Prefix only the state parts and keep data fields as they are.
-- `client_kind`, `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
+- `client_system` becomes the tool's device and platform properties where it has them (device type, OS, browser, screen size, language), and properties with a `client_` prefix otherwise.
+- `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
 - `screen_viewed` can also be sent as the tool's own screen or page view event.
 - Areas group events into the tool's categories or dashboards.
 - Properties stay within the usual tool limits: no event has more than a few fields. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
@@ -129,19 +130,19 @@ The analytics in this project is built for small data. A real product would also
 
 ## Emitters
 
-- `server`: This service, while handling a request. Takes the client kind, session id and user time from the request headers.
+- `server`: This service, while handling a request. Takes the client system, session id and user time from the request headers.
 - `website`: The web client. Sends its events to POST /telemetry/events.
 
 ## Envelope
 
 - `event_id` (UUID; from client: required). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate.
 - `event` (event name; from client: required). One of the events below.
-- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and the client kind for events it receives.
+- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and client_system.client for events it receives.
 - `time_server` (datetime, UTC; from client: never). Set by the service when it emits or receives the event.
 - `time_user` (datetime with UTC offset, nullable; from client: required). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it.
 - `user_id` (string, nullable; from client: optional). The logged-in user. Null before login.
 - `session_id` (string, nullable; from client: required). One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it.
-- `client_kind` (name of a client emitter, nullable; from client: required). The kind of client the event comes from: one of the emitters that is a client. Server events take it from the X-Client-Kind header and are null without it.
+- `client_system` (object, nullable; from client: required). The client the event comes from and the system it runs on. client, the name of a client emitter, is required. The other keys are optional, from the client system fields below; each client's own config picks which of them it collects. Server events take it from the X-Client-System header, as JSON, and are null when it is absent or does not match.
 - `client_version` (string, nullable; from client: never). The client's own version. The service takes it from the X-Client-Version header.
 - `api_version` (MAJOR.MINOR.PATCH; from client: never). The API version the client was built against. The service takes it from the X-API-Version header.
 
@@ -149,7 +150,7 @@ The analytics in this project is built for small data. A real product would also
 
 Clients send these on every API call, next to `X-API-Version` and `X-Client-Version`. Server events take their envelope from them.
 
-- `X-Client-Kind`: `client_kind`
+- `X-Client-System`: `client_system`, as JSON
 - `X-Session-Id`: `session_id`
 - `X-Client-Time`: `time_user`
 
@@ -209,6 +210,21 @@ Strings are at most 200 characters unless the field says otherwise. Integers are
 - `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended.
 - `finish_reason` (enum: `completed`, `exited`). Whether the coach session reached the end or the user left it.
 - `issue` (enum: `microphone_denied`, `speech_recognition_unsupported`, `audio_autoplay_blocked`, `speech_audio_failed`). A problem that stops voice from working in the player. The buttons keep working.
+
+## Client system fields
+
+Optional keys of `client_system`, next to the required `client`. Each client's own config picks which of them it collects.
+
+- `device_type` (enum: `desktop`, `phone`, `tablet`). The kind of device.
+- `device_model` (string). The device model, where the client can read it.
+- `os` (string). The operating system, such as macOS, Windows, iOS or Android.
+- `os_version` (string). The operating system's version.
+- `browser` (string). The browser, for a web client.
+- `browser_version` (string). The browser's version.
+- `language` (string). The user's preferred language as a BCP 47 tag, such as en-US.
+- `screen_width` (integer). Screen width in CSS pixels or points.
+- `screen_height` (integer). Screen height in CSS pixels or points.
+- `user_agent` (string, at most 500 characters). The full user agent string, for a web client.
 
 ## Events
 

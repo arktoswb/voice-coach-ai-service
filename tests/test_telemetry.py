@@ -19,6 +19,7 @@ from app.services.telemetry.events import (
 from app.services.telemetry.store import TelemetryStore, emit
 
 PARTS = {"state_before", "state_after", "data"}
+SYSTEM = {"client": "website", "device_type": "phone", "browser": "Safari"}
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def _event(**changes: Any) -> dict[str, Any]:
     event: dict[str, Any] = {
         "event_id": str(uuid4()),
         "event": "player_command",
-        "client_kind": "website",
+        "client_system": SYSTEM,
         "time_user": "2026-12-07T10:15:02+01:00",
         "session_id": "s1",
         "user_id": "u1",
@@ -86,7 +87,14 @@ def test_valid_event_is_stored_with_server_fields(
             },
             "emitted by",
         ),
-        ({"client_kind": "server"}, "client_kind"),
+        ({"client_system": {"client": "server"}}, "client_system.client must be"),
+        ({"client_system": {"device_type": "phone"}}, "client_system.client must be"),
+        ({"client_system": {**SYSTEM, "gpu": "x"}}, "not a client system field"),
+        (
+            {"client_system": {**SYSTEM, "device_type": "car"}},
+            "client_system.device_type must be one of",
+        ),
+        ({"client_system": "website"}, "client_system"),
         ({"user_id": None}, "needs user_id"),
         ({"data": {"artifact_id": "a1", "command": "pause"}}, "data.input is required"),
         (
@@ -154,6 +162,10 @@ def test_valid_event_is_stored_with_server_fields(
         "unknown-event",
         "server-only-event",
         "server-kind",
+        "no-client",
+        "unknown-system-field",
+        "bad-device-type",
+        "system-not-object",
         "no-user",
         "missing-field",
         "unknown-field",
@@ -251,7 +263,7 @@ def test_server_event_takes_envelope_from_headers(
         "/emit/user_logged_in",
         headers={
             **headers,
-            names.client_kind: "website",
+            names.client_system: json.dumps(SYSTEM),
             names.session_id: "s9",
             names.time_user: "2026-12-07T10:00:00+02:00",
         },
@@ -259,7 +271,7 @@ def test_server_event_takes_envelope_from_headers(
     assert response.status_code == 200
     [record] = telemetry_store.read()
     assert record.emitter == config.telemetry.server_emitter
-    assert record.client_kind == "website"
+    assert record.client_system == SYSTEM
     assert record.session_id == "s9"
     assert record.time_user is not None
     assert record.time_user.utcoffset() is not None
@@ -271,7 +283,7 @@ def test_server_event_without_headers_has_null_envelope(
 ) -> None:
     server_client.post("/emit/user_logged_out", headers=headers)
     [record] = telemetry_store.read()
-    assert (record.client_kind, record.session_id, record.time_user) == (
+    assert (record.client_system, record.session_id, record.time_user) == (
         None,
         None,
         None,
@@ -423,3 +435,30 @@ def test_store_reads_text_with_line_separators(
     records = telemetry_store.read()
     assert len(records) == 2
     assert records[0].data["heard_text"] == heard
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["not json", "[1]", '{"client": "server"}', '{"client": "website", "gpu": 1}'],
+)
+def test_server_event_ignores_bad_client_system_header(
+    server_client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    telemetry_store: TelemetryStore,
+    header: str,
+) -> None:
+    names = config.telemetry.request_headers
+    response = server_client.post(
+        "/emit/user_logged_out", headers={**headers, names.client_system: header}
+    )
+    assert response.status_code == 200
+    [record] = telemetry_store.read()
+    assert record.client_system is None
+
+
+def test_client_system_with_only_client_is_valid(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    response = _send(client, headers, _event(client_system={"client": "website"}))
+    assert response.status_code == 200

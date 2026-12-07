@@ -15,12 +15,20 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 from starlette.requests import Request
 
 from app.core.config import (
     ANY_SCREEN,
     TelemetryConfig,
+    TelemetryField,
     TelemetryFields,
     TelemetryFieldType,
     TelemetryState,
@@ -28,8 +36,11 @@ from app.core.config import (
 
 # The key of a state that names its screen.
 SCREEN = "screen"
+# The key of client_system that names the client emitter.
+CLIENT = "client"
 
 Part = dict[str, Any] | None
+_JSON_OBJECT = TypeAdapter(dict[str, Any])
 
 
 class TelemetryError(Exception):
@@ -44,7 +55,7 @@ class ClientEvent(BaseModel):
 
     event_id: UUID
     event: str
-    client_kind: str
+    client_system: dict[str, Any]
     time_user: AwareDatetime
     session_id: str = Field(min_length=1)
     user_id: str | None = None
@@ -65,7 +76,7 @@ class TelemetryRecord(BaseModel):
     time_user: AwareDatetime | None
     user_id: str | None
     session_id: str | None
-    client_kind: str | None
+    client_system: dict[str, Any] | None
     client_version: str | None
     api_version: str
     state_before: Part
@@ -74,9 +85,8 @@ class TelemetryRecord(BaseModel):
 
 
 def _check_value(
-    telemetry: TelemetryConfig, name: str, value: Any, label: str
+    telemetry: TelemetryConfig, field: TelemetryField, name: str, value: Any, label: str
 ) -> str | None:
-    field = telemetry.fields[name]
     where = f"{label}.{name}"
     match field.type:
         case TelemetryFieldType.STRING:
@@ -120,7 +130,29 @@ def _check_part(
             choices = list(telemetry.screens) if screens == ANY_SCREEN else screens
             if item not in choices:
                 errors.append(f"{label}.{SCREEN} must be one of {choices}")
-        elif key in allowed and (error := _check_value(telemetry, key, item, label)):
+        elif key in allowed and (
+            error := _check_value(telemetry, telemetry.fields[key], key, item, label)
+        ):
+            errors.append(error)
+    return errors
+
+
+def check_client_system(telemetry: TelemetryConfig, value: Any) -> list[str]:
+    """Why a client_system does not match the config. Empty when it does."""
+    label = "client_system"
+    if not isinstance(value, dict):
+        return [f"{label} must be an object"]
+    kinds = telemetry.client_emitters
+    errors = []
+    if value.get(CLIENT) not in kinds:
+        errors.append(f"{label}.{CLIENT} must be one of {kinds}")
+    fields = telemetry.client_system_fields
+    for key, item in value.items():
+        if key == CLIENT:
+            continue
+        if key not in fields:
+            errors.append(f"{label}.{key} is not a client system field")
+        elif error := _check_value(telemetry, fields[key], key, item, label):
             errors.append(error)
     return errors
 
@@ -154,10 +186,9 @@ def record_from_client(
     telemetry: TelemetryConfig, event: ClientEvent, request: Request
 ) -> tuple[TelemetryRecord | None, list[str]]:
     """The record to store for a client event, or why it is rejected."""
-    kinds = telemetry.client_kinds
-    if event.client_kind not in kinds:
-        return None, [f"client_kind must be one of {kinds}"]
-    emitter = event.client_kind
+    if errors := check_client_system(telemetry, event.client_system):
+        return None, errors
+    emitter: str = event.client_system[CLIENT]
     errors = check_event(
         telemetry,
         event=event.event,
@@ -189,6 +220,18 @@ def _header_time(text: str | None) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _header_client_system(
+    telemetry: TelemetryConfig, text: str | None
+) -> dict[str, Any] | None:
+    if not text:
+        return None
+    try:
+        value = _JSON_OBJECT.validate_json(text)
+    except ValidationError:
+        return None
+    return value if not check_client_system(telemetry, value) else None
+
+
 def record_from_server(
     telemetry: TelemetryConfig,
     request: Request,
@@ -214,7 +257,6 @@ def record_from_server(
     if errors:
         raise TelemetryError("; ".join(errors))
     headers = telemetry.request_headers
-    client_kind = request.headers.get(headers.client_kind)
     return TelemetryRecord(
         event_id=uuid4(),
         event=event,
@@ -223,7 +265,9 @@ def record_from_server(
         time_user=_header_time(request.headers.get(headers.time_user)),
         user_id=user_id,
         session_id=request.headers.get(headers.session_id) or None,
-        client_kind=client_kind if client_kind in telemetry.client_kinds else None,
+        client_system=_header_client_system(
+            telemetry, request.headers.get(headers.client_system)
+        ),
         client_version=request.state.client_version,
         api_version=request.state.api_version,
         state_before=state_before or None,

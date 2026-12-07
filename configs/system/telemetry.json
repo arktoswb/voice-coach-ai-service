@@ -13,7 +13,7 @@
   "emitters": [
     {
       "name": "server",
-      "description": "This service, while handling a request. Takes the client kind, session id and user time from the request headers.",
+      "description": "This service, while handling a request. Takes the client system, session id and user time from the request headers.",
       "is_client": false
     },
     {
@@ -42,7 +42,7 @@
       "type": "emitter name",
       "nullable": false,
       "from_client": "never",
-      "description": "Who emitted the event. The service sets server for its own events and the client kind for events it receives."
+      "description": "Who emitted the event. The service sets server for its own events and client_system.client for events it receives."
     },
     {
       "name": "time_server",
@@ -73,11 +73,11 @@
       "description": "One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it."
     },
     {
-      "name": "client_kind",
-      "type": "name of a client emitter",
+      "name": "client_system",
+      "type": "object",
       "nullable": true,
       "from_client": "required",
-      "description": "The kind of client the event comes from: one of the emitters that is a client. Server events take it from the X-Client-Kind header and are null without it."
+      "description": "The client the event comes from and the system it runs on. client, the name of a client emitter, is required. The other keys are optional, from the client system fields below; each client's own config picks which of them it collects. Server events take it from the X-Client-System header, as JSON, and are null when it is absent or does not match."
     },
     {
       "name": "client_version",
@@ -95,7 +95,7 @@
     }
   ],
   "request_headers": {
-    "client_kind": "X-Client-Kind",
+    "client_system": "X-Client-System",
     "session_id": "X-Session-Id",
     "time_user": "X-Client-Time"
   },
@@ -107,6 +107,18 @@
       "code": "telemetry_too_many_events",
       "message": "Too many events in one request. Send them in smaller batches."
     }
+  },
+  "client_system_fields": {
+    "device_type": {"type": "enum", "values": ["desktop", "phone", "tablet"], "description": "The kind of device."},
+    "device_model": {"type": "string", "description": "The device model, where the client can read it."},
+    "os": {"type": "string", "description": "The operating system, such as macOS, Windows, iOS or Android."},
+    "os_version": {"type": "string", "description": "The operating system's version."},
+    "browser": {"type": "string", "description": "The browser, for a web client."},
+    "browser_version": {"type": "string", "description": "The browser's version."},
+    "language": {"type": "string", "description": "The user's preferred language as a BCP 47 tag, such as en-US."},
+    "screen_width": {"type": "integer", "description": "Screen width in CSS pixels or points."},
+    "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."},
+    "user_agent": {"type": "string", "max_length": 500, "description": "The full user agent string, for a web client."}
   },
   "doc_file": "integration_docs/TELEMETRY.md",
   "areas": {

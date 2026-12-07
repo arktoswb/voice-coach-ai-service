@@ -9,7 +9,7 @@ Clients and the service have separate version lines. Every call sends two header
 - `X-API-Version`: the API version the client was built against, as `MAJOR.MINOR.PATCH`. This is a version of this service, from `configs/versions.json`, not the client's own version. The service checks it.
 - `X-Client-Version`: the client's own version, in any format. Recorded for telemetry, never checked.
 
-Every call also sends the telemetry headers `X-Client-Kind`, `X-Session-Id` and `X-Client-Time`. They are not checked, and events the service emits for the call take their envelope from them. See `TELEMETRY.md`.
+Every call also sends the telemetry headers `X-Client-System` (a JSON object), `X-Session-Id` and `X-Client-Time`. They are not checked, and events the service emits for the call take their envelope from them. See `TELEMETRY.md`.
 
 Every response carries `X-Service-API-Version`: the service's current API version.
 
@@ -76,7 +76,7 @@ X-Client-Version: 0.1.0
     {
       "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "event": "screen_viewed",
-      "client_kind": "website",
+      "client_system": {"client": "website", "device_type": "desktop", "browser": "Chrome"},
       "time_user": "2026-12-07T10:15:02.300+01:00",
       "session_id": "s_8d2f",
       "user_id": "u_42",
