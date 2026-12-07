@@ -17,14 +17,11 @@
       "is_client": false
     },
     {
-      "name": "client",
-      "description": "A client of the service. Sends its events to POST /telemetry/events.",
+      "name": "website",
+      "description": "The web client. Sends its events to POST /telemetry/events.",
       "is_client": true
     }
   ],
-  "client_kinds": {
-    "website": "The web client."
-  },
   "envelope": [
     {
       "name": "event_id",
@@ -45,7 +42,7 @@
       "type": "emitter name",
       "nullable": false,
       "from_client": "never",
-      "description": "Who emitted the event. The service sets server for its own events and client for events it receives."
+      "description": "Who emitted the event. The service sets server for its own events and the client kind for events it receives."
     },
     {
       "name": "time_server",
@@ -77,10 +74,10 @@
     },
     {
       "name": "client_kind",
-      "type": "client kind",
+      "type": "name of a client emitter",
       "nullable": true,
       "from_client": "required",
-      "description": "The kind of client the event comes from, one of the client kinds below. Server events take it from the X-Client-Kind header and are null without it."
+      "description": "The kind of client the event comes from: one of the emitters that is a client. Server events take it from the X-Client-Kind header and are null without it."
     },
     {
       "name": "client_version",
@@ -197,7 +194,7 @@
       "name": "app_opened",
       "area": "app",
       "description": "The client started, or a web client's page loaded or was refreshed.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": false,
       "state_before": null,
       "state_after": {"screens": "any", "required": [], "optional": ["artifact_id"]},
@@ -207,7 +204,7 @@
       "name": "screen_viewed",
       "area": "app",
       "description": "The user moved from one screen to another.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": false,
       "state_before": {"screens": "any", "required": [], "optional": ["artifact_id"]},
       "state_after": {"screens": "any", "required": [], "optional": ["artifact_id"]},
@@ -217,7 +214,7 @@
       "name": "client_error",
       "area": "app",
       "description": "The client hit an error it showed to the user or recovered from.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": false,
       "state_before": {"screens": "any", "required": [], "optional": ["artifact_id"]},
       "state_after": null,
@@ -267,7 +264,7 @@
       "name": "voice_previewed",
       "area": "settings",
       "description": "The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["settings"], "required": ["voice_id"], "optional": []},
       "state_after": null,
@@ -277,7 +274,7 @@
       "name": "example_prompt_picked",
       "area": "ai",
       "description": "The user picked an example prompt, which opens the create box filled with it.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["artifact_list"], "required": [], "optional": []},
       "state_after": {"screens": ["create"], "required": [], "optional": []},
@@ -367,7 +364,7 @@
       "name": "player_started",
       "area": "player",
       "description": "The user started the coach player on an artifact. state_before holds the playlist settings it starts with.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["artifact"], "required": ["shuffle", "random", "repeat"], "optional": []},
       "state_after": {"screens": ["player"], "required": [], "optional": []},
@@ -377,7 +374,7 @@
       "name": "player_command",
       "area": "player",
       "description": "The player took a command, from a button or by voice. heard_text is what was heard for a voice command.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["player"], "required": ["player_state", "step_index"], "optional": []},
       "state_after": {"required": ["player_state", "step_index"], "optional": []},
@@ -387,7 +384,7 @@
       "name": "voice_command_unmatched",
       "area": "player",
       "description": "Speech recognition heard something in the player that matched no command.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["player"], "required": ["player_state", "step_index"], "optional": []},
       "state_after": null,
@@ -397,7 +394,7 @@
       "name": "player_issue",
       "area": "player",
       "description": "Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["player"], "required": [], "optional": []},
       "state_after": null,
@@ -407,7 +404,7 @@
       "name": "player_finished",
       "area": "player",
       "description": "A coach session ended, at the last step or because the user left the player.",
-      "emitted_by": ["client"],
+      "emitted_by": ["website"],
       "requires_user": true,
       "state_before": {"screens": ["player"], "required": ["step_index"], "optional": []},
       "state_after": {"screens": "any", "required": [], "optional": []},

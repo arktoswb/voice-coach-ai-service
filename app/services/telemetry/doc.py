@@ -42,9 +42,6 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
     lines += ["", "## Emitters", ""]
     lines += [f"- `{e.name}`: {e.description}" for e in telemetry.emitters]
 
-    lines += ["", "## Client kinds", ""]
-    lines += [f"- `{k}`: {text}" for k, text in telemetry.client_kinds.items()]
-
     lines += ["", "## Envelope", ""]
     for f in telemetry.envelope:
         nullable = ", nullable" if f.nullable else ""

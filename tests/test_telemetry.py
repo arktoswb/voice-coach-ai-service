@@ -66,7 +66,7 @@ def test_valid_event_is_stored_with_server_fields(
     assert response.json() == {"accepted": [event["event_id"]], "rejected": []}
     [record] = telemetry_store.read()
     assert str(record.event_id) == event["event_id"]
-    assert record.emitter == "client"
+    assert record.emitter == "website"
     assert record.time_server is not None
     assert record.client_version == "web 1.2.3"
     assert record.api_version == current_version
@@ -329,6 +329,7 @@ def _first_event(data: dict[str, Any]) -> dict[str, Any]:
         lambda d: _first_event(d)["state_after"].update(screens=["no_such_screen"]),
         lambda d: _first_event(d)["data"].update(optional=["restored"]),
         lambda d: d["emitters"][1].update(is_client=False),
+        lambda d: d["emitters"][0].update(is_client=True),
         lambda d: d["fields"].update(screen={"type": "string", "description": ""}),
         lambda d: d["fields"].update(x={"type": "enum", "description": ""}),
         lambda d: d["fields"]["step_count"].update(max_length=5),
@@ -342,6 +343,7 @@ def _first_event(data: dict[str, Any]) -> dict[str, Any]:
         "unknown-screen",
         "field-twice",
         "two-servers",
+        "no-server",
         "screen-reserved",
         "enum-without-values",
         "max-length-on-integer",
