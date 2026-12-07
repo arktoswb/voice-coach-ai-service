@@ -307,6 +307,7 @@ class TelemetryConfig(_Model):
     event_name_pattern: str
     max_string_length: int = Field(ge=1)
     emitters: list[TelemetryEmitter]
+    client_kinds: dict[str, str] = Field(min_length=1)
     envelope: list[TelemetryEnvelopeField]
     request_headers: TelemetryRequestHeaders
     ingest: TelemetryIngest
@@ -318,8 +319,8 @@ class TelemetryConfig(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if sum(not e.is_client for e in self.emitters) != 1:
-            raise ValueError("exactly one emitter is the server (is_client false)")
+        if sorted(e.is_client for e in self.emitters) != [False, True]:
+            raise ValueError("emitters must be one server and one client")
         if "screen" in self.fields:
             raise ValueError("'screen' is reserved for the screen of a state")
         pattern = re.compile(self.event_name_pattern)
@@ -358,8 +359,8 @@ class TelemetryConfig(_Model):
         return next(e.name for e in self.emitters if not e.is_client)
 
     @property
-    def client_kinds(self) -> list[str]:
-        return [e.name for e in self.emitters if e.is_client]
+    def client_emitter(self) -> str:
+        return next(e.name for e in self.emitters if e.is_client)
 
     def find(self, name: str) -> TelemetryEventSpec | None:
         return next((e for e in self.events if e.name == name), None)

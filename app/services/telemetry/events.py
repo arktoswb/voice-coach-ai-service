@@ -154,12 +154,14 @@ def record_from_client(
     telemetry: TelemetryConfig, event: ClientEvent, request: Request
 ) -> tuple[TelemetryRecord | None, list[str]]:
     """The record to store for a client event, or why it is rejected."""
-    if event.client_kind not in telemetry.client_kinds:
-        return None, [f"client_kind must be one of {telemetry.client_kinds}"]
+    kinds = list(telemetry.client_kinds)
+    if event.client_kind not in kinds:
+        return None, [f"client_kind must be one of {kinds}"]
+    emitter = telemetry.client_emitter
     errors = check_event(
         telemetry,
         event=event.event,
-        emitter=event.client_kind,
+        emitter=emitter,
         user_id=event.user_id,
         state_before=event.state_before,
         state_after=event.state_after,
@@ -169,7 +171,7 @@ def record_from_client(
         return None, errors
     record = TelemetryRecord(
         **event.model_dump(),
-        emitter=event.client_kind,
+        emitter=emitter,
         time_server=datetime.now(UTC),
         client_version=request.state.client_version,
         api_version=request.state.api_version,

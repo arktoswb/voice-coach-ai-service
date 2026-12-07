@@ -1,6 +1,6 @@
 # Telemetry
 
-One telemetry contract for every repo: the service and the website emit only the events listed here, in one envelope. The source of truth is `configs/system/telemetry.json`. The catalog below is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
+One telemetry contract for every repo: the service and its clients emit only the events listed here, in one envelope. The source of truth is `configs/system/telemetry.json`. The catalog below is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
 
 ## How an event looks
 
@@ -18,7 +18,7 @@ The stored record, as the service keeps it:
 {
   "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
   "event": "player_command",
-  "emitter": "website",
+  "emitter": "client",
   "time_server": "2026-12-07T09:15:02.481000Z",
   "time_user": "2026-12-07T10:15:02.300000+01:00",
   "user_id": "u_42",
@@ -34,7 +34,7 @@ The stored record, as the service keeps it:
 
 ## Sending events: POST /telemetry/events
 
-The website sends the events it emits in batches. The usual `X-API-Version` and `X-Client-Version` headers apply. Each event carries the envelope fields marked "from client" required or optional below, and never the ones marked never: the service sets `emitter`, `time_server`, `client_version` and `api_version` itself.
+A client sends the events it emits in batches. The usual `X-API-Version` and `X-Client-Version` headers apply. Each event carries the envelope fields marked "from client" required or optional below, and never the ones marked never: the service sets `emitter`, `time_server`, `client_version` and `api_version` itself.
 
 ```http
 POST /telemetry/events
@@ -97,7 +97,7 @@ The service emits its own events while it handles a request, through the same ch
 A rejected event is a bug, in a client or in the config, so both sides log it as an error:
 
 - Service: one ERROR log line per rejected client event, with the event name, index, `event_id`, client version, API version and the reasons. A server event that does not match raises `TelemetryError`; the request fails with 500 and the server logs the traceback.
-- Website: logs each entry of `rejected` as an error in its own log, with the reasons.
+- Client: logs each entry of `rejected` as an error in its own log, with the reasons.
 
 These repos only write logs. A real project ships them to an error tracker such as Sentry, which by default turns ERROR logs and unhandled exceptions into issues, and lets a triage bot sort them. The log levels above are chosen for that.
 
@@ -114,32 +114,36 @@ The analytics in this project is built for small data. A real product would also
 - `screen_viewed` can also be sent as the tool's own screen or page view event.
 - Areas group events into the tool's categories or dashboards.
 - Properties stay within the usual tool limits: no event has more than a few fields. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
-- Forward from one place, the service's store, which holds both server and website events. The closed list means the tool's tracking plan can be generated from `configs/system/telemetry.json` the same way as this doc.
+- Forward from one place, the service's store, which holds both server and client events. The closed list means the tool's tracking plan can be generated from `configs/system/telemetry.json` the same way as this doc.
 
 <!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit by hand. -->
 
 ## Rules
 
-- Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; the website does not repeat it.
-- The website emits what only it sees: screens, clicks, the coach player, voice commands, client errors.
+- Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; clients do not repeat it.
+- Clients emit what only they see: screens, clicks, the coach player, voice commands, client errors.
 - An event, field, screen, area or enum value that a released API version lists is never removed or renamed, and an optional field never becomes required. New ones may be added. A new required field goes on a new event.
 - Agent calls are not telemetry events. The agent call log records them.
 
 ## Emitters
 
 - `server`: This service, while handling a request. Takes the client kind, session id and user time from the request headers.
-- `website`: The web client. Sends its events to POST /telemetry/events.
+- `client`: A client of the service. Sends its events to POST /telemetry/events.
+
+## Client kinds
+
+- `website`: The web client.
 
 ## Envelope
 
 - `event_id` (UUID; from client: required). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate.
 - `event` (event name; from client: required). One of the events below.
-- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and the client kind for events it receives.
+- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and client for events it receives.
 - `time_server` (datetime, UTC; from client: never). Set by the service when it emits or receives the event.
 - `time_user` (datetime with UTC offset, nullable; from client: required). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it.
 - `user_id` (string, nullable; from client: optional). The logged-in user. Null before login.
-- `session_id` (string, nullable; from client: required). One visit: made by the website when a browser tab opens it, and kept across page refreshes in that tab. Not the login session. Server events take it from the X-Session-Id header and are null without it.
-- `client_kind` (website, nullable; from client: required). The kind of client the event comes from. Server events take it from the X-Client-Kind header and are null without it.
+- `session_id` (string, nullable; from client: required). One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it.
+- `client_kind` (client kind, nullable; from client: required). The kind of client the event comes from, one of the client kinds below. Server events take it from the X-Client-Kind header and are null without it.
 - `client_version` (string, nullable; from client: never). The client's own version. The service takes it from the X-Client-Version header.
 - `api_version` (MAJOR.MINOR.PATCH; from client: never). The API version the client was built against. The service takes it from the X-API-Version header.
 
@@ -198,7 +202,7 @@ Strings are at most 200 characters unless the field says otherwise. Integers are
 - `shuffle` (boolean). Playlist setting: play the steps in shuffled order.
 - `random` (boolean). Playlist setting: pick each next step at random.
 - `repeat` (boolean). Playlist setting: start again after the last step.
-- `restored` (boolean). Whether the website returned to the screen the user was on before.
+- `restored` (boolean). Whether the client returned to the screen the user was on before.
 - `error_code` (string). A short machine-readable error code.
 - `player_state` (enum: `playing`, `paused`). Whether the coach player is playing or paused.
 - `command` (enum: `pause`, `resume`, `repeat`, `next`, `done`, `extra`, `exit`). A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.
@@ -214,9 +218,9 @@ Strings are at most 200 characters unless the field says otherwise. Integers are
 
 #### `app_opened`
 
-The website page loaded or was refreshed.
+The client started, or a web client's page loaded or was refreshed.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: may be null
 - State before: none
 - State after:
@@ -231,7 +235,7 @@ The website page loaded or was refreshed.
 
 The user moved from one screen to another.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
@@ -249,7 +253,7 @@ The user moved from one screen to another.
 
 The client hit an error it showed to the user or recovered from.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
@@ -320,7 +324,7 @@ The user saved new settings.
 
 The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `settings`
@@ -395,7 +399,7 @@ The user turned the AI permission of an artifact on or off.
 
 The user picked an example prompt, which opens the create box filled with it.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `artifact_list`
@@ -463,7 +467,7 @@ A remake task ended.
 
 The user started the coach player on an artifact. state_before holds the playlist settings it starts with.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `artifact`
@@ -481,7 +485,7 @@ The user started the coach player on an artifact. state_before holds the playlis
 
 The player took a command, from a button or by voice. heard_text is what was heard for a voice command.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `player`
@@ -498,7 +502,7 @@ The player took a command, from a button or by voice. heard_text is what was hea
 
 Speech recognition heard something in the player that matched no command.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `player`
@@ -513,7 +517,7 @@ Speech recognition heard something in the player that matched no command.
 
 Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `player`
@@ -528,7 +532,7 @@ Voice stopped working in the player: no microphone permission, no speech recogni
 
 A coach session ended, at the last step or because the user left the player.
 
-- Emitted by: `website`
+- Emitted by: `client`
 - `user_id`: required
 - State before:
   - `screen`: `player`
