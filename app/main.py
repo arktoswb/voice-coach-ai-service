@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -13,6 +15,8 @@ def create_app(
     """Build the app. Loads and validates every config unless one is given, and
     stores telemetry where the telemetry config says unless a store is given."""
     config = config or load_config()
+    # Does nothing when logging is already set up, as under pytest.
+    logging.basicConfig(level=config.server.log_level, format=config.server.log_format)
     check = config.api.version_check
 
     app = FastAPI(title=config.server.title, version=config.versions.current.version)

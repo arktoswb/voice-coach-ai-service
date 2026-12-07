@@ -19,7 +19,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Released versions stay compatible. Unreleased features need no compatibility. The client passes its version in every API call, and the service answers by the rules at the top of this file.
   - `secrets.json`. Describes each secret. Values live in `.env`.
   - `system/`. Server, DB, API, session, telemetry, etc.
-    - `server.json`. Host, port, CORS.
+    - `server.json`. Host, port, log level and format, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
     - `telemetry.json`. The telemetry contract: closed list of events, envelope, request headers, where accepted events are stored. `integration_docs/TELEMETRY.md` is generated from it.

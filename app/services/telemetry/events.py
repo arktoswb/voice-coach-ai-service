@@ -5,7 +5,10 @@ Events from clients arrive as ClientEvent. The service adds what only it knows
 (emitter, server time, versions from the request headers) and stores a
 TelemetryRecord. Server events are built the same way from the request that
 caused them. Both go through check_event, so an event that the config does not
-list, or a field it does not allow, never gets stored.
+list, or a field it does not allow, never gets stored. Either way it is logged
+as an error: the ingest router logs rejected client events, and an invalid
+server event raises TelemetryError, which fails the request and logs a
+traceback.
 """
 
 from datetime import UTC, datetime

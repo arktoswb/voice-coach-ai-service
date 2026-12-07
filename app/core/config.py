@@ -149,6 +149,8 @@ class ServerConfig(_Model):
     host: str
     port: int = Field(ge=1, le=65535)
     reload: bool
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+    log_format: str
     cors_allow_origins: list[str]
     cors_allow_origin_regex: str | None
 

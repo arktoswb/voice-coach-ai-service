@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -381,3 +382,26 @@ def test_non_object_entry_rejects_only_itself(
     assert body["rejected"][0]["index"] == 1
     assert body["rejected"][0]["event_id"] is None
     assert [str(r.event_id) for r in telemetry_store.read()] == [good["event_id"]]
+
+
+def test_rejected_event_is_logged_as_error(
+    client: TestClient, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    bad = _event(event="button_clicked")
+    with caplog.at_level(logging.ERROR, logger="app.routers.telemetry"):
+        _send(client, headers, _event(), bad)
+    [log] = caplog.records
+    assert log.levelno == logging.ERROR
+    message = log.getMessage()
+    assert "button_clicked" in message
+    assert bad["event_id"] in message
+    assert "unknown event" in message
+    assert "web 1.2.3" in message
+
+
+def test_accepted_events_are_not_logged(
+    client: TestClient, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.ERROR, logger="app.routers.telemetry"):
+        _send(client, headers, _event())
+    assert caplog.records == []

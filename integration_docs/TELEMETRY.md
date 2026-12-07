@@ -92,6 +92,15 @@ Until the service has login sessions, the client sends `user_id`. With sessions,
 
 The service emits its own events while it handles a request, through the same check. It takes `client_kind`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
 
+## Rejected events are logged
+
+A rejected event is a bug, in a client or in the config, so both sides log it as an error:
+
+- Service: one ERROR log line per rejected client event, with the event name, index, `event_id`, client version, API version and the reasons. A server event that does not match raises `TelemetryError`; the request fails with 500 and the server logs the traceback.
+- Website: logs each entry of `rejected` as an error in its own log, with the reasons.
+
+These repos only write logs. A real project ships them to an error tracker such as Sentry, which by default turns ERROR logs and unhandled exceptions into issues, and lets a triage bot sort them. The log levels above are chosen for that.
+
 ## Mapping to a third-party analytics tool later
 
 The analytics in this project is built for small data. A real product would also send these events to a third-party tool such as Amplitude, Mixpanel, PostHog or Google Analytics. The contract is made so that this is a forwarding job, not a redesign:

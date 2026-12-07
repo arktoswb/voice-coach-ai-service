@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -8,6 +9,7 @@ from app.core.deps import ConfigDep, TelemetryStoreDep
 from app.services.telemetry.events import ClientEvent, record_from_client
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class IngestRequest(BaseModel):
@@ -84,6 +86,22 @@ def ingest(
         else:
             records.append(record)
     store.append(records)
+    for item in rejected:
+        raw = body.events[item.index]
+        name = raw.get("event") if isinstance(raw, dict) else None
+        # ERROR, so a log shipping tool reports each rejection as an issue: a
+        # rejected event is a bug in the client or in the telemetry config.
+        logger.error(
+            "Rejected telemetry event %r (index %d, event_id %s) from client "
+            "version %r, API version %r: %s",
+            name,
+            item.index,
+            item.event_id,
+            request.state.client_version,
+            request.state.api_version,
+            "; ".join(item.errors),
+            extra={"telemetry_event": name, "telemetry_errors": item.errors},
+        )
     if rejected:
         response.status_code = 422
     return IngestResponse(
