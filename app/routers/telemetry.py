@@ -11,7 +11,9 @@ router = APIRouter()
 
 
 class IngestRequest(BaseModel):
-    events: list[dict[str, Any]]
+    # Entries are checked one by one in ingest(), so one malformed entry
+    # rejects only itself, not the whole batch.
+    events: list[Any]
 
 
 class RejectedEvent(BaseModel):
@@ -63,7 +65,7 @@ def ingest(
     records = []
     rejected = []
     for index, raw in enumerate(body.events):
-        raw_id = raw.get("event_id")
+        raw_id = raw.get("event_id") if isinstance(raw, dict) else None
         event_id = raw_id if isinstance(raw_id, str) else None
         try:
             event = ClientEvent.model_validate(raw)

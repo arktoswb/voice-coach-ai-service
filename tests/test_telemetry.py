@@ -364,3 +364,20 @@ def test_text_field_has_its_own_limit(
     body = response.json()
     assert body["accepted"] == [ok["event_id"]]
     assert "longer than" in body["rejected"][0]["errors"][0]
+
+
+@pytest.mark.parametrize("entry", [None, "text", 7, ["list"]])
+def test_non_object_entry_rejects_only_itself(
+    client: TestClient,
+    headers: dict[str, str],
+    telemetry_store: TelemetryStore,
+    entry: Any,
+) -> None:
+    good = _event()
+    response = _send(client, headers, good, entry)
+    assert response.status_code == 422
+    body = response.json()
+    assert body["accepted"] == [good["event_id"]]
+    assert body["rejected"][0]["index"] == 1
+    assert body["rejected"][0]["event_id"] is None
+    assert [str(r.event_id) for r in telemetry_store.read()] == [good["event_id"]]
