@@ -1,0 +1,346 @@
+{
+  "description": "Draft of the server events, written while defining the telemetry format. Each moves into configs/telemetry/server_events.json when the server code that emits it is written. Not read by the service.",
+  "events": [
+    {
+      "name": "user_registered",
+      "description": "A new user was created by typing a name. Also counts as a login.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "user_logged_in",
+      "description": "An existing user logged in.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "user_logged_out",
+      "description": "The user logged out.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "settings_changed",
+      "description": "The user saved new settings. data holds the values before and after.",
+      "requires_user": true,
+      "fields": {
+        "theme_before": {
+          "type": "string",
+          "description": "A color theme's id, before the change.",
+          "required": true
+        },
+        "theme_after": {
+          "type": "string",
+          "description": "A color theme's id, after the change.",
+          "required": true
+        },
+        "voice_id_before": {
+          "type": "string",
+          "description": "A coach voice's id, before the change.",
+          "required": true
+        },
+        "voice_id_after": {
+          "type": "string",
+          "description": "A coach voice's id, after the change.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "create_requested",
+      "description": "The user asked AI to create an artifact. The task starts.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "prompt": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The request the user typed for AI to create or remake an artifact.",
+          "required": true
+        },
+        "context_artifact_count": {
+          "type": "integer",
+          "description": "Number of the user's artifacts with AI permission on that the agent was given.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "create_finished",
+      "description": "A create task ended. On success, artifact_id is the new artifact.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "task_status": {
+          "type": "enum",
+          "values": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "How a create or remake task ended.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": false
+        },
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": false
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "remake_requested",
+      "description": "The user asked AI to remake an open artifact. The task starts.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "prompt": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The request the user typed for AI to create or remake an artifact.",
+          "required": true
+        },
+        "context_artifact_count": {
+          "type": "integer",
+          "description": "Number of the user's artifacts with AI permission on that the agent was given.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "remake_finished",
+      "description": "A remake task ended.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "task_status": {
+          "type": "enum",
+          "values": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "How a create or remake task ended.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": false
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "artifact_created",
+      "description": "An artifact was saved for the first time, by hand or by a create task.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "ai"
+          ],
+          "description": "Whether the user wrote the change by hand or AI made it.",
+          "required": true
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact.",
+          "required": true
+        },
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "artifact_updated",
+      "description": "An artifact was changed, by a manual edit or by a remake task.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "ai"
+          ],
+          "description": "Whether the user wrote the change by hand or AI made it.",
+          "required": true
+        },
+        "step_count_before": {
+          "type": "integer",
+          "description": "Number of steps in the artifact, before the change.",
+          "required": true
+        },
+        "step_count_after": {
+          "type": "integer",
+          "description": "Number of steps in the artifact, after the change.",
+          "required": true
+        },
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "artifact_deleted",
+      "description": "The user deleted an artifact.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "artifact_ai_access_changed",
+      "description": "The user turned the AI permission of an artifact on or off. ai_can_read is the new value.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "ai_can_read": {
+          "type": "boolean",
+          "description": "Whether AI may read the artifact when it creates or remakes another one. On a change, the new value.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "session_logged",
+      "description": "A finished coach session was saved to the Session Log.",
+      "requires_user": true,
+      "fields": {
+        "session_log_id": {
+          "type": "string",
+          "description": "A Session Log row's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "steps_done": {
+          "type": "integer",
+          "description": "Number of steps finished in a coach session.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "session_log_deleted",
+      "description": "The user deleted a Session Log row.",
+      "requires_user": true,
+      "fields": {
+        "session_log_id": {
+          "type": "string",
+          "description": "A Session Log row's id.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "feature_request_submitted",
+      "description": "The user sent a feature request.",
+      "requires_user": true,
+      "fields": {
+        "message": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The text of a feature request or contact message.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "contact_message_submitted",
+      "description": "The user sent a contact message. Also allowed before login.",
+      "requires_user": false,
+      "fields": {
+        "message": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The text of a feature request or contact message.",
+          "required": true
+        }
+      }
+    }
+  ]
+}

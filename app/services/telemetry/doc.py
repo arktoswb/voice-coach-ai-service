@@ -7,7 +7,6 @@ of date.
 
 from app.core.config import (
     TelemetryConfig,
-    TelemetryData,
     TelemetryField,
     load_config,
 )
@@ -18,13 +17,6 @@ END = "<!-- END GENERATED -->"
 
 def _names(names: list[str]) -> str:
     return ", ".join(f"`{n}`" for n in names) if names else "none"
-
-
-def _data(data: TelemetryData) -> list[str]:
-    return [
-        f"- Data required: {_names(data.required)}",
-        f"- Data optional: {_names(data.optional)}",
-    ]
 
 
 def _field(name: str, field: TelemetryField) -> str:
@@ -102,16 +94,19 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         f"Strings are at most {limit} characters unless the field says otherwise. "
         "Integers are 0 or more.",
         "",
-        "### Server event fields",
-        "",
     ]
-    lines += _fields(telemetry.server_events.fields)
-    lines.append("")
+    if not telemetry.server_events.events:
+        lines += ["None yet.", ""]
     for event in telemetry.server_events.events:
         lines += [f"### `{event.name}`", "", event.description, ""]
         needs = "required" if event.requires_user else "may be null"
         lines.append(f"- `user_id`: {needs}")
-        lines += _data(event.data)
+        lines.append("- Data:")
+        for name, field in event.fields.items():
+            need = "required" if field.required else "optional"
+            lines.append(f"  {_field(name, field)} {need.capitalize()}.")
+        if not event.fields:
+            lines.append("  - No fields.")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

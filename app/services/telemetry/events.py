@@ -29,9 +29,9 @@ from starlette.requests import Request
 
 from app.core.config import (
     TelemetryConfig,
-    TelemetryData,
     TelemetryField,
     TelemetryFieldType,
+    TelemetryServerEvent,
 )
 
 # The key of a client event's state that names its screen.
@@ -159,14 +159,14 @@ def _check_client_part(
 
 
 def _check_server_data(
-    telemetry: TelemetryConfig, spec: TelemetryData, value: Part
+    telemetry: TelemetryConfig, spec: TelemetryServerEvent, value: Part
 ) -> list[str]:
     label = "data"
     value = value or {}
-    fields = telemetry.server_events.fields
-    allowed = {k: fields[k] for k in spec.names}
-    errors = [f"{label}.{k} is required" for k in spec.required if k not in value]
-    return errors + _check_fields(telemetry, label, allowed, value)
+    fields: dict[str, TelemetryField] = dict(spec.fields)
+    required = [k for k, f in spec.fields.items() if f.required]
+    errors = [f"{label}.{k} is required" for k in required if k not in value]
+    return errors + _check_fields(telemetry, label, fields, value)
 
 
 def check_event(
@@ -192,7 +192,7 @@ def check_event(
             errors.append(f"{event} needs user_id")
         if state_before or state_after:
             errors.append("server events have no state")
-        return errors + _check_server_data(telemetry, spec.data, data)
+        return errors + _check_server_data(telemetry, spec, data)
     if spec is not None:
         return [f"{event} is a server event; clients may not emit it"]
     pattern = re.compile(telemetry.contract.name_pattern)

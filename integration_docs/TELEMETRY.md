@@ -14,7 +14,7 @@ Every event has three parts next to the envelope:
 
 Clients look and work differently, so each client owns its screens and events. Adding one needs no change in the service.
 
-- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: a name, a description, the screens a state may be on, and typed fields. It checks its own events against that list in its tests, and generates its own doc from it.
+- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: each event has a name, a description and its own typed data fields, plus the screens its state may be on. Each screen lists the fields that describe its state. It checks its own events against that list in its tests, and generates its own doc from it.
 - The service checks only that a client event follows the format (see "Client events" below), and rejects a client event that uses the name of a server event.
 - Clients with the same screens or events should use the same names, so analytics can compare them.
 
@@ -63,11 +63,12 @@ Content-Type: application/json
     },
     {
       "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
-      "event": "artifact_created",
+      "event": "screen_viewed",
       "client_system": {"client": "website"},
       "time_user": "2026-12-07T10:15:04.000+01:00",
       "session_id": "s_8d2f",
-      "user_id": "u_42"
+      "user_id": "u_42",
+      "state_after": {"artifact_id": "a_7"}
     }
   ]
 }
@@ -82,7 +83,7 @@ Each event is checked on its own. Valid events are stored even when others in th
     {
       "index": 1,
       "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
-      "errors": ["artifact_created is a server event; clients may not emit it"]
+      "errors": ["state_after.screen is required"]
     }
   ]
 }
@@ -96,7 +97,7 @@ Until the service has login sessions, the client sends `user_id`. With sessions,
 
 ## Server events
 
-The service emits its own events while it handles a request. They must be one of the server events below, with their data fields. It takes `client_system`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
+The service emits its own events while it handles a request. They must be one of the server events below, with that event's data fields. An event is added to the list together with the server code that emits it. It takes `client_system`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
 
 ## Rejected events are logged
 
@@ -142,7 +143,7 @@ The analytics in this project is built for small data. A real product would also
 ## Envelope
 
 - `event_id` (UUID; from client: required). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate.
-- `event` (event name; from client: required). One of the events below.
+- `event` (event name; from client: required). The event's name: one of the server events below, or one of the client's own events.
 - `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and client_system.client for events it receives.
 - `time_server` (datetime, UTC; from client: never). Set by the service when it emits or receives the event.
 - `time_user` (datetime with UTC offset, nullable; from client: required). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it.
@@ -185,159 +186,10 @@ Each client keeps the closed list of its own screens and events in its own confi
 
 ## Server events
 
-The closed list of events the server emits, and the fields their data may hold. Server events have no state: the server has no screen.
+The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own data fields. Server events have no state: the server has no screen.
 
 Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
 
-### Server event fields
-
-- `artifact_id` (string). An artifact's id.
-- `session_log_id` (string). A Session Log row's id.
-- `task_id` (string). A create or remake task's id.
-- `step_count` (integer). Number of steps in the artifact.
-- `steps_done` (integer). Number of steps finished in a coach session.
-- `duration_ms` (integer). Duration in milliseconds.
-- `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact.
-- `message` (string, at most 10000 characters). The text of a feature request or contact message.
-- `error_message` (string, at most 1000 characters). A human-readable error message.
-- `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given.
-- `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value.
-- `error_code` (string). A short machine-readable error code.
-- `origin` (enum: `manual`, `ai`). Whether the user wrote the change by hand or AI made it.
-- `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended.
-- `theme_before` (string). A color theme's id, before the change.
-- `theme_after` (string). A color theme's id, after the change.
-- `voice_id_before` (string). A coach voice's id, before the change.
-- `voice_id_after` (string). A coach voice's id, after the change.
-- `step_count_before` (integer). Number of steps in the artifact, before the change.
-- `step_count_after` (integer). Number of steps in the artifact, after the change.
-
-### `user_registered`
-
-A new user was created by typing a name. Also counts as a login.
-
-- `user_id`: required
-- Data required: none
-- Data optional: none
-
-### `user_logged_in`
-
-An existing user logged in.
-
-- `user_id`: required
-- Data required: none
-- Data optional: none
-
-### `user_logged_out`
-
-The user logged out.
-
-- `user_id`: required
-- Data required: none
-- Data optional: none
-
-### `settings_changed`
-
-The user saved new settings. data holds the values before and after.
-
-- `user_id`: required
-- Data required: `theme_before`, `theme_after`, `voice_id_before`, `voice_id_after`
-- Data optional: none
-
-### `create_requested`
-
-The user asked AI to create an artifact. The task starts.
-
-- `user_id`: required
-- Data required: `task_id`, `prompt`, `context_artifact_count`
-- Data optional: none
-
-### `create_finished`
-
-A create task ended. On success, artifact_id is the new artifact.
-
-- `user_id`: required
-- Data required: `task_id`, `task_status`, `duration_ms`
-- Data optional: `artifact_id`, `error_code`, `error_message`
-
-### `remake_requested`
-
-The user asked AI to remake an open artifact. The task starts.
-
-- `user_id`: required
-- Data required: `task_id`, `artifact_id`, `prompt`, `context_artifact_count`
-- Data optional: none
-
-### `remake_finished`
-
-A remake task ended.
-
-- `user_id`: required
-- Data required: `task_id`, `artifact_id`, `task_status`, `duration_ms`
-- Data optional: `error_code`, `error_message`
-
-### `artifact_created`
-
-An artifact was saved for the first time, by hand or by a create task.
-
-- `user_id`: required
-- Data required: `artifact_id`, `origin`, `step_count`
-- Data optional: `task_id`
-
-### `artifact_updated`
-
-An artifact was changed, by a manual edit or by a remake task.
-
-- `user_id`: required
-- Data required: `artifact_id`, `origin`, `step_count_before`, `step_count_after`
-- Data optional: `task_id`
-
-### `artifact_deleted`
-
-The user deleted an artifact.
-
-- `user_id`: required
-- Data required: `artifact_id`
-- Data optional: none
-
-### `artifact_ai_access_changed`
-
-The user turned the AI permission of an artifact on or off. ai_can_read is the new value.
-
-- `user_id`: required
-- Data required: `artifact_id`, `ai_can_read`
-- Data optional: none
-
-### `session_logged`
-
-A finished coach session was saved to the Session Log.
-
-- `user_id`: required
-- Data required: `session_log_id`, `artifact_id`, `duration_ms`, `steps_done`
-- Data optional: none
-
-### `session_log_deleted`
-
-The user deleted a Session Log row.
-
-- `user_id`: required
-- Data required: `session_log_id`
-- Data optional: none
-
-### `feature_request_submitted`
-
-The user sent a feature request.
-
-- `user_id`: required
-- Data required: `message`
-- Data optional: none
-
-### `contact_message_submitted`
-
-The user sent a contact message. Also allowed before login.
-
-- `user_id`: may be null
-- Data required: `message`
-- Data optional: none
+None yet.
 
 <!-- END GENERATED -->

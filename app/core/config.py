@@ -313,29 +313,23 @@ class TelemetryContract(_Model):
         return _resolve(self.doc_file)
 
 
-class TelemetryData(_Model):
-    """A server event's data: which fields must be sent, which may be."""
+class TelemetryEventField(TelemetryField):
+    """A field of one server event's data."""
 
-    required: list[str]
-    optional: list[str]
-
-    @property
-    def names(self) -> list[str]:
-        return [*self.required, *self.optional]
+    required: bool
 
 
 class TelemetryServerEvent(_Model):
     name: str
     description: str
     requires_user: bool
-    data: TelemetryData
+    fields: dict[str, TelemetryEventField]
 
 
 class TelemetryServerEvents(_Model):
     """configs/telemetry/server_events.json"""
 
     description: str
-    fields: dict[str, TelemetryField]
     events: list[TelemetryServerEvent]
 
 
@@ -355,16 +349,10 @@ class TelemetryConfig(_Model):
         names = [e.name for e in server.events]
         if len(set(names)) != len(names):
             raise ValueError("server event names must be unique")
-        for name in [*names, *server.fields]:
+        field_names = [f for e in server.events for f in e.fields]
+        for name in [*names, *field_names]:
             if not pattern.match(name):
                 raise ValueError(f"{name!r} does not match name_pattern")
-        for event in server.events:
-            where = f"server event {event.name}"
-            data = event.data
-            if set(data.required) & set(data.optional):
-                raise ValueError(f"{where}: data lists a field twice")
-            if unknown := set(data.names) - set(server.fields):
-                raise ValueError(f"{where}: data uses unknown fields {sorted(unknown)}")
         return self
 
     def find_server_event(self, name: str) -> TelemetryServerEvent | None:

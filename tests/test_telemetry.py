@@ -8,7 +8,13 @@ import pytest
 from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
-from app.core.config import AppConfig, ConfigError, FromClient, load_config
+from app.core.config import (
+    AppConfig,
+    ConfigError,
+    FromClient,
+    TelemetryServerEvents,
+    load_config,
+)
 from app.main import create_app
 from app.services.telemetry.doc import render_catalog, splice
 from app.services.telemetry.events import (
@@ -20,6 +26,50 @@ from app.services.telemetry.store import TelemetryStore, emit
 
 PARTS = {"state_before", "state_after", "data"}
 SYSTEM = {"client": "website", "device_type": "phone", "browser": "safari"}
+
+
+def _field(kind: str, required: bool = True, **more: Any) -> dict[str, Any]:
+    return {"type": kind, "description": "", "required": required, **more}
+
+
+# Server events for the tests. The real list starts empty: each event is added
+# with the server code that emits it.
+TEST_SERVER_EVENTS: list[dict[str, Any]] = [
+    {"name": "user_logged_in", "requires_user": True, "fields": {}},
+    {"name": "user_logged_out", "requires_user": True, "fields": {}},
+    {
+        "name": "artifact_created",
+        "requires_user": True,
+        "fields": {
+            "artifact_id": _field("string"),
+            "origin": _field("enum", values=["manual", "ai"]),
+            "step_count": _field("integer"),
+            "task_id": _field("string", required=False),
+        },
+    },
+    {
+        "name": "artifact_deleted",
+        "requires_user": True,
+        "fields": {"artifact_id": _field("string")},
+    },
+    {
+        "name": "feature_request_submitted",
+        "requires_user": True,
+        "fields": {"message": _field("string", max_length=10000)},
+    },
+]
+TEST_SERVER_EVENTS = [{**e, "description": "Test."} for e in TEST_SERVER_EVENTS]
+
+
+@pytest.fixture
+def config() -> AppConfig:
+    """The repo's configs with the test server events."""
+    base = load_config(env_file=None)
+    events = TelemetryServerEvents.model_validate(
+        {"description": "Test server events.", "events": TEST_SERVER_EVENTS}
+    )
+    telemetry = base.telemetry.model_copy(update={"server_events": events})
+    return base.model_copy(update={"telemetry": telemetry})
 
 
 @pytest.fixture
@@ -182,7 +232,7 @@ def test_valid_events_kept_when_others_rejected(
     client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
 ) -> None:
     good = _event()
-    response = _send(client, headers, good, _event(event="user_registered"))
+    response = _send(client, headers, good, _event(event="artifact_created"))
     assert response.status_code == 422
     assert response.json()["accepted"] == [good["event_id"]]
     assert [str(r.event_id) for r in telemetry_store.read()] == [good["event_id"]]
@@ -409,7 +459,12 @@ def test_invalid_server_event_raises(
 def test_server_text_field_has_its_own_limit(
     server_client: TestClient, headers: dict[str, str], config: AppConfig
 ) -> None:
-    limit = config.telemetry.server_events.fields["message"].max_length
+    [event] = [
+        e
+        for e in config.telemetry.server_events.events
+        if e.name == "feature_request_submitted"
+    ]
+    limit = event.fields["message"].max_length
     assert limit is not None and limit > config.telemetry.contract.max_string_length
     ok = {"event": "feature_request_submitted", "data": {"message": "x" * limit}}
     assert server_client.post("/emit", json=ok, headers=headers).status_code == 200
@@ -424,8 +479,8 @@ def test_server_text_field_has_its_own_limit(
 # The config and its doc.
 
 
-def test_doc_matches_config(config: AppConfig) -> None:
-    telemetry = config.telemetry
+def test_doc_matches_config() -> None:
+    telemetry = load_config(env_file=None).telemetry
     doc = telemetry.contract.doc_path.read_text(encoding="utf-8")
     assert doc == splice(doc, render_catalog(telemetry)), (
         "integration_docs/TELEMETRY.md is out of date. Run: uv run telemetry-doc"
@@ -451,31 +506,31 @@ def _edit_telemetry(configs: Path, name: str, change: Any) -> None:
     path.write_text(json.dumps(data))
 
 
-def _first_event(data: dict[str, Any]) -> dict[str, Any]:
-    event: dict[str, Any] = data["events"][0]
-    return event
-
-
 _reserved = {"type": "string", "description": ""}
 SERVER = "server_events.json"
+_valid = TEST_SERVER_EVENTS[2]
+
+
+def _add(**changes: Any) -> Any:
+    return lambda d: d["events"].append({**_valid, **changes})
+
+
+def test_server_event_in_config_loads(configs_copy: Path) -> None:
+    _edit_telemetry(configs_copy, SERVER, _add())
+    config = load_config(configs_copy, env_file=None)
+    assert config.telemetry.find_server_event(_valid["name"]) is not None
 
 
 @pytest.mark.parametrize(
     ("name", "change"),
     [
-        (SERVER, lambda d: d["events"].append(d["events"][0])),
-        (SERVER, lambda d: _first_event(d).update(name="Bad-Name")),
-        (SERVER, lambda d: d["fields"].update({"Bad Field": _reserved})),
-        (SERVER, lambda d: _first_event(d)["data"]["required"].append("nope")),
-        (
-            SERVER,
-            lambda d: _first_event(d)["data"].update(
-                optional=["task_id"], required=["task_id"]
-            ),
-        ),
-        (SERVER, lambda d: _first_event(d).update(state_before=None)),
-        (SERVER, lambda d: d["fields"].update(x={"type": "enum", "description": ""})),
-        (SERVER, lambda d: d["fields"]["step_count"].update(max_length=5)),
+        (SERVER, lambda d: d["events"].extend([_valid, _valid])),
+        (SERVER, _add(name="Bad-Name")),
+        (SERVER, _add(fields={"Bad Field": _field("string")})),
+        (SERVER, _add(fields={"note": _reserved})),
+        (SERVER, _add(state_before=None)),
+        (SERVER, _add(fields={"x": _field("enum")})),
+        (SERVER, _add(fields={"x": _field("integer", max_length=5)})),
         ("contract.json", lambda d: d["emitters"][1].update(is_client=False)),
         ("contract.json", lambda d: d["emitters"][0].update(is_client=True)),
         ("contract.json", lambda d: d["client_events"].update(max_fields=0)),
@@ -485,8 +540,7 @@ SERVER = "server_events.json"
         "duplicate-event",
         "bad-event-name",
         "bad-field-name",
-        "unknown-data-field",
-        "data-field-twice",
+        "field-without-required",
         "state-on-server-event",
         "enum-without-values",
         "max-length-on-integer",

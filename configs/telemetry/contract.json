@@ -40,7 +40,7 @@
       "type": "event name",
       "nullable": false,
       "from_client": "required",
-      "description": "One of the events below."
+      "description": "The event's name: one of the server events below, or one of the client's own events."
     },
     {
       "name": "emitter",
