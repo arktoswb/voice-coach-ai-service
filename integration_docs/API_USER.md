@@ -109,13 +109,13 @@ Error answers, including the version check above, share one shape. `code` is sta
 
 ## Users and login
 
-A user is only a name, with no password: anyone can log in as any listed user. Registering or logging in opens a login session and answers with its `token`. Send it on calls that need a logged-in user:
+A user is only a name, with no password: anyone can log in as any listed user. Registering or logging in answers with a `token`. Send it on calls that need a logged-in user:
 
 ```http
-Authorization: Bearer kcIpxj-10KZ8vUvjRkP6Muw18MKCyIuVhFHEw-paHYk
+Authorization: Bearer 1
 ```
 
-A login session lasts until `POST /auth/logout`. Each register or login opens a new one, so one user can be logged in on several clients. Without a valid token those calls answer `401`, code `not_logged_in`.
+Treat the token as an opaque string: store it at login, send it, forget it at logout. Do not build it or read anything from it. The service keeps no login state, so a token does not expire and keeps working after logout; a later version may issue signed tokens that expire. Without a valid token those calls answer `401`, code `not_logged_in`.
 
 The examples below leave out the version and telemetry headers that every call sends.
 
@@ -148,7 +148,7 @@ POST /users
 
 ```json
 {
-  "token": "kcIpxj-10KZ8vUvjRkP6Muw18MKCyIuVhFHEw-paHYk",
+  "token": "1",
   "user": {
     "id": 1,
     "name": "Anna",
@@ -177,7 +177,7 @@ POST /auth/login
 
 ```json
 {
-  "token": "Zp1u0m3vXr6k2Qw8yT4nB7cD9fG5hJ0aLsE3iO6uY1M",
+  "token": "1",
   "user": {
     "id": 1,
     "name": "Anna",
@@ -193,11 +193,11 @@ Emits `user_logged_in`.
 
 ### POST /auth/logout
 
-End the caller's login session. Its token stops working. Needs login. Answers `204` with no body.
+Log out: the service records it, and the client forgets the token. Needs login. Answers `204` with no body.
 
 ```http
 POST /auth/logout
-Authorization: Bearer kcIpxj-10KZ8vUvjRkP6Muw18MKCyIuVhFHEw-paHYk
+Authorization: Bearer 1
 ```
 
 ```http
@@ -215,7 +215,7 @@ The logged-in user's settings. Needs login.
 
 ```http
 GET /users/me/settings
-Authorization: Bearer kcIpxj-10KZ8vUvjRkP6Muw18MKCyIuVhFHEw-paHYk
+Authorization: Bearer 1
 ```
 
 ```json
@@ -228,7 +228,7 @@ Change some settings and keep the others. Send only the ones to change. Answers 
 
 ```http
 PATCH /users/me/settings
-Authorization: Bearer kcIpxj-10KZ8vUvjRkP6Muw18MKCyIuVhFHEw-paHYk
+Authorization: Bearer 1
 
 {"theme": "ocean"}
 ```

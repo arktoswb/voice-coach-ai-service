@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect
+from sqlalchemy import Engine, inspect
 
 from app.core.config import AppConfig
 from app.core.database import Base, make_engine, upgrade
@@ -37,14 +37,24 @@ def _events(store: TelemetryStore) -> list[tuple[str, str | None]]:
     return [(r.event, r.user_id) for r in store.read()]
 
 
-def test_migrations_match_models(config: AppConfig) -> None:
-    engine = make_engine(config.database.resolved_url)
-    upgrade(engine)
+def test_migrations_match_models(engine: Engine) -> None:
     tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     assert tables == set(Base.metadata.tables)
     for name, table in Base.metadata.tables.items():
         columns = {c["name"] for c in inspect(engine).get_columns(name)}
         assert columns == {c.name for c in table.columns}
+
+
+@pytest.fixture
+def engine(config: AppConfig) -> Engine:
+    engine = make_engine(config.database.resolved_url)
+    upgrade(engine)
+    return engine
+
+
+def test_foreign_keys_are_on_after_migrations(engine: Engine) -> None:
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
 
 
 def test_register_gives_defaults_and_logs_in(
@@ -109,9 +119,6 @@ def test_login_and_logout(
 
     response = client.post("/auth/logout", headers=_auth(headers, token))
     assert response.status_code == 204
-    again = client.get("/users/me/settings", headers=_auth(headers, token))
-    assert again.status_code == 401
-    assert again.json()["error"]["code"] == "not_logged_in"
 
     uid = str(user_id)
     assert _events(telemetry_store) == [
@@ -127,7 +134,8 @@ def test_login_unknown_user(client: TestClient, headers: dict[str, str]) -> None
     assert response.json()["error"]["code"] == "user_not_found"
 
 
-@pytest.mark.parametrize("token", [None, "wrong"])
+# No token, not a token, a user that does not exist, a number too big for the DB.
+@pytest.mark.parametrize("token", [None, "wrong", "999", "9" * 30])
 def test_endpoints_need_login(
     client: TestClient, headers: dict[str, str], token: str | None
 ) -> None:

@@ -11,7 +11,7 @@ from sqlalchemy import Connection
 
 import app.models  # noqa: F401  registers every table on Base.metadata
 from app.core.config import load_config
-from app.core.database import Base, make_engine
+from app.core.database import Base, make_engine, migration_connection
 
 
 def _run(connection: Connection) -> None:
@@ -30,5 +30,5 @@ if given is not None:
     _run(given)
 else:
     engine = make_engine(load_config().database.resolved_url)
-    with engine.begin() as connection:
+    with migration_connection(engine) as connection:
         _run(connection)

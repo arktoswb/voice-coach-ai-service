@@ -31,7 +31,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `experiments.json`. A/B agent tests.
   - `agents/`. One config per agent. System prompt, settings, input construction rules, etc.
   - `services/`. Service-related configs. Most business logic is implemented by services.
-    - `users.json`. Name rules, login session tokens, themes and the default theme, error answers.
+    - `users.json`. Name rules, themes and the default theme, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, and the default.
 - `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.

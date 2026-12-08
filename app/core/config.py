@@ -378,10 +378,6 @@ class UserNameConfig(_Model):
         return self
 
 
-class LoginSessionConfig(_Model):
-    token_bytes: int = Field(ge=16)
-
-
 class UserSettingsConfig(_Model):
     themes: list[str] = Field(min_length=1)
     default_theme: str
@@ -407,7 +403,6 @@ class UsersConfig(_Model):
 
     description: str
     name: UserNameConfig
-    login_session: LoginSessionConfig
     settings: UserSettingsConfig
     answers: UserAnswers
 

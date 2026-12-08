@@ -1,4 +1,4 @@
-"""Initial schema: users and login sessions.
+"""Initial schema: users.
 
 Revision ID: 0001
 Revises:
@@ -30,20 +30,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name_key"),
     )
-    op.create_table(
-        "login_sessions",
-        sa.Column("token", sa.String(), nullable=False),
-        sa.Column("user_id", sa.Integer(), nullable=False),
-        sa.Column("created_at", UTCDateTime(), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("token"),
-    )
-    op.create_index(
-        "ix_login_sessions_user_id", "login_sessions", ["user_id"], unique=False
-    )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_login_sessions_user_id", table_name="login_sessions")
-    op.drop_table("login_sessions")
     op.drop_table("users")

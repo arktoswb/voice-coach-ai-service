@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError
-from app.models import LoginSession
+from app.models import User
 from app.services.telemetry.store import TelemetryStore
-from app.services.users.service import find_login
+from app.services.users.service import user_for_token
 
 
 def get_config(request: Request) -> AppConfig:
@@ -44,16 +44,16 @@ DbDep = Annotated[Session, Depends(get_db)]
 _bearer = HTTPBearer(auto_error=False)
 
 
-def get_login(
+def get_current_user(
     config: ConfigDep,
     db: DbDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> LoginSession:
-    """The caller's login session, from Authorization: Bearer <token>."""
-    login = find_login(db, credentials.credentials) if credentials else None
-    if login is None:
+) -> User:
+    """The logged-in user, from Authorization: Bearer <token>."""
+    user = user_for_token(db, credentials.credentials) if credentials else None
+    if user is None:
         raise ApiError(config.users.answers.not_logged_in)
-    return login
+    return user
 
 
-LoginDep = Annotated[LoginSession, Depends(get_login)]
+CurrentUserDep = Annotated[User, Depends(get_current_user)]

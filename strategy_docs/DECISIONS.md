@@ -13,13 +13,13 @@ The service uses a SQLite file at `data/voice_coach.db` (`configs/system/databas
 
 `uv sync` installs, `uv run serve` runs, the same on macOS, Linux and Windows. uv also installs the Python version in `.python-version`. Spellcheck is codespell so the repo needs no Node.
 
-## Login: a name and a token in the DB
+## Login: a bearer token with no server state
 
-A user is only a name. Logging in opens a row in `login_sessions` and returns its random token, which the client sends as a bearer token.
+A user is only a name. Registering or logging in answers with a token, which the client sends as `Authorization: Bearer <token>`. The token is the user's id, and the service keeps no login state.
 
-- The service runs on one local PC, so anyone at it may log in as any user. A password would protect nothing.
-- A token stored in the DB, unlike a signed token, stops working at logout and needs no secret key.
-- Tokens do not expire. Adding an expiry is a column and a check.
+- The service runs on one local PC with no passwords, so anyone may log in as any user. A token cannot protect anything here.
+- The bearer token shape is what carries over to a project with real auth. Such projects check a signed token on each request, from a hosted provider or their own JWT, and usually keep no sessions table. Only `token_for()` and `user_for_token()` in `app/services/users/service.py` change; clients and the other endpoints stay the same.
+- Logout only records the event. The token keeps working, as a signed token without a revocation list would.
 
 ## Migrations: Alembic, run at startup
 

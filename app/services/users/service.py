@@ -1,11 +1,12 @@
-"""Users, login sessions and settings, by the users config.
+"""Users and settings, by the users config.
 
-A user is only a name. Registering or logging in opens a login session, whose
-token the client sends until it logs out. Errors are raised as ApiError with
-the answers of the users config.
+A user is only a name. Registering or logging in answers with a token, which
+the client sends on later calls. token_for() and user_for_token() are the only
+code that knows what a token is: today the user's id, since with no password a
+token protects nothing. Real auth replaces these two with a signed token.
+Errors are raised as ApiError with the answers of the users config.
 """
 
-import secrets
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError
-from app.models import LoginSession, User
+from app.models import User
 
 
 @dataclass(frozen=True)
@@ -30,15 +31,18 @@ def list_users(db: Session) -> list[User]:
     return list(db.scalars(select(User).order_by(User.created_at, User.id)))
 
 
-def _open_login(db: Session, config: AppConfig, user: User) -> LoginSession:
-    token = secrets.token_urlsafe(config.users.login_session.token_bytes)
-    login = LoginSession(token=token, user=user)
-    db.add(login)
-    db.commit()
-    return login
+def token_for(user: User) -> str:
+    return str(user.id)
 
 
-def register(db: Session, config: AppConfig, name: str) -> LoginSession:
+def user_for_token(db: Session, token: str) -> User | None:
+    # ASCII digits only, short enough to fit a 64-bit integer.
+    if not (token.isascii() and token.isdigit() and len(token) <= 18):
+        return None
+    return db.get(User, int(token))
+
+
+def register(db: Session, config: AppConfig, name: str) -> User:
     """Create a user with the default settings and log them in."""
     rules = config.users.name
     answers = config.users.answers
@@ -59,23 +63,15 @@ def register(db: Session, config: AppConfig, name: str) -> LoginSession:
         voice_id=config.coach_voices.default,
     )
     db.add(user)
-    return _open_login(db, config, user)
+    db.commit()
+    return user
 
 
-def login(db: Session, config: AppConfig, user_id: int) -> LoginSession:
+def login(db: Session, config: AppConfig, user_id: int) -> User:
     user = db.get(User, user_id)
     if user is None:
         raise ApiError(config.users.answers.user_not_found)
-    return _open_login(db, config, user)
-
-
-def find_login(db: Session, token: str) -> LoginSession | None:
-    return db.get(LoginSession, token)
-
-
-def logout(db: Session, login: LoginSession) -> None:
-    db.delete(login)
-    db.commit()
+    return user
 
 
 def update_settings(
