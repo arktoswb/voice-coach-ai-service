@@ -6,6 +6,7 @@ through the same checks. Placeholder providers in the routes config have no
 class here, and a call routed to one fails as a provider failure.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -60,6 +61,7 @@ class OpenAIProvider:
         self._config = config
         self._api_key_secret = api_key_secret
         self._client: openai.OpenAI | None = None
+        self._key: str | None = None
 
     def _get_client(self) -> openai.OpenAI:
         # Made on first use, so the service starts without the key.
@@ -71,6 +73,7 @@ class OpenAIProvider:
             # The core retries, so it can log each attempt and use the agent's
             # call settings.
             self._client = openai.OpenAI(api_key=key, max_retries=0)
+            self._key = key
         return self._client
 
     def complete(self, request: ProviderRequest) -> ProviderAnswer:
@@ -101,7 +104,7 @@ class OpenAIProvider:
             )
         except openai.OpenAIError as error:
             raise ProviderError(
-                f"{type(error).__name__}: {error}", retryable=is_retryable(error)
+                describe_error(error, self._key), retryable=is_retryable(error)
             ) from error
         if response.status != "completed":
             details = response.incomplete_details or response.error
@@ -112,6 +115,34 @@ class OpenAIProvider:
             tokens_input=usage.input_tokens if usage else None,
             tokens_output=usage.output_tokens if usage else None,
         )
+
+
+# OpenAI API keys: sk- then letters, digits, - and _, or * where OpenAI's error
+# messages mask the middle of a key.
+_KEY_LIKE = re.compile(r"sk-[A-Za-z0-9_*-]+")
+_REDACTED = "[redacted]"
+
+
+def redact(text: str, key: str | None) -> str:
+    """text without the key and without anything shaped like an OpenAI key."""
+    if key:
+        text = text.replace(key, _REDACTED)
+    return _KEY_LIKE.sub(_REDACTED, text)
+
+
+def describe_error(error: openai.OpenAIError, key: str | None) -> str:
+    """An error message safe to log and store. OpenAI's messages for a bad key
+    quote the key, whole or masked, so those keep only the error type, HTTP
+    status and OpenAI's error code. Other messages are kept, redacted."""
+    name = type(error).__name__
+    if not isinstance(error, openai.APIStatusError):
+        return f"{name}: {redact(str(error), key)}"
+    summary = f"{name}: HTTP {error.status_code}"
+    if error.code:
+        summary += f", code {redact(error.code, key)}"
+    if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):
+        return summary
+    return f"{summary}: {redact(error.message, key)}"
 
 
 # Statuses the OpenAI client itself retries: request timeout, lock conflict.

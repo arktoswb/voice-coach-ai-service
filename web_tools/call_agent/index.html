@@ -8,13 +8,16 @@
   :root {
     color-scheme: light dark;
     --bg: #f7f7f8; --panel: #fff; --text: #1d1d1f; --muted: #6b6b73;
-    --border: #d9d9de; --accent: #2f6fde; --ok: #1f8a4c; --fail: #c4342d;
+    --border: #d9d9de; --accent: #2f6fde; --ok: #1b7f45; --fail: #c4342d;
+    /* Text on accent, ok, fail and muted backgrounds: at least 4.5:1 on each. */
+    --on-color: #fff;
     --code: #f1f1f4; --key: #8a3fb8; --str: #1f7a5a; --num: #b35c00; --lit: #2f6fde;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #161618; --panel: #1f1f22; --text: #ececf0; --muted: #9a9aa3;
       --border: #34343a; --accent: #6b9cff; --ok: #4cc283; --fail: #ff6b63;
+      --on-color: #161618;
       --code: #19191c; --key: #d29bff; --str: #7fd4a8; --num: #ffb366; --lit: #8fb4ff;
     }
   }
@@ -32,7 +35,7 @@
          border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
   textarea { font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 160px; resize: vertical; }
   textarea.bad { border-color: var(--fail); }
-  button { margin-top: 16px; width: 100%; padding: 9px; font: inherit; font-weight: 600; color: #fff;
+  button { margin-top: 16px; width: 100%; padding: 9px; font: inherit; font-weight: 600; color: var(--on-color);
            background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
   button:disabled { opacity: .6; cursor: wait; }
   .row { display: flex; gap: 8px; align-items: center; }
@@ -41,7 +44,7 @@
   .msg { color: var(--fail); font-size: 12px; min-height: 16px; margin-top: 4px; white-space: pre-wrap; }
   .summary { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; font-size: 13px; }
   .summary b { color: var(--muted); font-weight: 500; }
-  .badge { font-weight: 700; padding: 1px 8px; border-radius: 10px; color: #fff; }
+  .badge { font-weight: 700; padding: 1px 8px; border-radius: 10px; color: var(--on-color); }
   .badge.ok { background: var(--ok); } .badge.fail { background: var(--fail); }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
   pre { margin: 0; background: var(--code); border: 1px solid var(--border); border-radius: 6px;

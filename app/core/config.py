@@ -12,9 +12,11 @@ import re
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Self
+from string import Template
+from typing import Annotated, Any, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -666,25 +668,42 @@ class ProvidersConfig(_Model):
 AGENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+def _valid_template(text: str) -> str:
+    # Template.get_identifiers() skips what it cannot parse, and substitute()
+    # raises on it when the agent runs: refuse it when the config loads.
+    if not Template(text).is_valid():
+        raise ValueError(
+            "invalid placeholder: write ${field} for an input field and $$ for a "
+            "literal dollar sign"
+        )
+    return text
+
+
+# A prompt: ${field} is replaced by the agent's input field of that name, and
+# ${input_json} by the whole input. $$ is a literal dollar sign.
+PromptTemplate = Annotated[str, AfterValidator(_valid_template)]
+
+
 class PromptVariant(_Model):
     """Replaces the agent's prompts in an experiment variant. A null prompt
     keeps the agent's own. An empty system prompt sends no instructions; a
     user prompt cannot be empty."""
 
     description: str
-    system_prompt: str | None
-    user_prompt: str | None = Field(min_length=1)
+    system_prompt: PromptTemplate | None
+    user_prompt: PromptTemplate | None = Field(min_length=1)
 
 
 class AgentConfig(_Model):
     """One agent's config. The prompts are templates: ${field} is replaced by
-    the input field of that name, and ${input_json} by the whole input. An empty
-    system prompt sends no instructions; the user prompt cannot be empty."""
+    the input field of that name, ${input_json} by the whole input, and $$ by a
+    literal dollar sign. An empty system prompt sends no instructions; the user
+    prompt cannot be empty."""
 
     description: str
     effort: Effort
-    system_prompt: str
-    user_prompt: str = Field(min_length=1)
+    system_prompt: PromptTemplate
+    user_prompt: PromptTemplate = Field(min_length=1)
     prompt_variants: dict[str, PromptVariant]
     calls: CallSettingsOverrides
 

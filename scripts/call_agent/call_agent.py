@@ -38,8 +38,14 @@ from app.services.agents.providers import Providers, make_providers
 
 
 def _parse_input(text: str) -> Any:
+    """JSON text, or @path to a file of it. Raises ValueError for a file that
+    cannot be read or text that is not JSON."""
     if text.startswith("@"):
-        text = Path(text[1:]).read_text(encoding="utf-8")
+        path = Path(text[1:])
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise ValueError(f"Cannot read input file {path}: {error}") from error
     return json.loads(text)
 
 

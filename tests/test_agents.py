@@ -28,8 +28,12 @@ from app.services.agents.core import (
     VariantRuns,
     run_agent,
 )
+from app.services.agents.manual_calls import with_api_key
 from app.services.agents.providers import (
+    OpenAIProvider,
     ProviderError,
+    ProviderRequest,
+    describe_error,
     is_retryable,
     make_providers,
 )
@@ -262,6 +266,34 @@ def test_empty_user_prompt_fails(configs_copy: Path, change: Any) -> None:
         load_config(configs_copy, env_file=None)
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d.update(user_prompt="Answer ${question"),
+        lambda d: d.update(system_prompt="It costs $5."),
+        lambda d: d["prompt_variants"].update(
+            test_prompt={**TEST_PROMPT, "system_prompt": "Broken ${"}
+        ),
+    ],
+    ids=["unclosed", "lone-dollar", "variant"],
+)
+def test_invalid_template_fails(configs_copy: Path, change: Any) -> None:
+    _edit(configs_copy / "agents" / "provider_check.json", change)
+    with pytest.raises(ConfigError, match="invalid placeholder"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_escaped_dollar_is_a_literal(configs_copy: Path, config: AppConfig) -> None:
+    _edit(
+        configs_copy / "agents" / "provider_check.json",
+        lambda d: d.update(system_prompt="Answers cost $$5."),
+    )
+    agent = load_config(configs_copy, env_file=None).agents.root["provider_check"]
+    spec = AGENTS["provider_check"]
+    prompt = render_prompt(agent, None, spec.input_model.model_validate(QUESTION))
+    assert prompt.system == "Answers cost $5."
+
+
 def test_agent_file_name_must_be_snake_case(configs_copy: Path) -> None:
     agents = configs_copy / "agents"
     (agents / "provider_check.json").rename(agents / "Bad-Name.json")
@@ -481,10 +513,75 @@ def test_bad_call_settings_override_fails(
         load_config(configs_copy, env_file=None)
 
 
-def _status_error(cls: type[openai.APIStatusError], status: int) -> Any:
+def _status_error(
+    cls: type[openai.APIStatusError],
+    status: int,
+    message: str = "failed",
+    body: object | None = None,
+) -> Any:
     request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
     response = httpx2.Response(status, request=request)
-    return cls("failed", response=response, body=None)
+    return cls(message, response=response, body=body)
+
+
+TYPED_KEY = "sk-proj-abcdEFGH1234567890wxyz"
+MASKED_KEY = "sk-proj-********************wxyz"
+
+
+def test_auth_error_keeps_no_part_of_the_key() -> None:
+    error = _status_error(
+        openai.AuthenticationError,
+        401,
+        f"Error code: 401 - Incorrect API key provided: {MASKED_KEY}.",
+        {"code": "invalid_api_key", "message": f"Incorrect key {MASKED_KEY}"},
+    )
+    described = describe_error(error, TYPED_KEY)
+    assert described == "AuthenticationError: HTTP 401, code invalid_api_key"
+
+
+def test_other_errors_keep_their_message_without_keys() -> None:
+    error = _status_error(
+        openai.BadRequestError,
+        400,
+        f"Bad schema; key {TYPED_KEY} and {MASKED_KEY}",
+        {"code": "invalid_json_schema"},
+    )
+    described = describe_error(error, TYPED_KEY)
+    assert described == (
+        "BadRequestError: HTTP 400, code invalid_json_schema: "
+        "Bad schema; key [redacted] and [redacted]"
+    )
+    request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+    lost = openai.APIConnectionError(message=f"Lost {TYPED_KEY}", request=request)
+    assert describe_error(lost, TYPED_KEY) == "APIConnectionError: Lost [redacted]"
+
+
+def test_openai_provider_errors_hold_no_key(config: AppConfig) -> None:
+    keyed = with_api_key(config, "openai", TYPED_KEY)
+    provider = OpenAIProvider(keyed, "OPENAI_API_KEY")
+    error = _status_error(
+        openai.AuthenticationError, 401, f"Incorrect API key provided: {TYPED_KEY}"
+    )
+
+    def fail(**_: Any) -> None:
+        raise error
+
+    client = provider._get_client()
+    client.responses.create = fail  # type: ignore[method-assign,assignment]
+    request = ProviderRequest(
+        model="m",
+        timeout_seconds=1,
+        reasoning_effort=None,
+        max_output_tokens=1,
+        temperature=None,
+        system_prompt="",
+        user_prompt="x",
+        output_schema=AGENTS["provider_check"].output_model,
+    )
+    with pytest.raises(ProviderError) as caught:
+        provider.complete(request)
+    assert "sk-" not in str(caught.value)
+    assert not caught.value.retryable
 
 
 def test_openai_errors_marked_retryable() -> None:
@@ -714,6 +811,9 @@ def test_call_agent_script(
     assert script.main(unknown_user, config, {"openai": fake}) == 2
     no_experiment = ["provider_check", '{"question": "x"}', "--experiment", "nope"]
     assert script.main(no_experiment, config, {"openai": fake}) == 2
+    missing_file = ["provider_check", "@no/such/input.json"]
+    assert script.main(missing_file, config, {"openai": fake}) == 2
+    assert "Cannot read input file" in capsys.readouterr().err
 
 
 def test_every_agent_has_a_call_agent_example() -> None:
