@@ -113,7 +113,6 @@ The analytics in this project is built for small data. A real product would also
 - `client_system` becomes the tool's device and platform properties where it has them (device type, OS, browser, screen size, language), and properties with a `client_` prefix otherwise.
 - `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
 - `screen_viewed` can also be sent as the tool's own screen or page view event.
-- Areas group events into the tool's categories or dashboards.
 - Properties stay within the usual tool limits: no event has more than a few fields. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
 - Forward from one place, the service's store, which holds both server and client events. The closed list means the tool's tracking plan can be generated from `configs/system/telemetry.json` the same way as this doc.
 
@@ -123,7 +122,7 @@ The analytics in this project is built for small data. A real product would also
 
 - Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; clients do not repeat it.
 - Clients emit what only they see: screens, clicks, the coach player, voice commands, client errors.
-- New events, fields, screens, areas and enum values may be added at any time.
+- New events, fields, screens and enum values may be added at any time.
 - A change to the catalog that existing events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy.
 - Released clients keep sending the events they were built with. A change that would reject them needs a version-aware answer: accept the old form and convert it on ingest, or deprecate it by the rules in configs/versions.json.
 - Agent calls are not telemetry events. The agent call log records them.
@@ -153,17 +152,6 @@ Clients send these on every API call, next to `X-API-Version` and `X-Client-Vers
 - `X-Client-System`: `client_system`, as JSON
 - `X-Session-Id`: `session_id`
 - `X-Client-Time`: `time_user`
-
-## Areas
-
-- `app`: Starting the app, moving between screens, client errors.
-- `users`: Register, log in, log out.
-- `settings`: Theme and coach voice.
-- `artifacts`: Coach artifacts: create by hand, edit, delete, AI permission.
-- `ai`: Create and remake an artifact with AI.
-- `player`: The coach player and voice commands.
-- `session_log`: Finished coach sessions.
-- `feedback`: Feature requests and contact messages.
 
 ## Screens
 
@@ -227,9 +215,7 @@ Optional keys of `client_system`, next to the required `client`. Each client's o
 
 ## Events
 
-### Area `app`
-
-#### `app_opened`
+### `app_opened`
 
 The client started, or a web client's page loaded or was refreshed.
 
@@ -244,7 +230,7 @@ The client started, or a web client's page loaded or was refreshed.
   - Required: `restored`
   - Optional: none
 
-#### `screen_viewed`
+### `screen_viewed`
 
 The user moved from one screen to another.
 
@@ -262,7 +248,7 @@ The user moved from one screen to another.
   - Required: none
   - Optional: none
 
-#### `client_error`
+### `client_error`
 
 The client hit an error it showed to the user or recovered from.
 
@@ -277,9 +263,7 @@ The client hit an error it showed to the user or recovered from.
   - Required: `error_code`
   - Optional: `error_message`
 
-### Area `users`
-
-#### `user_registered`
+### `user_registered`
 
 A new user was created by typing a name. Also counts as a login.
 
@@ -291,7 +275,7 @@ A new user was created by typing a name. Also counts as a login.
   - Required: none
   - Optional: none
 
-#### `user_logged_in`
+### `user_logged_in`
 
 An existing user logged in.
 
@@ -303,7 +287,7 @@ An existing user logged in.
   - Required: none
   - Optional: none
 
-#### `user_logged_out`
+### `user_logged_out`
 
 The user logged out.
 
@@ -315,9 +299,7 @@ The user logged out.
   - Required: none
   - Optional: none
 
-### Area `settings`
-
-#### `settings_changed`
+### `settings_changed`
 
 The user saved new settings.
 
@@ -333,7 +315,7 @@ The user saved new settings.
   - Required: none
   - Optional: none
 
-#### `voice_previewed`
+### `voice_previewed`
 
 The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.
 
@@ -348,67 +330,7 @@ The user played a sample of a coach voice. state_before holds the voice in use, 
   - Required: `voice_id`
   - Optional: none
 
-### Area `artifacts`
-
-#### `artifact_created`
-
-An artifact was saved for the first time, by hand or by a create task.
-
-- Emitted by: `server`
-- `user_id`: required
-- State before: none
-- State after: none
-- Data:
-  - Required: `artifact_id`, `origin`, `step_count`
-  - Optional: `task_id`
-
-#### `artifact_updated`
-
-An artifact was changed, by a manual edit or by a remake task.
-
-- Emitted by: `server`
-- `user_id`: required
-- State before:
-  - Required: `step_count`
-  - Optional: none
-- State after:
-  - Required: `step_count`
-  - Optional: none
-- Data:
-  - Required: `artifact_id`, `origin`
-  - Optional: `task_id`
-
-#### `artifact_deleted`
-
-The user deleted an artifact.
-
-- Emitted by: `server`
-- `user_id`: required
-- State before: none
-- State after: none
-- Data:
-  - Required: `artifact_id`
-  - Optional: none
-
-#### `artifact_ai_access_changed`
-
-The user turned the AI permission of an artifact on or off.
-
-- Emitted by: `server`
-- `user_id`: required
-- State before:
-  - Required: `ai_can_read`
-  - Optional: none
-- State after:
-  - Required: `ai_can_read`
-  - Optional: none
-- Data:
-  - Required: `artifact_id`
-  - Optional: none
-
-### Area `ai`
-
-#### `example_prompt_picked`
+### `example_prompt_picked`
 
 The user picked an example prompt, which opens the create box filled with it.
 
@@ -426,7 +348,7 @@ The user picked an example prompt, which opens the create box filled with it.
   - Required: `example_prompt_id`
   - Optional: none
 
-#### `create_requested`
+### `create_requested`
 
 The user asked AI to create an artifact. The task starts.
 
@@ -438,7 +360,7 @@ The user asked AI to create an artifact. The task starts.
   - Required: `task_id`, `prompt`, `context_artifact_count`
   - Optional: none
 
-#### `create_finished`
+### `create_finished`
 
 A create task ended. On success, artifact_id is the new artifact.
 
@@ -450,7 +372,7 @@ A create task ended. On success, artifact_id is the new artifact.
   - Required: `task_id`, `task_status`, `duration_ms`
   - Optional: `artifact_id`, `error_code`, `error_message`
 
-#### `remake_requested`
+### `remake_requested`
 
 The user asked AI to remake an open artifact. The task starts.
 
@@ -462,7 +384,7 @@ The user asked AI to remake an open artifact. The task starts.
   - Required: `task_id`, `artifact_id`, `prompt`, `context_artifact_count`
   - Optional: none
 
-#### `remake_finished`
+### `remake_finished`
 
 A remake task ended.
 
@@ -474,9 +396,63 @@ A remake task ended.
   - Required: `task_id`, `artifact_id`, `task_status`, `duration_ms`
   - Optional: `error_code`, `error_message`
 
-### Area `player`
+### `artifact_created`
 
-#### `player_started`
+An artifact was saved for the first time, by hand or by a create task.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `artifact_id`, `origin`, `step_count`
+  - Optional: `task_id`
+
+### `artifact_updated`
+
+An artifact was changed, by a manual edit or by a remake task.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before:
+  - Required: `step_count`
+  - Optional: none
+- State after:
+  - Required: `step_count`
+  - Optional: none
+- Data:
+  - Required: `artifact_id`, `origin`
+  - Optional: `task_id`
+
+### `artifact_deleted`
+
+The user deleted an artifact.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before: none
+- State after: none
+- Data:
+  - Required: `artifact_id`
+  - Optional: none
+
+### `artifact_ai_access_changed`
+
+The user turned the AI permission of an artifact on or off.
+
+- Emitted by: `server`
+- `user_id`: required
+- State before:
+  - Required: `ai_can_read`
+  - Optional: none
+- State after:
+  - Required: `ai_can_read`
+  - Optional: none
+- Data:
+  - Required: `artifact_id`
+  - Optional: none
+
+### `player_started`
 
 The user started the coach player on an artifact. state_before holds the playlist settings it starts with.
 
@@ -494,7 +470,7 @@ The user started the coach player on an artifact. state_before holds the playlis
   - Required: `artifact_id`, `step_count`
   - Optional: none
 
-#### `player_command`
+### `player_command`
 
 The player took a command, from a button or by voice. heard_text is what was heard for a voice command.
 
@@ -511,7 +487,7 @@ The player took a command, from a button or by voice. heard_text is what was hea
   - Required: `artifact_id`, `command`, `input`
   - Optional: `heard_text`
 
-#### `voice_command_unmatched`
+### `voice_command_unmatched`
 
 Speech recognition heard something in the player that matched no command.
 
@@ -526,7 +502,7 @@ Speech recognition heard something in the player that matched no command.
   - Required: `artifact_id`, `heard_text`
   - Optional: none
 
-#### `player_issue`
+### `player_issue`
 
 Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.
 
@@ -541,7 +517,7 @@ Voice stopped working in the player: no microphone permission, no speech recogni
   - Required: `artifact_id`, `issue`
   - Optional: none
 
-#### `player_finished`
+### `player_finished`
 
 A coach session ended, at the last step or because the user left the player.
 
@@ -559,9 +535,7 @@ A coach session ended, at the last step or because the user left the player.
   - Required: `artifact_id`, `finish_reason`, `duration_ms`, `steps_done`, `step_count`
   - Optional: none
 
-### Area `session_log`
-
-#### `session_logged`
+### `session_logged`
 
 A finished coach session was saved to the Session Log.
 
@@ -573,7 +547,7 @@ A finished coach session was saved to the Session Log.
   - Required: `session_log_id`, `artifact_id`, `duration_ms`, `steps_done`
   - Optional: none
 
-#### `session_log_deleted`
+### `session_log_deleted`
 
 The user deleted a Session Log row.
 
@@ -585,9 +559,7 @@ The user deleted a Session Log row.
   - Required: `session_log_id`
   - Optional: none
 
-### Area `feedback`
-
-#### `feature_request_submitted`
+### `feature_request_submitted`
 
 The user sent a feature request.
 
@@ -599,7 +571,7 @@ The user sent a feature request.
   - Required: `message`
   - Optional: none
 
-#### `contact_message_submitted`
+### `contact_message_submitted`
 
 The user sent a contact message. Also allowed before login.
 

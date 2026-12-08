@@ -284,7 +284,6 @@ class TelemetryState(TelemetryFields):
 
 class TelemetryEventSpec(_Model):
     name: str
-    area: str
     description: str
     emitted_by: list[str] = Field(min_length=1)
     requires_user: bool
@@ -312,7 +311,6 @@ class TelemetryConfig(_Model):
     client_system_fields: dict[str, TelemetryField]
     ingest: TelemetryIngest
     doc_file: str
-    areas: dict[str, str]
     screens: dict[str, str]
     fields: dict[str, TelemetryField]
     events: list[TelemetryEventSpec]
@@ -336,8 +334,6 @@ class TelemetryConfig(_Model):
             where = f"event {event.name}"
             if not pattern.match(event.name):
                 raise ValueError(f"{where}: name does not match event_name_pattern")
-            if event.area not in self.areas:
-                raise ValueError(f"{where}: unknown area {event.area!r}")
             if unknown := set(event.emitted_by) - emitters:
                 raise ValueError(f"{where}: unknown emitters {sorted(unknown)}")
             for part_name, part in event.parts.items():

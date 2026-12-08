@@ -335,7 +335,6 @@ def _first_event(data: dict[str, Any]) -> dict[str, Any]:
     [
         lambda d: d["events"].append(d["events"][0]),
         lambda d: _first_event(d).update(name="Bad-Name"),
-        lambda d: _first_event(d).update(area="nowhere"),
         lambda d: _first_event(d).update(emitted_by=["fridge"]),
         lambda d: _first_event(d)["data"]["required"].append("no_such_field"),
         lambda d: _first_event(d)["state_after"].update(screens=["no_such_screen"]),
@@ -349,7 +348,6 @@ def _first_event(data: dict[str, Any]) -> dict[str, Any]:
     ids=[
         "duplicate-event",
         "bad-name",
-        "unknown-area",
         "unknown-emitter",
         "unknown-field",
         "unknown-screen",

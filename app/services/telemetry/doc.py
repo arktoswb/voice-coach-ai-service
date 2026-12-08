@@ -73,9 +73,6 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         f"- `{headers.time_user}`: `time_user`",
     ]
 
-    lines += ["", "## Areas", ""]
-    lines += [f"- `{name}`: {text}" for name, text in telemetry.areas.items()]
-
     lines += ["", "## Screens", ""]
     lines += [f"- `{name}`: {text}" for name, text in telemetry.screens.items()]
 
@@ -100,20 +97,15 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
     lines += [_field(n, f) for n, f in telemetry.client_system_fields.items()]
 
     lines += ["", "## Events", ""]
-    for area in telemetry.areas:
-        events = [e for e in telemetry.events if e.area == area]
-        if not events:
-            continue
-        lines += [f"### Area `{area}`", ""]
-        for event in events:
-            lines += [f"#### `{event.name}`", "", event.description, ""]
-            lines.append(f"- Emitted by: {_names(event.emitted_by)}")
-            needs = "required" if event.requires_user else "may be null"
-            lines.append(f"- `user_id`: {needs}")
-            lines += _part("State before", event.state_before)
-            lines += _part("State after", event.state_after)
-            lines += _part("Data", event.data)
-            lines.append("")
+    for event in telemetry.events:
+        lines += [f"### `{event.name}`", "", event.description, ""]
+        lines.append(f"- Emitted by: {_names(event.emitted_by)}")
+        needs = "required" if event.requires_user else "may be null"
+        lines.append(f"- `user_id`: {needs}")
+        lines += _part("State before", event.state_before)
+        lines += _part("State after", event.state_after)
+        lines += _part("Data", event.data)
+        lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 

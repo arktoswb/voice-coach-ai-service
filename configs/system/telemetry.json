@@ -3,7 +3,7 @@
   "rules": [
     "Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; clients do not repeat it.",
     "Clients emit what only they see: screens, clicks, the coach player, voice commands, client errors.",
-    "New events, fields, screens, areas and enum values may be added at any time.",
+    "New events, fields, screens and enum values may be added at any time.",
     "A change to the catalog that existing events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy.",
     "Released clients keep sending the events they were built with. A change that would reject them needs a version-aware answer: accept the old form and convert it on ingest, or deprecate it by the rules in configs/versions.json.",
     "Agent calls are not telemetry events. The agent call log records them."
@@ -120,16 +120,6 @@
     "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."}
   },
   "doc_file": "integration_docs/TELEMETRY.md",
-  "areas": {
-    "app": "Starting the app, moving between screens, client errors.",
-    "users": "Register, log in, log out.",
-    "settings": "Theme and coach voice.",
-    "artifacts": "Coach artifacts: create by hand, edit, delete, AI permission.",
-    "ai": "Create and remake an artifact with AI.",
-    "player": "The coach player and voice commands.",
-    "session_log": "Finished coach sessions.",
-    "feedback": "Feature requests and contact messages."
-  },
   "screens": {
     "login": "Pick an existing user or type a name to register.",
     "artifact_list": "The user's artifacts. When empty, it shows the example prompts.",
@@ -203,7 +193,6 @@
   "events": [
     {
       "name": "app_opened",
-      "area": "app",
       "description": "The client started, or a web client's page loaded or was refreshed.",
       "emitted_by": ["website"],
       "requires_user": false,
@@ -213,7 +202,6 @@
     },
     {
       "name": "screen_viewed",
-      "area": "app",
       "description": "The user moved from one screen to another.",
       "emitted_by": ["website"],
       "requires_user": false,
@@ -223,7 +211,6 @@
     },
     {
       "name": "client_error",
-      "area": "app",
       "description": "The client hit an error it showed to the user or recovered from.",
       "emitted_by": ["website"],
       "requires_user": false,
@@ -233,7 +220,6 @@
     },
     {
       "name": "user_registered",
-      "area": "users",
       "description": "A new user was created by typing a name. Also counts as a login.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -243,7 +229,6 @@
     },
     {
       "name": "user_logged_in",
-      "area": "users",
       "description": "An existing user logged in.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -253,7 +238,6 @@
     },
     {
       "name": "user_logged_out",
-      "area": "users",
       "description": "The user logged out.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -263,7 +247,6 @@
     },
     {
       "name": "settings_changed",
-      "area": "settings",
       "description": "The user saved new settings.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -273,7 +256,6 @@
     },
     {
       "name": "voice_previewed",
-      "area": "settings",
       "description": "The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -283,7 +265,6 @@
     },
     {
       "name": "example_prompt_picked",
-      "area": "ai",
       "description": "The user picked an example prompt, which opens the create box filled with it.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -293,7 +274,6 @@
     },
     {
       "name": "create_requested",
-      "area": "ai",
       "description": "The user asked AI to create an artifact. The task starts.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -303,7 +283,6 @@
     },
     {
       "name": "create_finished",
-      "area": "ai",
       "description": "A create task ended. On success, artifact_id is the new artifact.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -313,7 +292,6 @@
     },
     {
       "name": "remake_requested",
-      "area": "ai",
       "description": "The user asked AI to remake an open artifact. The task starts.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -323,7 +301,6 @@
     },
     {
       "name": "remake_finished",
-      "area": "ai",
       "description": "A remake task ended.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -333,7 +310,6 @@
     },
     {
       "name": "artifact_created",
-      "area": "artifacts",
       "description": "An artifact was saved for the first time, by hand or by a create task.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -343,7 +319,6 @@
     },
     {
       "name": "artifact_updated",
-      "area": "artifacts",
       "description": "An artifact was changed, by a manual edit or by a remake task.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -353,7 +328,6 @@
     },
     {
       "name": "artifact_deleted",
-      "area": "artifacts",
       "description": "The user deleted an artifact.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -363,7 +337,6 @@
     },
     {
       "name": "artifact_ai_access_changed",
-      "area": "artifacts",
       "description": "The user turned the AI permission of an artifact on or off.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -373,7 +346,6 @@
     },
     {
       "name": "player_started",
-      "area": "player",
       "description": "The user started the coach player on an artifact. state_before holds the playlist settings it starts with.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -383,7 +355,6 @@
     },
     {
       "name": "player_command",
-      "area": "player",
       "description": "The player took a command, from a button or by voice. heard_text is what was heard for a voice command.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -393,7 +364,6 @@
     },
     {
       "name": "voice_command_unmatched",
-      "area": "player",
       "description": "Speech recognition heard something in the player that matched no command.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -403,7 +373,6 @@
     },
     {
       "name": "player_issue",
-      "area": "player",
       "description": "Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -413,7 +382,6 @@
     },
     {
       "name": "player_finished",
-      "area": "player",
       "description": "A coach session ended, at the last step or because the user left the player.",
       "emitted_by": ["website"],
       "requires_user": true,
@@ -423,7 +391,6 @@
     },
     {
       "name": "session_logged",
-      "area": "session_log",
       "description": "A finished coach session was saved to the Session Log.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -433,7 +400,6 @@
     },
     {
       "name": "session_log_deleted",
-      "area": "session_log",
       "description": "The user deleted a Session Log row.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -443,7 +409,6 @@
     },
     {
       "name": "feature_request_submitted",
-      "area": "feedback",
       "description": "The user sent a feature request.",
       "emitted_by": ["server"],
       "requires_user": true,
@@ -453,7 +418,6 @@
     },
     {
       "name": "contact_message_submitted",
-      "area": "feedback",
       "description": "The user sent a contact message. Also allowed before login.",
       "emitted_by": ["server"],
       "requires_user": false,
