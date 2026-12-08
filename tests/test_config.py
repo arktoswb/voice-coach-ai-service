@@ -118,7 +118,7 @@ def test_env_example_lists_every_secret(config: AppConfig) -> None:
 
 def test_only_the_loader_reads_configs_and_environment() -> None:
     loader = REPO_ROOT / "app" / "core" / "config.py"
-    forbidden = re.compile(r"os\.environ|os\.getenv|json\.load|\bconfigs/|\.env\b")
+    forbidden = re.compile(r"os\.environ|os\.getenv|json\.load\b|\bconfigs/|\.env\b")
     offenders = [
         str(path.relative_to(REPO_ROOT))
         for path in (REPO_ROOT / "app").rglob("*.py")

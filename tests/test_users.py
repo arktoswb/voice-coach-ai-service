@@ -2,8 +2,10 @@ import json
 from typing import Any
 
 import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine
 
 from app.core.config import AppConfig
 from app.core.database import Base, make_engine, upgrade
@@ -38,11 +40,10 @@ def _events(store: TelemetryStore) -> list[tuple[str, str | None]]:
 
 
 def test_migrations_match_models(engine: Engine) -> None:
-    tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
-    assert tables == set(Base.metadata.tables)
-    for name, table in Base.metadata.tables.items():
-        columns = {c["name"] for c in inspect(engine).get_columns(name)}
-        assert columns == {c.name for c in table.columns}
+    """Tables, columns, indexes and foreign keys, as autogenerate sees them."""
+    with engine.connect() as connection:
+        context = MigrationContext.configure(connection)
+        assert compare_metadata(context, Base.metadata) == []
 
 
 @pytest.fixture

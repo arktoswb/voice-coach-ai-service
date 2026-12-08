@@ -24,3 +24,14 @@ A user is only a name. Registering or logging in answers with a token, which the
 ## Migrations: Alembic, run at startup
 
 The app migrates the DB to the latest schema when it starts, so a new install and an update both need only `uv run serve`. The Alembic command line reads its settings from `pyproject.toml` and the DB URL from the database config.
+
+## Agents: routes by effort, A/B tests by config
+
+- An agent declares an effort (low, medium, high) in its config, and `configs/providers/routes.json` names the route for each. A route is picked by name: changing a model is a config edit, and an experiment shows whether it was better.
+- Every route spells out the settings of each call: reasoning effort, output token limit and temperature, null when the model does not take one. A route may leave the effort to the model with use_default_effort, and then records the model's documented default in default_effort. An experiment variant can change any of these settings, so effort is tested without a new route. No provider default applies unseen, and each logged call copies the route's model and settings, so the log stays true after the config changes.
+- An experiment does not split traffic. Every call of the agent runs the control, the agent as configured, and the caller gets its answer. Then each variant, which changes the route, the prompt or both, runs on the same input and is only logged, linked to the control call. Comparing answers to the same input needs fewer calls than comparing two groups of users, and users never get an untested variant.
+- Variants run after the control has finished, one at a time, so they do not compete with it for the provider's rate limits. The service runs them in a background thread so the user does not wait; scripts and the web tool wait to show them. A server stopped mid-run loses the variant calls not yet made.
+- The core retries failed provider calls, not the provider SDKs, which send each request once. So each failed attempt is logged at a configured level, retries work the same for every provider, and an agent can override the retry count, timeout and log levels in its own config. A call's latency includes its retries.
+- Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
+- One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.
+- The provider returns text and the core validates it, so tests with a fake provider check the same path as real calls.

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call agent</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f8; --panel: #fff; --text: #1d1d1f; --muted: #6b6b73;
+    --border: #d9d9de; --accent: #2f6fde; --ok: #1b7f45; --fail: #c4342d;
+    /* Text on accent, ok, fail and muted backgrounds: at least 4.5:1 on each. */
+    --on-color: #fff;
+    --code: #f1f1f4; --key: #8a3fb8; --str: #1f7a5a; --num: #b35c00; --lit: #2f6fde;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161618; --panel: #1f1f22; --text: #ececf0; --muted: #9a9aa3;
+      --border: #34343a; --accent: #6b9cff; --ok: #4cc283; --fail: #ff6b63;
+      --on-color: #161618;
+      --code: #19191c; --key: #d29bff; --str: #7fd4a8; --num: #ffb366; --lit: #8fb4ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; display: grid; gap: 20px;
+         grid-template-columns: minmax(320px, 420px) 1fr; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+  input, select, textarea { width: 100%; font: inherit; color: inherit; background: var(--code);
+         border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 160px; resize: vertical; }
+  textarea.bad { border-color: var(--fail); }
+  button { margin-top: 16px; width: 100%; padding: 9px; font: inherit; font-weight: 600; color: var(--on-color);
+           background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row button { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; background: var(--muted); }
+  .desc { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
+  .msg { color: var(--fail); font-size: 12px; min-height: 16px; margin-top: 4px; white-space: pre-wrap; }
+  .summary { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; font-size: 13px; }
+  .summary b { color: var(--muted); font-weight: 500; }
+  .badge { font-weight: 700; padding: 1px 8px; border-radius: 10px; color: var(--on-color); }
+  .badge.ok { background: var(--ok); } .badge.fail { background: var(--fail); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+  pre { margin: 0; background: var(--code); border: 1px solid var(--border); border-radius: 6px;
+        padding: 10px 12px; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+  .k { color: var(--key); } .s { color: var(--str); } .n { color: var(--num); } .l { color: var(--lit); }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <section class="panel">
+    <h1>Call agent</h1>
+    <p class="desc">Runs an agent through the agent core. Each call is logged in agent_calls with source "script".</p>
+
+    <form id="form">
+      <label style="margin-top:16px" for="agent">Agent</label>
+      <select id="agent"></select>
+      <p class="desc" id="agent-desc"></p>
+
+      <label for="input">Input <span class="hint">JSON</span></label>
+      <textarea id="input" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button type="button" id="example">Load example</button>
+        <button type="button" id="format">Format</button>
+      </div>
+      <div class="msg" id="input-msg"></div>
+
+      <label for="experiment">Experiment <span class="hint">variants run after the control, on the same input</span></label>
+      <select id="experiment"></select>
+
+      <label for="user">User id <span class="hint">optional; logs the call for this user</span></label>
+      <input id="user" type="number" min="1" step="1">
+
+      <div id="keys"></div>
+
+      <button id="run" type="submit">Run</button>
+      <div class="msg" id="run-msg"></div>
+    </form>
+  </section>
+
+  <section class="panel" id="result"><p class="empty">The logged call shows here.</p></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let catalog = { agents: {}, providers: [], examples: {} };
+
+function escapeHtml(text) {
+  return text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+}
+
+function highlight(value) {
+  const json = escapeHtml(JSON.stringify(value, null, 2));
+  return json.replace(
+    /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (match, str, colon, literal) => {
+      if (str) return colon ? `<span class="k">${str}</span>${colon}` : `<span class="s">${str}</span>`;
+      if (literal) return `<span class="l">${literal}</span>`;
+      return `<span class="n">${match}</span>`;
+    });
+}
+
+function block(title, value) {
+  const body = typeof value === "string" ? escapeHtml(value) : highlight(value);
+  return `<h2>${title}</h2><pre>${body}</pre>`;
+}
+
+function loadExample() {
+  const example = catalog.examples[$("agent").value];
+  $("input").value = example === undefined ? "{}" : JSON.stringify(example, null, 2);
+  checkInput();
+}
+
+function selectAgent() {
+  const name = $("agent").value;
+  const agent = catalog.agents[name];
+  const settings = Object.entries(agent.route_settings)
+    .map(([name, value]) => `${name} ${value === null ? "not sent" : value}`).join(", ");
+  $("agent-desc").textContent =
+    `${agent.description} Effort ${agent.effort}, route ${agent.route}: ${agent.model}, ${settings}.`;
+  const enabled = agent.experiments.find((e) => e.enabled);
+  const describe = (e) => `${e.id}${e.enabled ? " (enabled)" : ""}: ${e.variants.join(", ")}`;
+  $("experiment").innerHTML =
+    `<option value="">${enabled ? `The enabled one, ${escapeHtml(enabled.id)}` : "None: no experiment is enabled"}</option>` +
+    agent.experiments.filter((e) => !e.enabled)
+      .map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(describe(e))}</option>`).join("");
+  loadExample();
+}
+
+function checkInput() {
+  try {
+    const value = JSON.parse($("input").value);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Input must be a JSON object.");
+    $("input").classList.remove("bad");
+    $("input-msg").textContent = "";
+    return value;
+  } catch (error) {
+    $("input").classList.add("bad");
+    $("input-msg").textContent = error.message;
+    return undefined;
+  }
+}
+
+function renderKeys() {
+  $("keys").innerHTML = catalog.providers.map((p) => `
+    <label for="key-${p.name}">${escapeHtml(p.name)} key <span class="hint">${p.configured
+      ? `optional; ${p.secret} is set in .env` : `${p.secret} is not set in .env`}</span></label>
+    <input id="key-${p.name}" data-provider="${p.name}" type="password" autocomplete="off"
+           placeholder="${p.configured ? "Use the key from .env" : "Paste a key"}">`).join("");
+  for (const input of document.querySelectorAll("[data-provider]")) {
+    const stored = `key:${input.dataset.provider}`;
+    input.value = sessionStorage.getItem(stored) || "";
+    input.addEventListener("input", () => sessionStorage.setItem(stored, input.value));
+  }
+}
+
+function renderCall(call, title) {
+  const ok = call.status === "succeeded";
+  const field = (name, value) => value === null || value === undefined ? "" : `<span><b>${name}</b> ${escapeHtml(String(value))}</span>`;
+  const tokens = call.tokens_input === null ? null : `${call.tokens_input} in, ${call.tokens_output} out`;
+  return `
+    <h1 style="margin-top:8px">${escapeHtml(title)}</h1>
+    <div class="summary">
+      <span class="badge ${ok ? "ok" : "fail"}">${escapeHtml(call.status)}</span>
+      ${field("call", call.call_id)} ${field("model", call.model)} ${field("route", call.route)}
+      ${field("prompt variant", call.prompt_variant)}
+      ${field("latency", `${call.latency_ms} ms`)} ${field("tokens", tokens)}
+    </div>
+    ${ok ? block("Output", call.output) : block("Error", call.error || "")}
+    ${!ok && call.raw_output ? block("Raw output", call.raw_output) : ""}
+    ${block("Model input: system", call.model_input.system)}
+    ${block("Model input: user", call.model_input.user)}
+    ${block("Model input: settings", call.model_input.settings)}`;
+}
+
+function renderResult(result) {
+  const { variants, ...control } = result;
+  const title = control.experiment ? `Control, experiment ${control.experiment}` : "Call";
+  $("result").innerHTML = renderCall(control, title) +
+    variants.map((v) => `<hr style="border:0;border-top:1px solid var(--border);margin:20px 0">` +
+      renderCall(v, `Variant ${v.variant}`)).join("") +
+    block("Whole result", result);
+}
+
+async function run(event) {
+  event.preventDefault();
+  const input = checkInput();
+  if (input === undefined) return;
+  const apiKeys = {};
+  for (const el of document.querySelectorAll("[data-provider]")) apiKeys[el.dataset.provider] = el.value;
+  const user = $("user").value;
+  $("run").disabled = true;
+  $("run").textContent = "Running...";
+  $("run-msg").textContent = "";
+  try {
+    const response = await fetch("/api/call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agent: $("agent").value, input, experiment: $("experiment").value || null,
+        user_id: user ? Number(user) : null, api_keys: apiKeys,
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      $("run-msg").textContent = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail, null, 2);
+      return;
+    }
+    renderResult(body);
+  } catch (error) {
+    $("run-msg").textContent = `Could not reach the tool server: ${error.message}`;
+  } finally {
+    $("run").disabled = false;
+    $("run").textContent = "Run";
+  }
+}
+
+async function start() {
+  const response = await fetch("/api/agents");
+  catalog = await response.json();
+  $("agent").innerHTML = Object.keys(catalog.agents).map((n) => `<option>${escapeHtml(n)}</option>`).join("");
+  renderKeys();
+  selectAgent();
+}
+
+$("agent").addEventListener("change", selectAgent);
+$("example").addEventListener("click", loadExample);
+$("format").addEventListener("click", () => {
+  const value = checkInput();
+  if (value !== undefined) $("input").value = JSON.stringify(value, null, 2);
+});
+$("input").addEventListener("input", checkInput);
+$("form").addEventListener("submit", run);
+start().catch((error) => { $("run-msg").textContent = `Could not load agents: ${error.message}`; });
+</script>
+</body>
+</html>

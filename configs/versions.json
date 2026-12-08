@@ -24,7 +24,9 @@
         "POST /telemetry/events: stores events that follow the format, rejects and logs the rest.",
         "SQLite DB with foreign keys enforced, and Alembic migrations in migrations/ run at startup.",
         "Users by name, bearer token login, settings (theme, coach voice): GET/POST /users, POST /auth/login, POST /auth/logout, GET/PATCH /users/me/settings.",
-        "Server events user_registered, user_logged_in, user_logged_out, settings_changed."
+        "Server events user_registered, user_logged_in, user_logged_out, settings_changed.",
+        "Agent core: routes by effort in configs/providers/routes.json (OpenAI; other providers are placeholders), A/B tests in experiments.json, one config per agent in configs/agents/.",
+        "Agent call log table agent_calls. Run any agent by name with scripts/call_agent/ or the local page web_tools/call_agent/."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

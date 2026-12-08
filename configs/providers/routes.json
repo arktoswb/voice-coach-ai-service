@@ -1,0 +1,106 @@
+{
+  "description": "Which provider and model serve an agent call. Each agent declares an effort in its config; by_effort names the route for each effort. An experiment variant can name another route. A route is picked by name, never computed.",
+  "rules": [
+    "A route names a provider from providers, the provider's model id, and the settings of every call: use_default_effort, default_effort, reasoning_effort, max_output_tokens and temperature. Every route spells all of them out, so no provider default applies unseen. null means the setting is not sent because the model does not take it, such as temperature on a reasoning model.",
+    "use_default_effort true sends no reasoning effort, so the model uses its own default; reasoning_effort is then null. default_effort records that default as the provider documents it, so it is known without reading the provider's docs. It is not sent, and is null when the docs do not say. use_default_effort false sends reasoning_effort.",
+    "max_output_tokens includes reasoning tokens on reasoning models. A call that reaches it fails as incomplete and is logged as provider_failed.",
+    "by_effort names one route for each of low, medium and high. They must use an implemented provider.",
+    "A provider with implemented false is a placeholder: its routes are listed for later and no agent or experiment may use them yet.",
+    "api_key_secret names the secret in configs/secrets.json that holds the provider's key.",
+    "calls are the default call settings for every agent; an agent's config overrides any of them in its own calls. max_retries counts attempts after the first, made only for failures the provider marks retryable: timeouts, lost connections, rate limits and server errors. Each attempt has its own timeout_per_retry_seconds. The wait before a retry starts at retry_delay_seconds and doubles each time. failure_per_retry_log_level logs a failed attempt that will be retried; failure_per_call_log_level logs a call that failed for good."
+  ],
+  "calls": {
+    "max_retries": 2,
+    "timeout_per_retry_seconds": 120,
+    "retry_delay_seconds": 1,
+    "failure_per_retry_log_level": "WARNING",
+    "failure_per_call_log_level": "ERROR"
+  },
+  "providers": {
+    "openai": {
+      "description": "OpenAI Responses API, with structured output from the agent's output schema.",
+      "implemented": true,
+      "api_key_secret": "OPENAI_API_KEY"
+    },
+    "anthropic": {
+      "description": "Placeholder. Not implemented.",
+      "implemented": false,
+      "api_key_secret": null
+    },
+    "google": {
+      "description": "Placeholder. Not implemented.",
+      "implemented": false,
+      "api_key_secret": null
+    }
+  },
+  "routes": {
+    "openai_low": {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "use_default_effort": true,
+      "default_effort": "medium",
+      "reasoning_effort": null,
+      "max_output_tokens": 8000,
+      "temperature": null
+    },
+    "openai_medium": {
+      "provider": "openai",
+      "model": "gpt-6.1-terra",
+      "use_default_effort": true,
+      "default_effort": "medium",
+      "reasoning_effort": null,
+      "max_output_tokens": 16000,
+      "temperature": null
+    },
+    "openai_high": {
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
+      "max_output_tokens": 32000,
+      "temperature": null
+    },
+    "anthropic_low": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
+      "max_output_tokens": 8000,
+      "temperature": null
+    },
+    "anthropic_medium": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
+      "max_output_tokens": 16000,
+      "temperature": null
+    },
+    "anthropic_high": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
+      "max_output_tokens": 32000,
+      "temperature": null
+    },
+    "google_low": {
+      "provider": "google",
+      "model": "gemini-3.8-flash",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
+      "max_output_tokens": 8000,
+      "temperature": null
+    }
+  },
+  "by_effort": {
+    "low": "openai_low",
+    "medium": "openai_medium",
+    "high": "openai_high"
+  }
+}

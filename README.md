@@ -17,6 +17,17 @@ The first run creates the SQLite DB in `data/`, and every start migrates it to t
 
 Copy `.env.example` to `.env` and fill in the keys you have. Each one is described in `configs/secrets.json`.
 
+## Run an agent
+
+```bash
+uv run python scripts/call_agent/call_agent.py --list
+uv run python scripts/call_agent/call_agent.py provider_check @scripts/call_agent/examples/provider_check.json
+```
+
+Or from a page: `uv run python web_tools/call_agent/server.py`, then open http://127.0.0.1:8001. Pick an agent, edit its example input, optionally pick an experiment to run its variants after the control, and paste a key there instead of putting it in `.env`.
+
+Without a key in the page, calls use `OPENAI_API_KEY` from `.env`. Each call is logged in the `agent_calls` table.
+
 ## License
 
 MIT. See `LICENSE`.
