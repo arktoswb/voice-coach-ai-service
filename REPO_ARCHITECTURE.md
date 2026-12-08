@@ -65,9 +65,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 
 - Logs go to stderr, in the format from `configs/system/server.json`. These repos only write logs. A real project ships them to an error tracker such as Sentry, with a bot that triages the issues.
 - Pick each log level for its case:
-  - A bug that someone must fix logs at ERROR, or raises and fails the request, which also logs at ERROR. Error trackers turn ERROR logs and unhandled exceptions into issues by default, and WARNING only into context. Example: a rejected telemetry event.
-  - An expected problem that needs no fix, such as a provider timeout that is retried, logs at WARNING.
+  - A bug that someone must fix logs at ERROR, or raises and fails the request, which also logs at ERROR. Error trackers turn ERROR logs and unhandled exceptions into issues by default, and WARNING only into context. The level stays in code, with a comment saying why: lowering it would hide bugs from the error tracker. Example: a rejected telemetry event.
+  - An expected problem, such as a provider timeout that is retried, takes its level from the config of the feature that logs it. It can be anything from INFO to ERROR: an occasional timeout is noise, while frequent ones need attention, and the right level depends on how often it happens.
   - Progress and diagnostics log at INFO or DEBUG.
-- Where the level lives also depends on the case:
-  - Keep it in code when it is part of a contract, such as an error that must reach the error tracker. Say why in a comment next to the call.
-  - Put it in a config under `configs/` when someone may want to tune it, such as how much detail a feature logs.
+- Any other level that someone may want to change also goes in a config under `configs/`.
