@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import ArtifactTasksDep, CurrentUserDep, DbDep
 from app.models import Artifact, User
-from app.schemas.artifacts import ArtifactResponse, artifact_response
+from app.routers.schemas import ArtifactResponse, artifact_response
 from app.services.artifacts import service
 from app.services.artifacts.service import RemakeSavedAs, Saved
 from app.services.artifacts.tasks import (

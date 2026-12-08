@@ -1,3 +1,5 @@
+"""Response models shared by several routers."""
+
 from datetime import datetime
 from typing import Any
 

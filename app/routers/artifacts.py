@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep
-from app.schemas.artifacts import ArtifactResponse, artifact_response
+from app.routers.schemas import ArtifactResponse, artifact_response
 from app.services.artifacts import service
 from app.services.artifacts.document import ArtifactContent
 from app.services.artifacts.service import ChangeOrigin, Saved
