@@ -63,24 +63,28 @@ class TaskResponse(BaseModel):
 
 
 def _response(db: Session, user: User, task: ArtifactTask) -> TaskResponse:
+    # Read once: the worker may end the task while this runs. It fills in
+    # what the task saved before it changes the status, so a status that says
+    # the task ended comes with all of it.
+    status = task.status
+    succeeded = status is TaskStatus.SUCCEEDED
+    ended = status is not TaskStatus.PENDING
     artifact = None
-    if task.status is TaskStatus.SUCCEEDED and task.saved_artifact_id is not None:
+    if succeeded and task.saved_artifact_id is not None:
         stored = db.get(Artifact, task.saved_artifact_id)
         if stored is not None and stored.user_id == user.id:
             artifact = artifact_response(stored, service.document_of(stored))
-    error = task.error
+    error = task.error if ended else None
     return TaskResponse(
         task_id=task.id,
         kind=task.kind,
-        status=task.status,
+        status=status,
         prompt=task.prompt,
         artifact_id=task.artifact_id,
-        saved_as=task.saved_as if task.status is TaskStatus.SUCCEEDED else None,
-        saved_artifact_id=(
-            task.saved_artifact_id if task.status is TaskStatus.SUCCEEDED else None
-        ),
+        saved_as=task.saved_as if succeeded else None,
+        saved_artifact_id=task.saved_artifact_id if succeeded else None,
         artifact=artifact,
-        repairs=task.repairs,
+        repairs=task.repairs if ended else [],
         error=TaskError(code=error.code, message=error.message) if error else None,
     )
 

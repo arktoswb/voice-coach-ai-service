@@ -754,3 +754,42 @@ def test_undo_needs_the_users_own_changed_artifact(
     response = _undo(client, other, never_remade)
     not_found = config.artifacts.answers.not_found.code
     assert (response.status_code, response.json()["error"]["code"]) == (404, not_found)
+
+
+def test_a_task_that_ends_while_answered_is_answered_consistently(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """The worker can end a task while a poll builds its answer. The answer
+    shows one status, with what goes with it."""
+    from app.routers.artifact_tasks import _response
+    from app.services.artifacts.tasks import ArtifactTask, TaskKind, TaskStatus
+
+    auth = _register(client, headers, "Anna")
+    task = _wait(client, auth, _start_create(client, auth))
+
+    class EndsOnSecondRead(ArtifactTask):
+        reads = 0
+
+        @property
+        def status(self) -> TaskStatus:
+            self.reads += 1
+            return TaskStatus.PENDING if self.reads == 1 else TaskStatus.SUCCEEDED
+
+        @status.setter
+        def status(self, value: TaskStatus) -> None:
+            pass
+
+    racing = EndsOnSecondRead(
+        id="t_race",
+        kind=TaskKind.CREATE,
+        user_id=1,
+        prompt="Go",
+        context_artifact_count=0,
+        artifact_id=None,
+        saved_artifact_id=task["saved_artifact_id"],
+    )
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as db:
+        answer = _response(db, db.get(User, 1), racing)
+    assert answer.status is TaskStatus.PENDING
+    assert answer.saved_artifact_id is None and answer.artifact is None
