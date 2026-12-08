@@ -909,21 +909,50 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
 }
 
 
-def _read_json(path: Path) -> Any:
+# A JSON value written as {"$file": "name.md"} is the text of that file,
+# relative to the JSON file's folder, for text too long to read in JSON, such
+# as prompts. One newline at the end of the file is dropped.
+FILE_REFERENCE = "$file"
+
+
+def _include_files(value: Any, folder: Path, root: Path, used: set[Path]) -> Any:
+    """value with every file reference replaced by the file's text. Adds each
+    file read to used."""
+    if isinstance(value, list):
+        return [_include_files(v, folder, root, used) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if set(value) != {FILE_REFERENCE}:
+        return {k: _include_files(v, folder, root, used) for k, v in value.items()}
+    name = value[FILE_REFERENCE]
+    path = (folder / str(name)).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ConfigError(f"{FILE_REFERENCE} {name!r} in {folder} is outside configs/")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"{FILE_REFERENCE} {name!r} in {folder}: {error}") from error
+    used.add(path)
+    return text.removesuffix("\n")
+
+
+def _read_json(path: Path, root: Path, used: set[Path]) -> Any:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+    return _include_files(data, path.parent, root, used)
 
 
-def _read(path: Path) -> Any:
-    """A JSON file, or a folder of them read as one object."""
+def _read(path: Path, root: Path, used: set[Path]) -> Any:
+    """A JSON file, or a folder of them read as one object, with the files it
+    references included."""
     if not path.is_dir():
-        return _read_json(path)
+        return _read_json(path, root, used)
     return {
-        child.stem if child.is_file() else child.name: _read(child)
+        child.stem if child.is_file() else child.name: _read(child, root, used)
         for child in sorted(path.iterdir())
         if child.is_dir() or child.suffix == ".json"
     }
@@ -967,11 +996,27 @@ def load_config(
             f"{sorted(unregistered)}"
         )
     sections: dict[str, Any] = {}
+    used: set[Path] = set()
     for field, (name, model) in CONFIG_FILES.items():
         try:
-            sections[field] = model.model_validate(_read(configs_dir / name))
+            data = _read(configs_dir / name, configs_dir, used)
+            sections[field] = model.model_validate(data)
         except ValidationError as error:
             raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+    unused = {
+        p.relative_to(configs_dir).as_posix()
+        for p in configs_dir.rglob("*")
+        # Hidden files, such as .DS_Store, are the system's.
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.suffix != ".json"
+        and p.resolve() not in used
+    }
+    if unused:
+        raise ConfigError(
+            f"Files in configs/ that no config references with {FILE_REFERENCE}: "
+            f"{sorted(unused)}"
+        )
     secrets = _load_secrets(sections["secrets_info"], env_file)
     try:
         return AppConfig(**sections, secrets=secrets)
