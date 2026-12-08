@@ -1,4 +1,50 @@
 {
   "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own data fields. Server events have no state: the server has no screen.",
-  "events": []
+  "events": [
+    {
+      "name": "user_registered",
+      "description": "A new user was created by typing a name, and logged in. Not followed by user_logged_in.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "user_logged_in",
+      "description": "An existing user logged in.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "user_logged_out",
+      "description": "The user logged out.",
+      "requires_user": true,
+      "fields": {}
+    },
+    {
+      "name": "settings_changed",
+      "description": "The user saved settings that differ from the ones before. data holds all settings before and after.",
+      "requires_user": true,
+      "fields": {
+        "theme_before": {
+          "type": "string",
+          "description": "A color theme's id, before the change.",
+          "required": true
+        },
+        "theme_after": {
+          "type": "string",
+          "description": "A color theme's id, after the change.",
+          "required": true
+        },
+        "voice_id_before": {
+          "type": "string",
+          "description": "A coach voice's id, from configs/content/coach_voices.json, before the change.",
+          "required": true
+        },
+        "voice_id_after": {
+          "type": "string",
+          "description": "A coach voice's id, from configs/content/coach_voices.json, after the change.",
+          "required": true
+        }
+      }
+    }
+  ]
 }

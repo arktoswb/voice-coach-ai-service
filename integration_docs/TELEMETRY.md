@@ -190,6 +190,39 @@ The closed list of events the server emits. An event is added here when the serv
 
 Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
 
-None yet.
+### `user_registered`
+
+A new user was created by typing a name, and logged in. Not followed by user_logged_in.
+
+- `user_id`: required
+- Data:
+  - No fields.
+
+### `user_logged_in`
+
+An existing user logged in.
+
+- `user_id`: required
+- Data:
+  - No fields.
+
+### `user_logged_out`
+
+The user logged out.
+
+- `user_id`: required
+- Data:
+  - No fields.
+
+### `settings_changed`
+
+The user saved settings that differ from the ones before. data holds all settings before and after.
+
+- `user_id`: required
+- Data:
+  - `theme_before` (string). A color theme's id, before the change. Required.
+  - `theme_after` (string). A color theme's id, after the change. Required.
+  - `voice_id_before` (string). A coach voice's id, from configs/content/coach_voices.json, before the change. Required.
+  - `voice_id_after` (string). A coach voice's id, from configs/content/coach_voices.json, after the change. Required.
 
 <!-- END GENERATED -->

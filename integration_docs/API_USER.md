@@ -93,3 +93,162 @@ X-Client-Version: 0.1.0
   "rejected": []
 }
 ```
+
+## Errors
+
+Error answers, including the version check above, share one shape. `code` is stable; `message` is for people; some errors add fields. The one exception: a request body that does not match the endpoint's fields, such as a missing field or a field of the wrong type, answers `422` with FastAPI's `detail` list.
+
+```json
+{
+  "error": {
+    "code": "user_name_taken",
+    "message": "A user with this name already exists. Log in as that user or pick another name."
+  }
+}
+```
+
+## Users and login
+
+A user is only a name, with no password: anyone can log in as any listed user. Registering or logging in answers with a `token`. Send it on calls that need a logged-in user:
+
+```http
+Authorization: Bearer 1
+```
+
+Treat the token as an opaque string: store it at login, send it, forget it at logout. Do not build it or read anything from it. The service keeps no login state, so a token does not expire and keeps working after logout; a later version may issue signed tokens that expire. Without a valid token those calls answer `401`, code `not_logged_in`.
+
+The examples below leave out the version and telemetry headers that every call sends.
+
+### GET /users
+
+Every user, oldest first, to pick one to log in as. No login needed.
+
+```http
+GET /users
+```
+
+```json
+{
+  "users": [
+    {"id": 1, "name": "Anna", "created_at": "2026-12-07T09:15:02.481000Z"},
+    {"id": 2, "name": "Ben", "created_at": "2026-12-07T09:20:41.112000Z"}
+  ]
+}
+```
+
+### POST /users
+
+Register: create a user by typing a name, and log them in. Spaces at both ends of the name are dropped. Names are unique, ignoring case. A new user gets the default settings. Answers `201`.
+
+```http
+POST /users
+
+{"name": "Anna"}
+```
+
+```json
+{
+  "token": "1",
+  "user": {
+    "id": 1,
+    "name": "Anna",
+    "created_at": "2026-12-07T09:15:02.481000Z",
+    "settings": {"theme": "black", "voice_id": "Leda"}
+  }
+}
+```
+
+Errors:
+
+- `422`, code `user_name_invalid`: the name is empty or too long. Adds `min_length` and `max_length`.
+- `409`, code `user_name_taken`: a user with this name exists.
+
+Emits `user_registered`.
+
+### POST /auth/login
+
+Log in as an existing user, by id from `GET /users`. Answers like `POST /users`, with `200`.
+
+```http
+POST /auth/login
+
+{"user_id": 1}
+```
+
+```json
+{
+  "token": "1",
+  "user": {
+    "id": 1,
+    "name": "Anna",
+    "created_at": "2026-12-07T09:15:02.481000Z",
+    "settings": {"theme": "ocean", "voice_id": "Kore"}
+  }
+}
+```
+
+Errors: `404`, code `user_not_found`.
+
+Emits `user_logged_in`.
+
+### POST /auth/logout
+
+Log out: the service records it, and the client forgets the token. Needs login. Answers `204` with no body.
+
+```http
+POST /auth/logout
+Authorization: Bearer 1
+```
+
+```http
+HTTP/1.1 204 No Content
+```
+
+Emits `user_logged_out`.
+
+### GET /users/me/settings
+
+The logged-in user's settings. Needs login.
+
+- `theme`: one of `black`, `blue`, `cyan`, `ocean`, `cyberpunk`. New users get `black`.
+- `voice_id`: the coach voice, one of the ids in `configs/content/coach_voices.json`. New users get `Leda`.
+
+```http
+GET /users/me/settings
+Authorization: Bearer 1
+```
+
+```json
+{"theme": "black", "voice_id": "Leda"}
+```
+
+### PATCH /users/me/settings
+
+Change some settings and keep the others. Send only the ones to change. Answers with all settings after the change. Needs login.
+
+```http
+PATCH /users/me/settings
+Authorization: Bearer 1
+
+{"theme": "ocean"}
+```
+
+```json
+{"theme": "ocean", "voice_id": "Leda"}
+```
+
+Errors:
+
+- `422`, code `theme_unknown` or `voice_unknown`. Adds `accepted`, the allowed values.
+
+```json
+{
+  "error": {
+    "code": "theme_unknown",
+    "message": "Unknown theme.",
+    "accepted": ["black", "blue", "cyan", "ocean", "cyberpunk"]
+  }
+}
+```
+
+Emits `settings_changed` when a value changed.

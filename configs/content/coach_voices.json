@@ -1,0 +1,18 @@
+{
+  "description": "The coach voices a user can pick. Each id is a Google Cloud text to speech voice of the Chirp 3 HD family. default is the voice of a new user.",
+  "default": "Leda",
+  "voices": [
+    {"id": "Leda"},
+    {"id": "Achernar"},
+    {"id": "Kore"},
+    {"id": "Zephyr"},
+    {"id": "Despina"},
+    {"id": "Sulafat"},
+    {"id": "Schedar"},
+    {"id": "Fenrir"},
+    {"id": "Sadachbia"},
+    {"id": "Rasalgethi"},
+    {"id": "Puck"},
+    {"id": "Alnilam"}
+  ]
+}

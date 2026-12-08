@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from app.core.deps import ConfigDep, TelemetryStoreDep
+from app.core.errors import error_response
 from app.services.telemetry.events import ClientEvent, record_from_client
 
 router = APIRouter()
@@ -54,15 +55,8 @@ def ingest(
     ingest_config = telemetry.contract.ingest
     if len(body.events) > ingest_config.max_events_per_request:
         answer = ingest_config.too_many_events
-        return JSONResponse(
-            status_code=answer.status,
-            content={
-                "error": {
-                    "code": answer.code,
-                    "message": answer.message,
-                    "max_events_per_request": ingest_config.max_events_per_request,
-                }
-            },
+        return error_response(
+            answer, max_events_per_request=ingest_config.max_events_per_request
         )
     records = []
     rejected = []

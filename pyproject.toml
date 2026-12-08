@@ -11,6 +11,8 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "pydantic>=2.10",
     "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0",
+    "alembic>=1.16",
 ]
 
 [project.scripts]
@@ -44,7 +46,7 @@ ignore = ["B008"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["app", "tests"]
+files = ["app", "migrations", "tests"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
@@ -53,3 +55,7 @@ testpaths = ["tests"]
 [tool.codespell]
 skip = "./.venv,./uv.lock,./.git,./data,./.mypy_cache,./.ruff_cache,./.pytest_cache"
 check-hidden = true
+
+[tool.alembic]
+script_location = "migrations"
+file_template = "%%(rev)s_%%(slug)s"
