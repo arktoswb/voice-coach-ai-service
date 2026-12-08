@@ -43,8 +43,8 @@ class AgentCall(Base):
     # The experiment's id in the experiments config. A call is in at most one,
     # since an agent has at most one enabled experiment.
     experiment: Mapped[str | None] = mapped_column(String, index=True)
-    # The id of the variant of that experiment the call was assigned, such as
-    # "control" or "high_effort". Compared against each other in A/B Agent Logs.
+    # The id of the variant of that experiment the call was assigned, from the
+    # experiments config. A/B Agent Logs compares the variants of an experiment.
     variant: Mapped[str | None] = mapped_column(String)
     # Which prompt templates built model_input: the name of one of the agent
     # config's prompt_variants, as the variant chose it. Null when the agent's
@@ -54,9 +54,9 @@ class AgentCall(Base):
 
     # Where the call went. route is the name of the entry in the routes config
     # that was used: the variant's route if it names one, otherwise the route
-    # for the agent's effort, such as "openai_low". provider and model copy that
-    # route's values at call time, so the log stays true after the config
-    # changes a route. The route's other settings are in model_input.
+    # for the agent's effort. provider and model copy that route's values at
+    # call time, so the log stays true after the config changes a route. The
+    # route's other settings are in model_input.
     route: Mapped[str] = mapped_column(String)
     provider: Mapped[str] = mapped_column(String)
     model: Mapped[str] = mapped_column(String)
