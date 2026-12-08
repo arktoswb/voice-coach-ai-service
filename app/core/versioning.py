@@ -7,20 +7,21 @@ only recorded. Both are kept on request.state for later use (telemetry).
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 from starlette.types import ASGIApp
 
 from app.core.config import (
-    VersionAnswer,
+    ErrorAnswer,
     VersionCheckConfig,
     VersionsConfig,
     parse_version,
 )
+from app.core.errors import error_response
 
 
 def check_api_version(
     requested_version: str | None, versions: VersionsConfig, check: VersionCheckConfig
-) -> VersionAnswer | None:
+) -> ErrorAnswer | None:
     """None when the service serves the requested API version, else the answer."""
     answers = check.answers
     if not requested_version:
@@ -60,16 +61,10 @@ class VersionCheckMiddleware(BaseHTTPMiddleware):
         if answer is None:
             response = await call_next(request)
         else:
-            response = JSONResponse(
-                status_code=answer.status,
-                content={
-                    "error": {
-                        "code": answer.code,
-                        "message": answer.message,
-                        "requested_api_version": requested_version,
-                        "accepted_api_versions": self.versions.accepted,
-                    }
-                },
+            response = error_response(
+                answer,
+                requested_api_version=requested_version,
+                accepted_api_versions=self.versions.accepted,
             )
         response.headers[self.check.service_api_version_header] = (
             self.versions.current.version

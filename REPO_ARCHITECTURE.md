@@ -13,7 +13,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 - `.github/workflows/ci.yml`. Spellcheck, lint, format, type check, tests.
 - `CLAUDE.md`. Commands, session start and end routine, rules.
 - `REPO_ARCHITECTURE.md`. This file.
-- `pyproject.toml`, `uv.lock`, `.python-version`. Dependencies and tool settings (ruff, mypy, pytest, codespell).
+- `pyproject.toml`, `uv.lock`, `.python-version`. Dependencies and tool settings (ruff, mypy, pytest, codespell, alembic).
 - `.env.example`. Every secret named in `configs/secrets.json`, empty. The real `.env` is never committed.
 - `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them.
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Released versions stay compatible. Unreleased features need no compatibility. The client passes its version in every API call, and the service answers by the rules at the top of this file.
@@ -31,7 +31,9 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `experiments.json`. A/B agent tests.
   - `agents/`. One config per agent. System prompt, settings, input construction rules, etc.
   - `services/`. Service-related configs. Most business logic is implemented by services.
+    - `users.json`. Name rules, login session tokens, themes and the default theme, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
+    - `coach_voices.json`. The coach voices a user can pick, and the default.
 - `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
@@ -52,13 +54,14 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Source code: boilerplate that implements the configs.
   - `main.py`. `create_app()` and the `serve` entry point.
-  - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), DB and session setup.
+  - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
   - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
-  - `models/`. DB models.
+    - `users/`. Register, log in and out, settings.
+  - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
   - `schemas/`. Request and response models shared by several routers.
-- `migrations/`. DB migrations, starting from one clean initial migration.
+- `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
 - `tests/`. Unit and API tests (pytest), mirroring `app/`.
 
 ## Logging

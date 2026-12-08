@@ -13,6 +13,8 @@ uv sync          # install
 uv run serve     # run at http://127.0.0.1:8000 (API docs at /docs)
 ```
 
+The first run creates the SQLite DB in `data/`, and every start migrates it to the latest schema.
+
 Copy `.env.example` to `.env` and fill in the keys you have. Each one is described in `configs/secrets.json`.
 
 ## License

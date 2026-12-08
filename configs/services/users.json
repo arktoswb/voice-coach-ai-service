@@ -1,0 +1,47 @@
+{
+  "description": "Users, login sessions and user settings. A user is only a name, with no password: anyone can log in as any listed user, since the service runs on one local PC. Logging in or registering opens a login session, whose token the client sends as Authorization: Bearer <token> until it logs out. Login sessions do not expire.",
+  "name": {
+    "description": "A user's name, as typed at registration. Spaces at both ends are dropped. Names are unique, ignoring case.",
+    "min_length": 1,
+    "max_length": 40
+  },
+  "login_session": {
+    "token_bytes": 32
+  },
+  "settings": {
+    "themes": ["black", "blue", "cyan", "ocean", "cyberpunk"],
+    "default_theme": "black"
+  },
+  "answers": {
+    "name_invalid": {
+      "status": 422,
+      "code": "user_name_invalid",
+      "message": "The name is empty or too long."
+    },
+    "name_taken": {
+      "status": 409,
+      "code": "user_name_taken",
+      "message": "A user with this name already exists. Log in as that user or pick another name."
+    },
+    "user_not_found": {
+      "status": 404,
+      "code": "user_not_found",
+      "message": "There is no user with this id."
+    },
+    "not_logged_in": {
+      "status": 401,
+      "code": "not_logged_in",
+      "message": "Log in first, and send the login token as Authorization: Bearer <token>."
+    },
+    "theme_unknown": {
+      "status": 422,
+      "code": "theme_unknown",
+      "message": "Unknown theme."
+    },
+    "voice_unknown": {
+      "status": 422,
+      "code": "voice_unknown",
+      "message": "Unknown coach voice."
+    }
+  }
+}

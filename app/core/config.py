@@ -167,16 +167,18 @@ class DatabaseConfig(_Model):
         return self.url
 
 
-class VersionAnswer(_Model):
+class ErrorAnswer(_Model):
+    """How the service answers one kind of failed request."""
+
     status: int = Field(ge=400, le=599)
     code: str
     message: str
 
 
 class VersionAnswers(_Model):
-    missing: VersionAnswer
-    invalid: VersionAnswer
-    unknown: VersionAnswer
+    missing: ErrorAnswer
+    invalid: ErrorAnswer
+    unknown: ErrorAnswer
 
 
 class VersionCheckConfig(_Model):
@@ -231,7 +233,7 @@ class TelemetryRequestHeaders(_Model):
 class TelemetryIngest(_Model):
     max_events_per_request: int = Field(ge=1)
     store_file: str
-    too_many_events: VersionAnswer
+    too_many_events: ErrorAnswer
 
     @property
     def store_path(self) -> Path:
@@ -361,6 +363,82 @@ class TelemetryConfig(_Model):
         return next((e for e in self.server_events.events if e.name == name), None)
 
 
+# configs/services/
+
+
+class UserNameConfig(_Model):
+    description: str
+    min_length: int = Field(ge=1)
+    max_length: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.min_length > self.max_length:
+            raise ValueError("min_length must not be more than max_length")
+        return self
+
+
+class LoginSessionConfig(_Model):
+    token_bytes: int = Field(ge=16)
+
+
+class UserSettingsConfig(_Model):
+    themes: list[str] = Field(min_length=1)
+    default_theme: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.default_theme not in self.themes:
+            raise ValueError("default_theme must be one of themes")
+        return self
+
+
+class UserAnswers(_Model):
+    name_invalid: ErrorAnswer
+    name_taken: ErrorAnswer
+    user_not_found: ErrorAnswer
+    not_logged_in: ErrorAnswer
+    theme_unknown: ErrorAnswer
+    voice_unknown: ErrorAnswer
+
+
+class UsersConfig(_Model):
+    """configs/services/users.json"""
+
+    description: str
+    name: UserNameConfig
+    login_session: LoginSessionConfig
+    settings: UserSettingsConfig
+    answers: UserAnswers
+
+
+# configs/content/
+
+
+class CoachVoice(_Model):
+    id: str
+
+
+class CoachVoicesConfig(_Model):
+    """configs/content/coach_voices.json"""
+
+    description: str
+    default: str
+    voices: list[CoachVoice] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(set(self.ids)) != len(self.ids):
+            raise ValueError("voice ids must be unique")
+        if self.default not in self.ids:
+            raise ValueError("default must be one of the voices")
+        return self
+
+    @property
+    def ids(self) -> list[str]:
+        return [v.id for v in self.voices]
+
+
 # The whole config
 
 
@@ -371,6 +449,8 @@ class AppConfig(_Model):
     database: DatabaseConfig
     api: ApiConfig
     telemetry: TelemetryConfig
+    users: UsersConfig
+    coach_voices: CoachVoicesConfig
     secrets: Secrets
 
 
@@ -385,6 +465,8 @@ CONFIG_FILES: dict[str, tuple[str, type[_Model]]] = {
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
     "telemetry": ("telemetry/", TelemetryConfig),
+    "users": ("services/users.json", UsersConfig),
+    "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
 }
 
 

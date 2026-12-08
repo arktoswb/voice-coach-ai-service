@@ -2,51 +2,6 @@
   "description": "Draft of the server events, written while defining the telemetry format. Each moves into configs/telemetry/server_events.json when the server code that emits it is written. Not read by the service.",
   "events": [
     {
-      "name": "user_registered",
-      "description": "A new user was created by typing a name. Also counts as a login.",
-      "requires_user": true,
-      "fields": {}
-    },
-    {
-      "name": "user_logged_in",
-      "description": "An existing user logged in.",
-      "requires_user": true,
-      "fields": {}
-    },
-    {
-      "name": "user_logged_out",
-      "description": "The user logged out.",
-      "requires_user": true,
-      "fields": {}
-    },
-    {
-      "name": "settings_changed",
-      "description": "The user saved new settings. data holds the values before and after.",
-      "requires_user": true,
-      "fields": {
-        "theme_before": {
-          "type": "string",
-          "description": "A color theme's id, before the change.",
-          "required": true
-        },
-        "theme_after": {
-          "type": "string",
-          "description": "A color theme's id, after the change.",
-          "required": true
-        },
-        "voice_id_before": {
-          "type": "string",
-          "description": "A coach voice's id, before the change.",
-          "required": true
-        },
-        "voice_id_after": {
-          "type": "string",
-          "description": "A coach voice's id, after the change.",
-          "required": true
-        }
-      }
-    },
-    {
       "name": "create_requested",
       "description": "The user asked AI to create an artifact. The task starts.",
       "requires_user": true,

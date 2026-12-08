@@ -21,7 +21,10 @@
         "API version check: X-API-Version is checked, X-Client-Version is recorded.",
         "GET /health.",
         "Telemetry format in configs/telemetry/, documented in integration_docs/TELEMETRY.md. Clients define their own events; the service defines its own.",
-        "POST /telemetry/events: stores events that follow the format, rejects and logs the rest."
+        "POST /telemetry/events: stores events that follow the format, rejects and logs the rest.",
+        "SQLite DB with Alembic migrations in migrations/, run at startup.",
+        "Users by name, login sessions with bearer tokens, settings (theme, coach voice): GET/POST /users, POST /auth/login, POST /auth/logout, GET/PATCH /users/me/settings.",
+        "Server events user_registered, user_logged_in, user_logged_out, settings_changed."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

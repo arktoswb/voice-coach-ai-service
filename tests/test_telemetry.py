@@ -63,9 +63,9 @@ TEST_SERVER_EVENTS = [{**e, "description": "Test."} for e in TEST_SERVER_EVENTS]
 
 
 @pytest.fixture
-def config() -> AppConfig:
-    """The repo's configs with the test server events."""
-    base = load_config(env_file=None)
+def config(config: AppConfig) -> AppConfig:
+    """The test configs with the test server events."""
+    base = config
     events = TelemetryServerEvents.model_validate(
         {"description": "Test server events.", "events": TEST_SERVER_EVENTS}
     )
