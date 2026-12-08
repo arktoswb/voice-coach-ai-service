@@ -252,3 +252,186 @@ Errors:
 ```
 
 Emits `settings_changed` when a value changed.
+
+## Content
+
+### GET /content/example-prompts
+
+Example prompts for the create box, one per use case, from `configs/content/example_prompts.json`. Show them, for example, on an empty artifact list; a picked one fills the create box. `id` is stable, for telemetry. No login needed.
+
+```http
+GET /content/example-prompts
+```
+
+```json
+{
+  "prompts": [
+    {
+      "id": "twister",
+      "title": "Twister",
+      "prompt": "Call out Twister moves that every player does: every hand and foot on every color, picked at random. Mix in fun extra moves, such as head on a color or take a shot. Keep going until we say stop."
+    },
+    {
+      "id": "yoga_flow",
+      "title": "Yoga flow",
+      "prompt": "A gentle 10 minute morning yoga flow for a beginner, about one minute per pose, ending with a short rest."
+    }
+  ]
+}
+```
+
+## Artifacts
+
+A user's coach artifacts. Each is one document, in the format of `COACH_ARTIFACT_SCHEMA.md`. A new user has none. Every call needs login, and sees only the logged-in user's artifacts: another user's artifact answers `404`, code `artifact_not_found`, like one that does not exist.
+
+An artifact in an answer:
+
+- `id`: the artifact's id.
+- `created_at`, `updated_at`: UTC times. `updated_at` changes when the document does.
+- `document`: the document.
+
+Create and update take the artifact's content and repair it, so it always plays. They answer with the saved artifact and `repairs`, the list of what was changed or dropped, for people; empty when nothing was. The content and the repairs are described in `COACH_ARTIFACT_SCHEMA.md`.
+
+### GET /artifacts
+
+The user's artifacts, newest first.
+
+```http
+GET /artifacts
+Authorization: Bearer 1
+```
+
+```json
+{
+  "artifacts": [
+    {
+      "id": 7,
+      "created_at": "2026-12-08T09:15:02.481000Z",
+      "updated_at": "2026-12-08T09:15:02.481000Z",
+      "document": {
+        "schema_version": 1,
+        "title": "Morning yoga",
+        "description": "A short flow",
+        "step_kind": "timed",
+        "steps": [
+          {"text": "Mountain pose", "seconds": 60},
+          {"text": "Downward dog", "seconds": 45}
+        ],
+        "playlist": {"shuffle": false, "random": false, "repeat": false},
+        "voice_commands": [],
+        "remake_placeholders": [],
+        "ai_can_read": true
+      }
+    }
+  ]
+}
+```
+
+### GET /artifacts/{id}
+
+One artifact, as in the list.
+
+```http
+GET /artifacts/7
+Authorization: Bearer 1
+```
+
+Errors: `404`, code `artifact_not_found`.
+
+### POST /artifacts
+
+Create an artifact by hand. `ai_can_read` starts `true`. Answers `201`.
+
+```http
+POST /artifacts
+Authorization: Bearer 1
+
+{
+  "title": "Morning yoga",
+  "description": "A short flow",
+  "steps": ["Mountain pose. 1 minute", {"text": "Downward dog"}, "45 seconds"]
+}
+```
+
+```json
+{
+  "artifact": {
+    "id": 7,
+    "created_at": "2026-12-08T09:15:02.481000Z",
+    "updated_at": "2026-12-08T09:15:02.481000Z",
+    "document": {
+      "schema_version": 1,
+      "title": "Morning yoga",
+      "description": "A short flow",
+      "step_kind": "timed",
+      "steps": [
+        {"text": "Mountain pose", "seconds": 60},
+        {"text": "Downward dog", "seconds": 45}
+      ],
+      "playlist": {"shuffle": false, "random": false, "repeat": false},
+      "voice_commands": [],
+      "remake_placeholders": [],
+      "ai_can_read": true
+    }
+  },
+  "repairs": [
+    "step 3: '45 seconds' has no text; dropped",
+    "step 'Downward dog' had no seconds; 45 given"
+  ]
+}
+```
+
+Errors:
+
+- `422`, code `artifact_title_invalid`: the title is empty.
+- `422`, code `artifact_no_steps`: no step is usable. Adds `repairs`.
+- `422` with FastAPI's `detail` list: a field of the wrong type, or a field the content does not have, including `schema_version` and `ai_can_read`.
+
+Emits `artifact_created`.
+
+### PUT /artifacts/{id}
+
+Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. Answers like create, with `200`.
+
+```http
+PUT /artifacts/7
+Authorization: Bearer 1
+
+{
+  "title": "Evening yoga",
+  "steps": ["Child's pose. 2 minutes"],
+  "playlist": {"repeat": true}
+}
+```
+
+Errors: as for create, and `404`, code `artifact_not_found`.
+
+Emits `artifact_updated` when the document changed.
+
+### DELETE /artifacts/{id}
+
+Delete the artifact. Answers `204` with no body.
+
+```http
+DELETE /artifacts/7
+Authorization: Bearer 1
+```
+
+Errors: `404`, code `artifact_not_found`.
+
+Emits `artifact_deleted`.
+
+### PUT /artifacts/{id}/ai-access
+
+Allow or forbid agents that create or remake another artifact to read this one. Answers with the artifact, as `GET /artifacts/{id}` does.
+
+```http
+PUT /artifacts/7/ai-access
+Authorization: Bearer 1
+
+{"ai_can_read": false}
+```
+
+Errors: `404`, code `artifact_not_found`.
+
+Emits `artifact_ai_access_changed` when the value changed.
