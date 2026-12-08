@@ -542,3 +542,15 @@ def test_schema_doc_examples_are_saved_unchanged(config: AppConfig) -> None:
         )
         assert built.document.public() == document, document["title"]
         assert built.repairs == [], document["title"]
+
+
+def test_a_deleted_artifacts_id_is_never_reused(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Telemetry, analytics and running tasks keep artifact ids after the
+    artifact is gone, so a new artifact never gets one back."""
+    auth = _register(client, headers, "Anna")
+    first = _create(client, auth)["id"]
+    newest = _create(client, auth)["id"]
+    client.delete(f"/artifacts/{newest}", headers=auth)
+    assert _create(client, auth)["id"] not in (first, newest)

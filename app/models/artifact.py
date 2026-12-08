@@ -12,6 +12,10 @@ class Artifact(Base):
     so nothing outside it can drift apart from it."""
 
     __tablename__ = "artifacts"
+    # Ids are never reused, as with a Postgres sequence. Without it, SQLite
+    # gives a deleted newest artifact's id to the next one, and telemetry,
+    # analytics and running tasks that hold the old id would mix the two.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(

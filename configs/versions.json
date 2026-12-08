@@ -30,7 +30,7 @@
         "Coach artifacts: one repaired document each, steps with optional answers, schema in integration_docs/COACH_ARTIFACT_SCHEMA.md. GET/POST /artifacts, GET/PUT/DELETE /artifacts/{id}, PUT /artifacts/{id}/ai-access.",
         "GET /content/example-prompts: create box examples from configs/content/example_prompts.json.",
         "AI create and remake: agents create_artifact and remake_artifact write the whole document with remake placeholders, reading only artifacts with ai_can_read on. A remake replaces the artifact, or saves a new one when the request no longer fits. Tasks the client polls: POST /artifact-tasks/create, POST /artifact-tasks/remake, GET /artifact-tasks/{id}.",
-        "Undo content changes, by hand or AI, newest first: POST /artifacts/{id}/undo, can_undo on artifacts, artifacts.previous_versions.",
+        "Undo content changes, by hand or AI, newest first: POST /artifacts/{id}/undo, can_undo on artifacts, artifacts.previous_versions. Artifact ids are never reused.",
         "Server events artifact_created, artifact_updated (origin manual, ai or undo), artifact_deleted, artifact_ai_access_changed, create_requested, create_finished, remake_requested, remake_finished, change_undone."
       ],
       "compatibility": "In development. No compatibility promised until released."

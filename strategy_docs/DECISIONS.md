@@ -8,6 +8,7 @@ The service uses a SQLite file at `data/voice_coach.db` (`configs/system/databas
 - Analytics keeps its own DB and reads this service through the HTTP change feed, so no second process needs this DB.
 - Install stays one command, with no Docker.
 - The DB layer goes through SQLAlchemy, so moving to Postgres is a change of URL plus a driver.
+- Tables whose rows are deleted while their ids live on elsewhere, such as artifacts, whose ids are in telemetry and in running tasks, use AUTOINCREMENT, so SQLite never reuses an id, as a Postgres sequence never does.
 
 ## Tooling: uv
 
