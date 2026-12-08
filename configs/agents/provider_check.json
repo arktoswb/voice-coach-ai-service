@@ -1,0 +1,13 @@
+{
+  "description": "Answers a question in one sentence. Checks that a provider, its key and the agent call log work.",
+  "effort": "low",
+  "system_prompt": "You answer the question in one short sentence.",
+  "user_prompt": "${question}",
+  "prompt_variants": {
+    "terse": {
+      "description": "Asks for the shortest answer.",
+      "system_prompt": "You answer the question in as few words as possible.",
+      "user_prompt": null
+    }
+  }
+}

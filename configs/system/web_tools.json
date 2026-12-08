@@ -1,0 +1,5 @@
+{
+  "description": "Local pages in web_tools/ for tasks where console output is not enough. Each runs its own small server, apart from the service, bound to this host so only this computer can open it.",
+  "host": "127.0.0.1",
+  "port": 8001
+}

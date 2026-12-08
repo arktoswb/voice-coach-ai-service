@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-settings>=2.6",
     "sqlalchemy>=2.0",
     "alembic>=1.16",
+    "openai>=3.66.0",
 ]
 
 [project.scripts]
@@ -46,7 +47,7 @@ ignore = ["B008"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["app", "migrations", "tests"]
+files = ["app", "migrations", "scripts", "tests", "web_tools"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

@@ -1,0 +1,115 @@
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.core.config import REPO_ROOT, AppConfig
+from app.core.database import make_engine, make_session_factory
+from app.models import AgentCall, AgentCallSource
+from app.services.agents.providers import ProviderError, Providers
+from tests.fakes import FakeProvider, load_module
+
+QUESTION = {"question": "Why?"}
+
+
+@pytest.fixture
+def fake() -> FakeProvider:
+    return FakeProvider()
+
+
+@pytest.fixture
+def seen() -> list[AppConfig]:
+    """The config each call's providers were made from."""
+    return []
+
+
+@pytest.fixture
+def tool(
+    config: AppConfig, fake: FakeProvider, seen: list[AppConfig]
+) -> Iterator[TestClient]:
+    server = load_module(REPO_ROOT / "web_tools" / "call_agent" / "server.py")
+
+    def providers_for(call_config: AppConfig) -> Providers:
+        seen.append(call_config)
+        return {"openai": fake}
+
+    with TestClient(server.create_tool_app(config, providers_for)) as client:
+        yield client
+
+
+def _calls(config: AppConfig) -> list[AgentCall]:
+    engine = make_engine(config.database.resolved_url)
+    with make_session_factory(engine)() as db:
+        calls = list(db.scalars(select(AgentCall).order_by(AgentCall.id)))
+    engine.dispose()
+    return calls
+
+
+def _call(tool: TestClient, **body: Any) -> Any:
+    return tool.post("/api/call", json={"agent": "provider_check", **body})
+
+
+def test_page_is_served(tool: TestClient) -> None:
+    response = tool.get("/")
+    assert response.status_code == 200
+    assert "Call agent" in response.text
+
+
+def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
+    body = tool.get("/api/agents").json()
+    agent = body["agents"]["provider_check"]
+    assert agent["effort"] == "low"
+    assert "provider_check_effort:terse" in agent["variants"]
+    assert "question" in agent["input_schema"]["properties"]
+    assert body["examples"]["provider_check"]["question"]
+    [provider] = body["providers"]
+    assert provider["name"] == "openai"
+    assert provider["secret"] == "OPENAI_API_KEY"
+
+
+def test_call_succeeds_and_is_logged(tool: TestClient, config: AppConfig) -> None:
+    response = _call(tool, input=QUESTION, variant="provider_check_effort:terse")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "succeeded"
+    assert body["output"] == {"answer": "Because."}
+    assert body["variant"] == "terse"
+    assert body["prompt"]["user"] == "Why?"
+    [call] = _calls(config)
+    assert call.id == body["call_id"]
+    assert call.source == AgentCallSource.SCRIPT
+
+
+def test_typed_key_is_used_for_the_call(
+    tool: TestClient, seen: list[AppConfig]
+) -> None:
+    _call(tool, input=QUESTION, api_keys={"openai": " sk-typed "})
+    _call(tool, input=QUESTION, api_keys={"openai": ""})
+    typed, blank = seen
+    assert typed.secrets.require("OPENAI_API_KEY") == "sk-typed"
+    assert blank.secrets.OPENAI_API_KEY is None
+
+
+def test_failed_call_answers_with_the_logged_error(
+    tool: TestClient, fake: FakeProvider
+) -> None:
+    fake.error = ProviderError("down")
+    body = _call(tool, input=QUESTION).json()
+    assert (body["status"], body["error"]) == ("provider_failed", "down")
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"agent": "nobody", "input": {}}, 404),
+        ({"input": {"q": 1}}, 422),
+        ({"input": QUESTION, "variant": "no-colon"}, 422),
+        ({"input": QUESTION, "variant": "provider_check_effort:nope"}, 404),
+        ({"input": QUESTION, "api_keys": {"anthropic": "k"}}, 422),
+    ],
+    ids=["agent", "input", "variant-format", "variant", "provider-key"],
+)
+def test_bad_requests(tool: TestClient, body: dict[str, Any], status: int) -> None:
+    assert _call(tool, **body).status_code == status

@@ -24,3 +24,11 @@ A user is only a name. Registering or logging in answers with a token, which the
 ## Migrations: Alembic, run at startup
 
 The app migrates the DB to the latest schema when it starts, so a new install and an update both need only `uv run serve`. The Alembic command line reads its settings from `pyproject.toml` and the DB URL from the database config.
+
+## Agents: routes by effort, A/B tests by config
+
+- An agent declares an effort (low, medium, high) in its config, and `configs/providers/routes.json` names the route for each. A route is picked by name: changing a model is a config edit, and an experiment shows whether it was better.
+- An experiment variant changes the route, the prompt, or both. A call made for a user always gets the same variant, from a hash of the experiment id and user id, so a user does not switch variants between calls.
+- Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
+- One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.
+- The provider returns text and the core validates it, so tests with a fake provider check the same path as real calls.

@@ -1,0 +1,41 @@
+{
+  "description": "A/B tests of agents. A variant changes the route, the prompt, or both. Every call of an agent with an enabled experiment is assigned one variant, and the agent call log records the experiment and variant.",
+  "rules": [
+    "agent names a config in configs/agents/. At most one enabled experiment per agent.",
+    "A variant may name a route from routes.json, a prompt_variant from the agent's config, both, or neither (the control: the agent as configured).",
+    "share is the percent of calls the variant gets. Shares of an experiment add up to 100.",
+    "A call made for a user always gets the same variant of an experiment. A call without a user gets a random one.",
+    "Ids are never reused: a changed test gets a new id, so its logs do not mix with the old one."
+  ],
+  "experiments": [
+    {
+      "id": "provider_check_effort",
+      "description": "Example: does the high effort route answer the provider check better than the agent's own effort.",
+      "agent": "provider_check",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "control",
+          "description": "The agent as configured.",
+          "share": 50,
+          "route": null,
+          "prompt_variant": null
+        },
+        {
+          "id": "high_effort",
+          "description": "The high effort route.",
+          "share": 25,
+          "route": "openai_high",
+          "prompt_variant": null
+        },
+        {
+          "id": "terse",
+          "description": "A prompt asking for the shortest answer.",
+          "share": 25,
+          "route": null,
+          "prompt_variant": "terse"
+        }
+      ]
+    }
+  ]
+}

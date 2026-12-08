@@ -1,0 +1,73 @@
+{
+  "description": "Which provider and model serve an agent call. Each agent declares an effort in its config; by_effort names the route for each effort. An experiment variant can name another route. A route is picked by name, never computed.",
+  "rules": [
+    "A route names a provider from providers, the provider's model id, and an optional reasoning_effort passed to the provider as is.",
+    "by_effort names one route for each of low, medium and high. They must use an implemented provider.",
+    "A provider with implemented false is a placeholder: its routes are listed for later and no agent or experiment may use them yet.",
+    "api_key_secret names the secret in configs/secrets.json that holds the provider's key."
+  ],
+  "calls": {
+    "timeout_seconds": 120,
+    "max_retries": 2,
+    "failure_log_level": "WARNING"
+  },
+  "providers": {
+    "openai": {
+      "description": "OpenAI Responses API, with structured output from the agent's output schema.",
+      "implemented": true,
+      "api_key_secret": "OPENAI_API_KEY"
+    },
+    "anthropic": {
+      "description": "Placeholder. Not implemented.",
+      "implemented": false,
+      "api_key_secret": null
+    },
+    "google": {
+      "description": "Placeholder. Not implemented.",
+      "implemented": false,
+      "api_key_secret": null
+    }
+  },
+  "routes": {
+    "openai_low": {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low"
+    },
+    "openai_medium": {
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium"
+    },
+    "openai_high": {
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "high"
+    },
+    "anthropic_low": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "reasoning_effort": null
+    },
+    "anthropic_medium": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "reasoning_effort": null
+    },
+    "anthropic_high": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "reasoning_effort": null
+    },
+    "google_low": {
+      "provider": "google",
+      "model": "gemini-3.8-flash",
+      "reasoning_effort": null
+    }
+  },
+  "by_effort": {
+    "low": "openai_low",
+    "medium": "openai_medium",
+    "high": "openai_high"
+  }
+}

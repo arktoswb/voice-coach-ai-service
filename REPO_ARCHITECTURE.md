@@ -22,6 +22,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `server.json`. Host, port, log format, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
+    - `web_tools.json`. Host and port of the local pages in `web_tools/`.
   - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
     - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, where accepted events are stored.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
@@ -46,8 +47,9 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `integration_tests/`
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
   - `reports/`
-  - `call_agent/`. Run any agent by name.
-- `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts.
+  - `call_agent/`. Run any agent by name. `examples/` holds one input per agent.
+- `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
+  - `call_agent/`. Pick an agent, give its input, a variant, a user id and a provider key, and read the logged call.
 - `danger_zone/`
   - `DB_SQL_GUIDE.md`
   - `CURL_GUIDE.md`
@@ -59,6 +61,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
     - `users/`. Register, log in and out, settings.
+    - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), running agents from scripts and web tools (`runner.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
   - `schemas/`. Request and response models shared by several routers.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.

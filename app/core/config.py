@@ -18,6 +18,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    RootModel,
     SecretStr,
     ValidationError,
     model_validator,
@@ -191,6 +192,12 @@ class VersionCheckConfig(_Model):
 
 class ApiConfig(_Model):
     version_check: VersionCheckConfig
+
+
+class WebToolsConfig(_Model):
+    description: str
+    host: str
+    port: int = Field(ge=1, le=65535)
 
 
 # configs/telemetry/
@@ -434,6 +441,189 @@ class CoachVoicesConfig(_Model):
         return [v.id for v in self.voices]
 
 
+# configs/providers/
+
+
+class Effort(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+
+
+class ProviderInfo(_Model):
+    description: str
+    implemented: bool
+    api_key_secret: str | None
+
+
+class Route(_Model):
+    provider: str
+    model: str
+    reasoning_effort: str | None
+
+
+class ProviderCalls(_Model):
+    timeout_seconds: float = Field(gt=0)
+    max_retries: int = Field(ge=0)
+    failure_log_level: LogLevel
+
+
+class RoutesConfig(_Model):
+    """configs/providers/routes.json"""
+
+    description: str
+    rules: list[str]
+    calls: ProviderCalls
+    providers: dict[str, ProviderInfo]
+    routes: dict[str, Route]
+    by_effort: dict[Effort, str]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for name, route in self.routes.items():
+            if route.provider not in self.providers:
+                raise ValueError(f"route {name}: unknown provider {route.provider}")
+        if set(self.by_effort) != set(Effort):
+            raise ValueError("by_effort needs a route for each effort")
+        for route_name in self.by_effort.values():
+            self.usable_route(route_name)
+        return self
+
+    def usable_route(self, name: str) -> Route:
+        """The route, or ValueError when it is unknown or a placeholder."""
+        route = self.routes.get(name)
+        if route is None:
+            raise ValueError(f"unknown route {name}")
+        if not self.providers[route.provider].implemented:
+            raise ValueError(f"route {name} uses placeholder provider {route.provider}")
+        return route
+
+
+SHARES_TOTAL = 100
+
+
+class Variant(_Model):
+    id: str
+    description: str
+    share: int = Field(ge=0, le=SHARES_TOTAL)
+    route: str | None
+    prompt_variant: str | None
+
+
+class Experiment(_Model):
+    id: str
+    description: str
+    agent: str
+    enabled: bool
+    variants: list[Variant] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        ids = [v.id for v in self.variants]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"experiment {self.id}: variant ids must be unique")
+        if sum(v.share for v in self.variants) != SHARES_TOTAL:
+            raise ValueError(f"experiment {self.id}: shares must add up to 100")
+        return self
+
+    def find_variant(self, variant_id: str) -> Variant | None:
+        return next((v for v in self.variants if v.id == variant_id), None)
+
+
+class ExperimentsConfig(_Model):
+    """configs/providers/experiments.json"""
+
+    description: str
+    rules: list[str]
+    experiments: list[Experiment]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        ids = [e.id for e in self.experiments]
+        if len(set(ids)) != len(ids):
+            raise ValueError("experiment ids must be unique")
+        enabled = [e.agent for e in self.experiments if e.enabled]
+        if len(set(enabled)) != len(enabled):
+            raise ValueError("at most one enabled experiment per agent")
+        return self
+
+    def enabled_for(self, agent: str) -> Experiment | None:
+        return next(
+            (e for e in self.experiments if e.enabled and e.agent == agent), None
+        )
+
+    def find(self, experiment_id: str) -> Experiment | None:
+        return next((e for e in self.experiments if e.id == experiment_id), None)
+
+
+class ProvidersConfig(_Model):
+    """configs/providers/: one model over the folder's files."""
+
+    routes: RoutesConfig
+    experiments: ExperimentsConfig
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for experiment in self.experiments.experiments:
+            for variant in experiment.variants:
+                if variant.route is not None:
+                    try:
+                        self.routes.usable_route(variant.route)
+                    except ValueError as error:
+                        raise ValueError(
+                            f"experiment {experiment.id}, variant {variant.id}: {error}"
+                        ) from error
+        return self
+
+
+# configs/agents/
+
+AGENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+class PromptVariant(_Model):
+    """Replaces the agent's prompts in an experiment variant. A null prompt
+    keeps the agent's own."""
+
+    description: str
+    system_prompt: str | None
+    user_prompt: str | None
+
+
+class AgentConfig(_Model):
+    """One agent's config. user_prompt is a template: ${field} is replaced by
+    the input field of that name, and ${input_json} by the whole input."""
+
+    description: str
+    effort: Effort
+    system_prompt: str
+    user_prompt: str
+    prompt_variants: dict[str, PromptVariant]
+
+
+class AgentsConfig(RootModel[dict[str, AgentConfig]]):
+    """configs/agents/: each file is one agent, named after the file."""
+
+    model_config = ConfigDict(frozen=True)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for name in self.root:
+            if not AGENT_NAME.fullmatch(name):
+                raise ValueError(f"agent name {name!r} is not snake_case")
+        return self
+
+    def get(self, name: str) -> AgentConfig | None:
+        return self.root.get(name)
+
+
 # The whole config
 
 
@@ -443,25 +633,52 @@ class AppConfig(_Model):
     server: ServerConfig
     database: DatabaseConfig
     api: ApiConfig
+    web_tools: WebToolsConfig
     telemetry: TelemetryConfig
     users: UsersConfig
     coach_voices: CoachVoicesConfig
+    providers: ProvidersConfig
+    agents: AgentsConfig
     secrets: Secrets
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for name, provider in self.providers.routes.providers.items():
+            secret = provider.api_key_secret
+            if secret is not None and secret not in Secrets.model_fields:
+                raise ValueError(f"provider {name}: unknown secret {secret}")
+        for experiment in self.providers.experiments.experiments:
+            agent = self.agents.get(experiment.agent)
+            if agent is None:
+                raise ValueError(
+                    f"experiment {experiment.id}: unknown agent {experiment.agent}"
+                )
+            for variant in experiment.variants:
+                prompt = variant.prompt_variant
+                if prompt is not None and prompt not in agent.prompt_variants:
+                    raise ValueError(
+                        f"experiment {experiment.id}, variant {variant.id}: "
+                        f"agent {experiment.agent} has no prompt variant {prompt}"
+                    )
+        return self
 
 
 # AppConfig field -> (file or folder under configs/, its model). Every JSON file
 # there must be listed, or be inside a listed folder. A folder, written with a
 # trailing slash, is read as one object: each JSON file is a key named after the
 # file, and each subfolder a key holding an object of its files.
-CONFIG_FILES: dict[str, tuple[str, type[_Model]]] = {
+CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "versions": ("versions.json", VersionsConfig),
     "secrets_info": ("secrets.json", SecretsConfig),
     "server": ("system/server.json", ServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
+    "web_tools": ("system/web_tools.json", WebToolsConfig),
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
+    "providers": ("providers/", ProvidersConfig),
+    "agents": ("agents/", AgentsConfig),
 }
 
 
@@ -529,4 +746,7 @@ def load_config(
         except ValidationError as error:
             raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
     secrets = _load_secrets(sections["secrets_info"], env_file)
-    return AppConfig(**sections, secrets=secrets)
+    try:
+        return AppConfig(**sections, secrets=secrets)
+    except ValidationError as error:
+        raise ConfigError(f"configs/ disagree with each other:\n{error}") from error
