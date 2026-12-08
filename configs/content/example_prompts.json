@@ -1,0 +1,30 @@
+{
+  "description": "Example prompts for the create box, one per use case. Clients show them, for example on an empty artifact list, and a picked one fills the create box. Served by GET /content/example-prompts. id is stable, for telemetry.",
+  "prompts": [
+    {
+      "id": "twister",
+      "title": "Twister",
+      "prompt": "Twister. Add head on color, and take a shot."
+    },
+    {
+      "id": "exercise_routine",
+      "title": "Exercise routine",
+      "prompt": "A 15 minute full body workout with no equipment: a short warm up, squats, push-ups, lunges and a plank, with rests in between."
+    },
+    {
+      "id": "yoga_flow",
+      "title": "Yoga flow",
+      "prompt": "10 minute morning yoga flow for a beginner, 1 minute each pose."
+    },
+    {
+      "id": "language_practice",
+      "title": "Language practice",
+      "prompt": "Help me practice everyday Spanish: say a short English phrase, give me time to answer, then say it in Spanish."
+    },
+    {
+      "id": "trigonometry_questions",
+      "title": "Trigonometry questions",
+      "prompt": "Ask me trigonometry questions for a high school exam, one at a time in a random order: sine, cosine and tangent of common angles, and simple identities. Give me 20 seconds, then tell me the answer."
+    }
+  ]
+}

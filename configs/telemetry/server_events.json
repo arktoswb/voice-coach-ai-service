@@ -45,6 +45,90 @@
           "required": true
         }
       }
+    },
+    {
+      "name": "artifact_created",
+      "description": "An artifact was saved for the first time.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "origin": {
+          "type": "enum",
+          "values": [
+            "manual"
+          ],
+          "description": "Who wrote the change: manual is the user, by hand.",
+          "required": true
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "artifact_updated",
+      "description": "An artifact's content was changed. Not sent when a save changes nothing.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "origin": {
+          "type": "enum",
+          "values": [
+            "manual"
+          ],
+          "description": "Who wrote the change: manual is the user, by hand.",
+          "required": true
+        },
+        "step_count_before": {
+          "type": "integer",
+          "description": "Number of steps in the artifact, before the change.",
+          "required": true
+        },
+        "step_count_after": {
+          "type": "integer",
+          "description": "Number of steps in the artifact, after the change.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "artifact_deleted",
+      "description": "The user deleted an artifact.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "artifact_ai_access_changed",
+      "description": "The user turned the AI permission of an artifact on or off. ai_can_read is the new value. Not sent when the value stays the same.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "ai_can_read": {
+          "type": "boolean",
+          "description": "Whether AI may read the artifact when it creates or remakes another one. On a change, the new value.",
+          "required": true
+        }
+      }
     }
   ]
 }

@@ -9,7 +9,7 @@ from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
 from app.core.errors import ApiError, handle_api_error
 from app.core.versioning import VersionCheckMiddleware
-from app.routers import health, telemetry, users
+from app.routers import artifacts, content, health, telemetry, users
 from app.services.telemetry.store import TelemetryStore
 
 
@@ -59,6 +59,8 @@ def create_app(
     app.include_router(health.router, tags=["health"])
     app.include_router(telemetry.router, tags=["telemetry"])
     app.include_router(users.router, tags=["users"])
+    app.include_router(artifacts.router, tags=["artifacts"])
+    app.include_router(content.router, tags=["content"])
     app.add_exception_handler(ApiError, handle_api_error)
     return app
 

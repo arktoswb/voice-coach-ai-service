@@ -26,7 +26,10 @@
         "Users by name, bearer token login, settings (theme, coach voice): GET/POST /users, POST /auth/login, POST /auth/logout, GET/PATCH /users/me/settings.",
         "Server events user_registered, user_logged_in, user_logged_out, settings_changed.",
         "Agent core: routes by effort in configs/providers/routes.json (OpenAI; other providers are placeholders), A/B tests in experiments.json, one config per agent in configs/agents/.",
-        "Agent call log table agent_calls. Run any agent by name with scripts/call_agent/ or the local page web_tools/call_agent/."
+        "Agent call log table agent_calls. Run any agent by name with scripts/call_agent/ or the local page web_tools/call_agent/.",
+        "Coach artifacts: one repaired document each, steps with optional answers, schema in integration_docs/COACH_ARTIFACT_SCHEMA.md. GET/POST /artifacts, GET/PUT/DELETE /artifacts/{id}, PUT /artifacts/{id}/ai-access.",
+        "Server events artifact_created, artifact_updated, artifact_deleted, artifact_ai_access_changed.",
+        "GET /content/example-prompts: create box examples from configs/content/example_prompts.json."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

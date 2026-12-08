@@ -1,4 +1,3 @@
-import json
 from typing import Any
 
 import pytest
@@ -10,19 +9,6 @@ from sqlalchemy import Engine
 from app.core.config import AppConfig
 from app.core.database import Base, make_engine, upgrade
 from app.services.telemetry.store import TelemetryStore
-
-
-@pytest.fixture
-def headers(config: AppConfig, current_version: str) -> dict[str, str]:
-    check = config.api.version_check
-    telemetry = config.telemetry.contract.request_headers
-    return {
-        check.requested_api_version_header: current_version,
-        check.client_version_header: "9.9.9",
-        telemetry.session_id: "s_1",
-        telemetry.client_system: json.dumps({"client": "website"}),
-        telemetry.time_user: "2026-12-07T10:00:00+01:00",
-    }
 
 
 def _register(client: TestClient, headers: dict[str, str], name: str) -> Any:

@@ -530,9 +530,9 @@ def _add(**changes: Any) -> Any:
 
 
 def test_server_event_in_config_loads(configs_copy: Path) -> None:
-    _edit_telemetry(configs_copy, SERVER, _add())
+    _edit_telemetry(configs_copy, SERVER, _add(name="example_event"))
     config = load_config(configs_copy, env_file=None)
-    assert config.telemetry.find_server_event(_valid["name"]) is not None
+    assert config.telemetry.find_server_event("example_event") is not None
 
 
 @pytest.mark.parametrize(

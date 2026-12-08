@@ -1,3 +1,4 @@
+import json
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -45,3 +46,16 @@ def configs_copy(tmp_path: Path) -> Path:
 @pytest.fixture
 def current_version(config: AppConfig) -> str:
     return config.versions.current.version
+
+
+@pytest.fixture
+def headers(config: AppConfig, current_version: str) -> dict[str, str]:
+    check = config.api.version_check
+    telemetry = config.telemetry.contract.request_headers
+    return {
+        check.requested_api_version_header: current_version,
+        check.client_version_header: "9.9.9",
+        telemetry.session_id: "s_1",
+        telemetry.client_system: json.dumps({"client": "website"}),
+        telemetry.time_user: "2026-12-07T10:00:00+01:00",
+    }

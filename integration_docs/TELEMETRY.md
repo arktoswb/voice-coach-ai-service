@@ -225,4 +225,42 @@ The user saved settings that differ from the ones before. data holds all setting
   - `voice_id_before` (string). A coach voice's id, from configs/content/coach_voices.json, before the change. Required.
   - `voice_id_after` (string). A coach voice's id, from configs/content/coach_voices.json, after the change. Required.
 
+### `artifact_created`
+
+An artifact was saved for the first time.
+
+- `user_id`: required
+- Data:
+  - `artifact_id` (string). An artifact's id. Required.
+  - `origin` (enum: `manual`). Who wrote the change: manual is the user, by hand. Required.
+  - `step_count` (integer). Number of steps in the artifact. Required.
+
+### `artifact_updated`
+
+An artifact's content was changed. Not sent when a save changes nothing.
+
+- `user_id`: required
+- Data:
+  - `artifact_id` (string). An artifact's id. Required.
+  - `origin` (enum: `manual`). Who wrote the change: manual is the user, by hand. Required.
+  - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
+  - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
+
+### `artifact_deleted`
+
+The user deleted an artifact.
+
+- `user_id`: required
+- Data:
+  - `artifact_id` (string). An artifact's id. Required.
+
+### `artifact_ai_access_changed`
+
+The user turned the AI permission of an artifact on or off. ai_can_read is the new value. Not sent when the value stays the same.
+
+- `user_id`: required
+- Data:
+  - `artifact_id` (string). An artifact's id. Required.
+  - `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value. Required.
+
 <!-- END GENERATED -->
