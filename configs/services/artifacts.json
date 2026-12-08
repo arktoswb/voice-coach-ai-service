@@ -2,11 +2,13 @@
   "description": "Coach artifacts. Each artifact is one JSON document that holds everything the player and the editors need: title, description, steps, playlist settings, extra voice commands, placeholder suggestions for the remake box, and ai_can_read. The format is in integration_docs/COACH_ARTIFACT_SCHEMA.md. Documents are repaired when saved: a malformed step is fixed or dropped, so a saved artifact always plays. A user starts with no artifacts.",
   "schema_version": 1,
   "ai_can_read_default": true,
+  "write_attempts": 3,
   "limits": {
     "title_max_length": 200,
     "description_max_length": 500,
     "max_steps": 200,
     "step_text_max_length": 300,
+    "answer_max_length": 300,
     "step_max_seconds": 86400,
     "step_max_reps": 10000,
     "max_voice_commands": 20,
@@ -35,6 +37,11 @@
       "status": 422,
       "code": "artifact_title_invalid",
       "message": "The title is empty."
+    },
+    "write_conflict": {
+      "status": 409,
+      "code": "artifact_write_conflict",
+      "message": "The artifact kept changing while it was being saved. Load it again and retry."
     },
     "no_steps": {
       "status": 422,

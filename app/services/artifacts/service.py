@@ -10,9 +10,11 @@ creates or remakes an artifact may be shown only ai_readable(): the user's
 other artifacts with it on.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig
@@ -82,14 +84,12 @@ def update(
     content: ArtifactContent,
 ) -> Saved:
     """Replace the artifact's content, repaired. Keeps ai_can_read."""
-    artifact = get_artifact(db, config, user, artifact_id)
-    before = document_of(artifact)
-    built = build_document(config.artifacts, content, before.ai_can_read)
-    if built.document != before:
-        artifact.document = built.document.to_json()
-        artifact.updated_at = utc_now()
-        db.commit()
-    return Saved(artifact, built.document, before, built.repairs)
+
+    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
+        built = build_document(config.artifacts, content, before.ai_can_read)
+        return built.document, built.repairs
+
+    return _change(db, config, user, artifact_id, change)
 
 
 def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None:
@@ -100,14 +100,43 @@ def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None
 def set_ai_can_read(
     db: Session, config: AppConfig, user: User, artifact_id: int, value: bool
 ) -> Saved:
-    artifact = get_artifact(db, config, user, artifact_id)
-    before = document_of(artifact)
-    after = before.model_copy(update={"ai_can_read": value})
-    if after != before:
-        artifact.document = after.to_json()
-        artifact.updated_at = utc_now()
+    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
+        return before.model_copy(update={"ai_can_read": value}), []
+
+    return _change(db, config, user, artifact_id, change)
+
+
+def _change(
+    db: Session,
+    config: AppConfig,
+    user: User,
+    artifact_id: int,
+    change: Callable[[ArtifactDocument], tuple[ArtifactDocument, list[str]]],
+) -> Saved:
+    """Apply change to the latest document and save it, unless it changes
+    nothing. The write goes through only if the stored document is still the
+    one change was given, so two requests at once never undo each other, such
+    as a content edit writing back an ai_can_read the user just turned off. On
+    a clash it starts again from the newer document, up to write_attempts
+    times."""
+    for _ in range(config.artifacts.write_attempts):
+        artifact = get_artifact(db, config, user, artifact_id)
+        db.refresh(artifact)
+        stored = artifact.document
+        before = read_document(stored)
+        after, repairs = change(before)
+        if after == before:
+            return Saved(artifact, after, before, repairs)
+        result = db.execute(
+            sa_update(Artifact)
+            .where(Artifact.id == artifact_id, Artifact.document == stored)
+            .values(document=after.to_json(), updated_at=utc_now())
+        )
         db.commit()
-    return Saved(artifact, after, before, [])
+        if result.rowcount == 1:  # type: ignore[attr-defined]
+            db.refresh(artifact)
+            return Saved(artifact, after, before, repairs)
+    raise ApiError(config.artifacts.answers.write_conflict)
 
 
 def ai_readable(

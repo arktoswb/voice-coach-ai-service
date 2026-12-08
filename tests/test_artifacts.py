@@ -1,3 +1,5 @@
+import json
+import re
 from typing import Any
 
 import pytest
@@ -11,6 +13,7 @@ from app.services.artifacts.document import (
     ArtifactContent,
     StepKind,
     build_document,
+    read_document,
 )
 from app.services.telemetry.store import TelemetryStore
 from tests.fakes import load_module
@@ -125,6 +128,31 @@ def test_malformed_steps_are_repaired_or_dropped(config: AppConfig) -> None:
     assert len(repairs) == 10
 
 
+def test_a_step_of_only_dots_is_dropped(config: AppConfig) -> None:
+    document, repairs = _steps(config, ["...", {"text": ". . ."}, "Squats"])
+    assert [s.text for s in document.steps] == ["Squats"]
+    assert len(repairs) == 2
+    with pytest.raises(ApiError) as error:
+        _steps(config, ["..."])
+    assert error.value.answer == config.artifacts.answers.no_steps
+
+
+def test_a_step_may_have_an_answer(config: AppConfig) -> None:
+    limit = config.artifacts.limits.answer_max_length
+    document, repairs = _steps(
+        config,
+        [
+            {"text": "Sine of 30 degrees?", "seconds": 20, "answer": " One  half "},
+            {"text": "Cosine of 0?", "seconds": 20, "answer": ""},
+            {"text": "Tangent of 45?", "seconds": 20, "answer": 1},
+            {"text": "Long?", "seconds": 20, "answer": "x" * (limit + 1)},
+        ],
+    )
+    assert [s.answer for s in document.steps] == ["One half", None, None, "x" * limit]
+    assert document.public()["steps"][1] == {"text": "Cosine of 0?", "seconds": 20}
+    assert len(repairs) == 2
+
+
 def test_steps_over_the_limit_are_cut(config: AppConfig) -> None:
     limit = config.artifacts.limits.max_steps
     document, repairs = _steps(config, [f"Step {i}" for i in range(limit + 3)])
@@ -167,6 +195,25 @@ def test_voice_commands_are_repaired(config: AppConfig) -> None:
         {"phrases": ["Give me a HINT"], "reply": "Think of SOH."}
     ]
     assert len(built.repairs) == 4
+
+
+def test_a_dropped_command_leaves_its_phrases_free(config: AppConfig) -> None:
+    limit = config.artifacts.limits.max_phrases_per_command
+    cut = [f"phrase {i}" for i in range(limit)] + ["extra"]
+    built = _build(
+        config,
+        title="T",
+        steps=["A"],
+        voice_commands=[
+            {"phrases": ["hint"], "reply": ""},
+            {"phrases": cut, "reply": "Many"},
+            {"phrases": ["hint", "extra"], "reply": "Think of SOH."},
+        ],
+    )
+    assert [c.phrases for c in built.document.voice_commands] == [
+        cut[:limit],
+        ["hint", "extra"],
+    ]
 
 
 def test_remake_placeholders_are_trimmed_and_unique(config: AppConfig) -> None:
@@ -367,3 +414,125 @@ def test_deleting_a_user_deletes_their_artifacts(
 def test_integration_script(client: TestClient, config: AppConfig) -> None:
     script = load_module(REPO_ROOT / "scripts" / "integration_tests" / "artifacts.py")
     script.run(client, config)
+
+
+def _with_concurrent_change(
+    monkeypatch: pytest.MonkeyPatch, other: Any, times: int = 1
+) -> None:
+    """Make the next reads of a document inside a change run other() first, as
+    if another request saved between this one's read and write. Reads made by
+    other() itself run nothing."""
+    left = [times]
+    running = [False]
+
+    def read(text: str) -> Any:
+        document = read_document(text)
+        if left[0] > 0 and not running[0]:
+            left[0] -= 1
+            running[0] = True
+            try:
+                other()
+            finally:
+                running[0] = False
+        return document
+
+    monkeypatch.setattr(service, "read_document", read)
+
+
+def test_an_edit_does_not_undo_a_concurrent_ai_access_change(
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create(client, auth)["id"]
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+
+    def revoke() -> None:
+        with factory() as other:
+            user = other.get(User, 1)
+            service.set_ai_can_read(other, config, user, artifact_id, False)
+
+    with factory() as db:
+        user = db.get(User, 1)
+        content = ArtifactContent.model_validate({**YOGA, "title": "Evening"})
+        _with_concurrent_change(monkeypatch, revoke)
+        saved = service.update(db, config, user, artifact_id, content)
+    assert (saved.document.title, saved.document.ai_can_read) == ("Evening", False)
+    stored = client.get(f"/artifacts/{artifact_id}", headers=auth).json()
+    assert stored["document"]["ai_can_read"] is False
+    assert stored["document"]["title"] == "Evening"
+
+
+def test_an_ai_access_change_does_not_undo_a_concurrent_edit(
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create(client, auth)["id"]
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    content = ArtifactContent.model_validate({**YOGA, "title": "Evening"})
+
+    def edit() -> None:
+        with factory() as other:
+            user = other.get(User, 1)
+            service.update(other, config, user, artifact_id, content)
+
+    with factory() as db:
+        user = db.get(User, 1)
+        _with_concurrent_change(monkeypatch, edit)
+        service.set_ai_can_read(db, config, user, artifact_id, False)
+    document = client.get(f"/artifacts/{artifact_id}", headers=auth).json()["document"]
+    assert (document["title"], document["ai_can_read"]) == ("Evening", False)
+
+
+def test_a_change_that_keeps_clashing_answers_a_conflict(
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create(client, auth)["id"]
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    titles = iter(range(100))
+
+    def edit() -> None:
+        with factory() as other:
+            user = other.get(User, 1)
+            title = f"Edit {next(titles)}"
+            changed = ArtifactContent.model_validate({**YOGA, "title": title})
+            service.update(other, config, user, artifact_id, changed)
+
+    _with_concurrent_change(monkeypatch, edit, times=config.artifacts.write_attempts)
+    response = client.put(
+        f"/artifacts/{artifact_id}/ai-access", json={"ai_can_read": False}, headers=auth
+    )
+    assert response.status_code == 409
+    code = config.artifacts.answers.write_conflict.code
+    assert response.json()["error"]["code"] == code
+
+
+def test_schema_doc_examples_are_saved_unchanged(config: AppConfig) -> None:
+    """Every full document in COACH_ARTIFACT_SCHEMA.md is what the service
+    saves for its content, with no repairs."""
+    doc = (REPO_ROOT / "integration_docs" / "COACH_ARTIFACT_SCHEMA.md").read_text()
+    blocks = [json.loads(b) for b in re.findall(r"```json\n(.*?)```", doc, re.S)]
+    documents = [b for b in blocks if isinstance(b, dict) and "schema_version" in b]
+    assert len(documents) >= 5
+    for document in documents:
+        content = {
+            k: v
+            for k, v in document.items()
+            if k not in ("schema_version", "ai_can_read")
+        }
+        built = build_document(
+            config.artifacts,
+            ArtifactContent.model_validate(content),
+            document["ai_can_read"],
+        )
+        assert built.document.public() == document, document["title"]
+        assert built.repairs == [], document["title"]

@@ -49,6 +49,9 @@ class Step(_Stored):
     seconds: int | None = None
     # Set for a counted step only.
     reps: int | None = None
+    # What the coach says at the end of the step, before the next one: the
+    # answer to a question the text asks. Optional, for any step kind.
+    answer: str | None = None
 
 
 class Playlist(_Stored):
@@ -134,6 +137,7 @@ class _Parsed:
     text: str
     seconds: int | None = None
     reps: int | None = None
+    answer: str | None = None
 
     @property
     def kind(self) -> StepKind:
@@ -204,17 +208,21 @@ class _Repair:
         parsed.text = self.line(
             parsed.text.rstrip(" ."), limits.step_text_max_length, f"{where} text"
         )
+        if not parsed.text:
+            self.note(f"{where}: {text!r} has no text; dropped")
+            return None
         return parsed
 
     def parse_step(self, raw: Any, where: str) -> _Parsed | None:
-        """A step sent as text or as an object with text, seconds and reps."""
+        """A step sent as text or as an object with text, seconds, reps and
+        answer."""
         limits = self.config.limits
         if isinstance(raw, str):
             return self.parse_text(raw, where)
         if not isinstance(raw, dict):
             self.note(f"{where} is neither text nor an object; dropped")
             return None
-        unknown = sorted(set(raw) - {"text", "seconds", "reps"})
+        unknown = sorted(set(raw) - {"text", "seconds", "reps", "answer"})
         if unknown:
             self.note(f"{where}: unknown fields {unknown} ignored")
         text = raw.get("text")
@@ -232,6 +240,12 @@ class _Repair:
         reps = self.amount(raw.get("reps"), "reps", limits.step_max_reps, where)
         if seconds is not None or reps is not None:
             parsed.seconds, parsed.reps = seconds, reps
+        answer = raw.get("answer")
+        if isinstance(answer, str):
+            answer = self.line(answer, limits.answer_max_length, f"{where} answer")
+            parsed.answer = answer or None
+        elif answer is not None:
+            self.note(f"{where}: answer {answer!r} is not text; ignored")
         return parsed
 
     def steps(
@@ -252,7 +266,7 @@ class _Repair:
             if kind is StepKind.UNMEASURED:
                 if step.kind is not StepKind.UNMEASURED:
                     self.note(f"{where}: amount dropped, the artifact is unmeasured")
-                steps.append(Step(text=step.text))
+                steps.append(Step(text=step.text, answer=step.answer))
                 continue
             amount = step.seconds if kind is StepKind.TIMED else step.reps
             other = step.reps if kind is StepKind.TIMED else step.seconds
@@ -268,9 +282,9 @@ class _Repair:
                 unit = "seconds" if kind is StepKind.TIMED else "reps"
                 self.note(f"{where} had no {unit}; {amount} given")
             if kind is StepKind.TIMED:
-                steps.append(Step(text=step.text, seconds=amount))
+                steps.append(Step(text=step.text, seconds=amount, answer=step.answer))
             else:
-                steps.append(Step(text=step.text, reps=amount))
+                steps.append(Step(text=step.text, reps=amount, answer=step.answer))
         if len(steps) > limits.max_steps:
             self.note(f"more than {limits.max_steps} steps; the rest dropped")
             steps = steps[: limits.max_steps]
@@ -282,7 +296,9 @@ class _Repair:
         kept: list[VoiceCommand] = []
         for index, command in enumerate(commands):
             where = f"voice command {index + 1}"
-            phrases: list[str] = []
+            # A phrase is taken by a command only once the command is kept, so a
+            # dropped command or a cut phrase leaves it free for later ones.
+            phrases: dict[str, str] = {}
             for raw in command.phrases:
                 phrase = " ".join(raw.split())
                 key = _phrase_key(phrase)
@@ -290,21 +306,21 @@ class _Repair:
                     continue
                 if len(phrase) > limits.phrase_max_length:
                     self.note(f"{where}: phrase {phrase!r} is too long; dropped")
-                elif key in taken:
+                elif key in taken or key in phrases:
                     self.note(f"{where}: phrase {phrase!r} is taken; dropped")
                 else:
-                    taken.add(key)
-                    phrases.append(phrase)
+                    phrases[key] = phrase
             if len(phrases) > limits.max_phrases_per_command:
                 self.note(
                     f"{where}: more than {limits.max_phrases_per_command} phrases"
                 )
-                phrases = phrases[: limits.max_phrases_per_command]
+                phrases = dict(list(phrases.items())[: limits.max_phrases_per_command])
             reply = self.line(command.reply, limits.reply_max_length, f"{where} reply")
             if not phrases or not reply:
                 self.note(f"{where} has no usable phrase or reply; dropped")
                 continue
-            kept.append(VoiceCommand(phrases=phrases, reply=reply))
+            taken.update(phrases)
+            kept.append(VoiceCommand(phrases=list(phrases.values()), reply=reply))
         if len(kept) > limits.max_voice_commands:
             self.note(f"more than {limits.max_voice_commands} voice commands")
             kept = kept[: limits.max_voice_commands]

@@ -42,7 +42,7 @@ Fields, all always present:
   - `timed`: each step lasts `seconds`. "Squats, 45 seconds."
   - `counted`: each step is done `reps` times; the user says when it is done. "Jumping jacks, 30 reps."
   - `unmeasured`: each step is only its text, and the user moves on. "Left hand, yellow."
-- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount.
+- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A step without an answer has no `answer` field.
 - `playlist`: how the player orders the steps.
   - `shuffle`: every step once, in a random order. Good for poses.
   - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. When `random` is on, `shuffle` is stored off.
@@ -90,7 +90,7 @@ Defaults for what is left out: `description` empty, `playlist` all off, `voice_c
 
 A step may be sent in either form:
 
-- An object: `{"text": "Squats", "seconds": 45}`, `{"text": "Squats", "reps": 20}`, `{"text": "Left hand, yellow"}`.
+- An object: `{"text": "Squats", "seconds": 45}`, `{"text": "Squats", "reps": 20}`, `{"text": "Left hand, yellow"}`, `{"text": "Sine of 30 degrees?", "seconds": 20, "answer": "One half."}`. Only an object can have an answer.
 - Text with the amount at its end, as a person would write it: `"Squats. 45 seconds"`, `"Plank - 1 min"`, `"Lunges: 30s"`, `"Jumping jacks 30 reps"`, `"Sit-ups 10 times"`. A list marker at the start (`"- "`, `"1. "`) is dropped. Minutes are turned into seconds: `"Meditation. 1.5 minutes"` is 90 seconds. Text with no amount at its end is an unmeasured step.
 
 An object whose text ends in an amount is read the same way, unless the object gives `seconds` or `reps` itself.
@@ -105,8 +105,9 @@ The service fixes or drops what does not fit, instead of refusing the artifact, 
 - Amounts in an unmeasured artifact: dropped, the text kept.
 - An amount that is not a positive number: ignored. A fraction: rounded. Over the limit: cut to it.
 - A step that is not text or an object, has no text, or is only an amount (`"45 seconds"`): dropped. A blank step is dropped without a note.
-- Text that is too long: cut to the limit. Line breaks and runs of spaces become one space.
+- Text that is too long: cut to the limit. Line breaks and runs of spaces become one space. Periods and spaces at the end of a step's text are dropped, without a note.
 - Unknown fields of a step object: ignored.
+- An answer that is not text: ignored. An empty answer: no answer, without a note.
 - Steps, voice commands, phrases or placeholders over their limit: the rest dropped.
 - A voice command phrase that is too long, taken by the player, or used by an earlier command: dropped. A command left with no phrase, or with an empty reply: dropped.
 - Blank or repeated remake placeholders: dropped.
@@ -217,7 +218,7 @@ An exercise routine, counted:
 }
 ```
 
-Trigonometry questions, shuffled, with a hint command:
+Trigonometry questions, shuffled, with answers and a hint command:
 
 ```json
 {
@@ -226,15 +227,37 @@ Trigonometry questions, shuffled, with a hint command:
   "description": "Common angles and identities.",
   "step_kind": "timed",
   "steps": [
-    {"text": "What is the sine of 30 degrees? The answer is one half.", "seconds": 20},
-    {"text": "What is the cosine of 60 degrees? The answer is one half.", "seconds": 20},
-    {"text": "What is the tangent of 45 degrees? The answer is one.", "seconds": 20}
+    {"text": "What is the sine of 30 degrees?", "seconds": 20, "answer": "One half."},
+    {"text": "What is the cosine of 60 degrees?", "seconds": 20, "answer": "One half."},
+    {"text": "What is the tangent of 45 degrees?", "seconds": 20, "answer": "One."}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},
   "voice_commands": [
     {"phrases": ["hint", "give me a hint"], "reply": "Think of the unit circle, or SOH CAH TOA."}
   ],
   "remake_placeholders": ["Add questions in radians", "Give me more time per question"],
+  "ai_can_read": true
+}
+```
+
+Language practice, with the translation as the answer:
+
+```json
+{
+  "schema_version": 1,
+  "title": "Everyday Spanish",
+  "description": "Say each phrase in Spanish before the coach does.",
+  "step_kind": "timed",
+  "steps": [
+    {"text": "Say in Spanish: Where is the train station?", "seconds": 10, "answer": "Donde esta la estacion de tren?"},
+    {"text": "Say in Spanish: I would like a coffee, please", "seconds": 10, "answer": "Quisiera un cafe, por favor."},
+    {"text": "Say in Spanish: How much does it cost?", "seconds": 8, "answer": "Cuanto cuesta?"}
+  ],
+  "playlist": {"shuffle": true, "random": false, "repeat": false},
+  "voice_commands": [
+    {"phrases": ["slower", "say it slower"], "reply": "Take your time. Say each word on its own first."}
+  ],
+  "remake_placeholders": ["Add phrases for ordering food", "Give me less time to answer"],
   "ai_can_read": true
 }
 ```

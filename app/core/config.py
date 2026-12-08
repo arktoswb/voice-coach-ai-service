@@ -421,6 +421,7 @@ class ArtifactLimits(_Model):
     description_max_length: int = Field(ge=1)
     max_steps: int = Field(ge=1)
     step_text_max_length: int = Field(ge=1)
+    answer_max_length: int = Field(ge=1)
     step_max_seconds: int = Field(ge=1)
     step_max_reps: int = Field(ge=1)
     max_voice_commands: int = Field(ge=0)
@@ -446,6 +447,7 @@ class ArtifactAnswers(_Model):
     not_found: ErrorAnswer
     title_invalid: ErrorAnswer
     no_steps: ErrorAnswer
+    write_conflict: ErrorAnswer
 
 
 class ArtifactsConfig(_Model):
@@ -454,6 +456,8 @@ class ArtifactsConfig(_Model):
     description: str
     schema_version: int = Field(ge=1)
     ai_can_read_default: bool
+    # Tries to save a change when other requests keep changing the artifact.
+    write_attempts: int = Field(ge=1)
     limits: ArtifactLimits
     repair: ArtifactRepair
     voice_commands: ArtifactVoiceCommands

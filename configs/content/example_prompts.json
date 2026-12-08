@@ -4,7 +4,7 @@
     {
       "id": "twister",
       "title": "Twister",
-      "prompt": "Call out Twister moves that every player does: every hand and foot on every color, picked at random. Mix in fun extra moves, such as head on a color or take a shot. Keep going until we say stop."
+      "prompt": "Twister. Add head on color, and take a shot."
     },
     {
       "id": "exercise_routine",
@@ -14,7 +14,7 @@
     {
       "id": "yoga_flow",
       "title": "Yoga flow",
-      "prompt": "A gentle 10 minute morning yoga flow for a beginner, about one minute per pose, ending with a short rest."
+      "prompt": "10 minute morning yoga flow for a beginner, 1 minute each pose."
     },
     {
       "id": "language_practice",
@@ -24,7 +24,7 @@
     {
       "id": "trigonometry_questions",
       "title": "Trigonometry questions",
-      "prompt": "Ask me trigonometry questions for a high school exam, one at a time in a random order: sine, cosine and tangent of common angles, and simple identities."
+      "prompt": "Ask me trigonometry questions for a high school exam, one at a time in a random order: sine, cosine and tangent of common angles, and simple identities. Give me 20 seconds, then tell me the answer."
     }
   ]
 }
