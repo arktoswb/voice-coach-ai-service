@@ -31,6 +31,8 @@ def _part(label: str, part: TelemetryFields | None) -> list[str]:
         lines.append("  - `screen`: any screen")
     elif isinstance(screens, list):
         lines.append(f"  - `screen`: {_names(screens)}")
+    if screens:
+        lines.append("  - `client_screen`: optional")
     lines.append(f"  - Required: {_names(part.required)}")
     lines.append(f"  - Optional: {_names(part.optional)}")
     return lines
@@ -73,7 +75,18 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         f"- `{headers.time_user}`: `time_user`",
     ]
 
-    lines += ["", "## Screens", ""]
+    lines += [
+        "",
+        "## Screens",
+        "",
+        "Logical screens: steps in the product's flow, shared by all clients. "
+        "Each client maps its own views to them. Where its views do not line up, "
+        "for example two views that both count as one screen, or one view that "
+        "shows two screens, the client also sends `client_screen`: its own name "
+        "for the view, from its own config. The service checks only that it is a "
+        f"string of at most {telemetry.max_string_length} characters.",
+        "",
+    ]
     lines += [f"- `{name}`: {text}" for name, text in telemetry.screens.items()]
 
     lines += [

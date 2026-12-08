@@ -469,3 +469,46 @@ def test_free_text_os_or_browser_rejected(
     response = _send(client, headers, _event(client_system={**SYSTEM, field: "iOS"}))
     assert response.status_code == 422
     assert f"client_system.{field} must be one of" in str(response.json())
+
+
+def _player_state(**extra: Any) -> dict[str, Any]:
+    return {"screen": "player", "player_state": "playing", "step_index": 0, **extra}
+
+
+def test_client_screen_is_accepted_next_to_screen(
+    client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
+) -> None:
+    state = _player_state(client_screen="player_fullscreen")
+    response = _send(client, headers, _event(state_before=state))
+    assert response.status_code == 200
+    [record] = telemetry_store.read()
+    assert record.state_before == state
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"state_before": _player_state(client_screen=7)}, "client_screen must be"),
+        (
+            {"state_before": _player_state(client_screen="x" * 201)},
+            "client_screen must be",
+        ),
+        (
+            {
+                "state_after": {
+                    "player_state": "paused",
+                    "step_index": 0,
+                    "client_screen": "x",
+                }
+            },
+            "state_after.client_screen is not a field",
+        ),
+    ],
+    ids=["not-string", "too-long", "state-without-screen"],
+)
+def test_bad_client_screen_rejected(
+    client: TestClient, headers: dict[str, str], changes: dict[str, Any], error: str
+) -> None:
+    response = _send(client, headers, _event(**changes))
+    assert response.status_code == 422
+    assert error in str(response.json())

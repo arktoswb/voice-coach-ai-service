@@ -6,7 +6,7 @@ One telemetry contract for every repo: the service and its clients emit only the
 
 Every event has three parts next to the envelope:
 
-- `state_before`: the state when the event happened, such as the open screen and the player's settings. `screen` names the screen when the event lists screens.
+- `state_before`: the state when the event happened, such as the open screen and the player's settings. `screen` names the logical screen when the event lists screens, and the optional `client_screen` the client's own name for its view.
 - `state_after`: the state the event led to, such as the screen it opened or the player state after a command. Absent when the event does not change state.
 - `data`: what the event is about, such as the artifact id or the command given.
 
@@ -26,7 +26,7 @@ The stored record, as the service keeps it:
   "client_system": {"client": "website", "device_type": "phone", "os": "ios", "browser": "safari"},
   "client_version": "0.1.0",
   "api_version": "0.1.0",
-  "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
+  "state_before": {"screen": "player", "client_screen": "player_fullscreen", "player_state": "playing", "step_index": 3},
   "state_after": {"player_state": "paused", "step_index": 3},
   "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
 }
@@ -155,6 +155,8 @@ Clients send these on every API call, next to `X-API-Version` and `X-Client-Vers
 
 ## Screens
 
+Logical screens: steps in the product's flow, shared by all clients. Each client maps its own views to them. Where its views do not line up, for example two views that both count as one screen, or one view that shows two screens, the client also sends `client_screen`: its own name for the view, from its own config. The service checks only that it is a string of at most 200 characters.
+
 - `login`: Pick an existing user or type a name to register.
 - `artifact_list`: The user's artifacts. When empty, it shows the example prompts.
 - `create`: The box where the user describes a new artifact for AI to create.
@@ -224,6 +226,7 @@ The client started, or a web client's page loaded or was refreshed.
 - State before: none
 - State after:
   - `screen`: any screen
+  - `client_screen`: optional
   - Required: none
   - Optional: `artifact_id`
 - Data:
@@ -238,10 +241,12 @@ The user moved from one screen to another.
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
+  - `client_screen`: optional
   - Required: none
   - Optional: `artifact_id`
 - State after:
   - `screen`: any screen
+  - `client_screen`: optional
   - Required: none
   - Optional: `artifact_id`
 - Data:
@@ -256,6 +261,7 @@ The client hit an error it showed to the user or recovered from.
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
+  - `client_screen`: optional
   - Required: none
   - Optional: `artifact_id`
 - State after: none
@@ -323,6 +329,7 @@ The user played a sample of a coach voice. state_before holds the voice in use, 
 - `user_id`: required
 - State before:
   - `screen`: `settings`
+  - `client_screen`: optional
   - Required: `voice_id`
   - Optional: none
 - State after: none
@@ -338,10 +345,12 @@ The user picked an example prompt, which opens the create box filled with it.
 - `user_id`: required
 - State before:
   - `screen`: `artifact_list`
+  - `client_screen`: optional
   - Required: none
   - Optional: none
 - State after:
   - `screen`: `create`
+  - `client_screen`: optional
   - Required: none
   - Optional: none
 - Data:
@@ -460,10 +469,12 @@ The user started the coach player on an artifact. state_before holds the playlis
 - `user_id`: required
 - State before:
   - `screen`: `artifact`
+  - `client_screen`: optional
   - Required: `shuffle`, `random`, `repeat`
   - Optional: none
 - State after:
   - `screen`: `player`
+  - `client_screen`: optional
   - Required: none
   - Optional: none
 - Data:
@@ -478,6 +489,7 @@ The player took a command, from a button or by voice. heard_text is what was hea
 - `user_id`: required
 - State before:
   - `screen`: `player`
+  - `client_screen`: optional
   - Required: `player_state`, `step_index`
   - Optional: none
 - State after:
@@ -495,6 +507,7 @@ Speech recognition heard something in the player that matched no command.
 - `user_id`: required
 - State before:
   - `screen`: `player`
+  - `client_screen`: optional
   - Required: `player_state`, `step_index`
   - Optional: none
 - State after: none
@@ -510,6 +523,7 @@ Voice stopped working in the player: no microphone permission, no speech recogni
 - `user_id`: required
 - State before:
   - `screen`: `player`
+  - `client_screen`: optional
   - Required: none
   - Optional: none
 - State after: none
@@ -525,10 +539,12 @@ A coach session ended, at the last step or because the user left the player.
 - `user_id`: required
 - State before:
   - `screen`: `player`
+  - `client_screen`: optional
   - Required: `step_index`
   - Optional: none
 - State after:
   - `screen`: any screen
+  - `client_screen`: optional
   - Required: none
   - Optional: none
 - Data:

@@ -36,6 +36,8 @@ from app.core.config import (
 
 # The key of a state that names its screen.
 SCREEN = "screen"
+# The optional key of a state that holds the client's own name for its view.
+CLIENT_SCREEN = "client_screen"
 # The key of client_system that names the client emitter.
 CLIENT = "client"
 
@@ -119,7 +121,7 @@ def _check_part(
     if not isinstance(value, dict):
         return [f"{label} must be an object"]
     screens = spec.screens if isinstance(spec, TelemetryState) else None
-    allowed = set(spec.names) | ({SCREEN} if screens else set())
+    allowed = set(spec.names) | ({SCREEN, CLIENT_SCREEN} if screens else set())
     required = set(spec.required) | ({SCREEN} if screens else set())
     errors = [
         f"{label}.{k} is not a field of this event" for k in value if k not in allowed
@@ -130,6 +132,12 @@ def _check_part(
             choices = list(telemetry.screens) if screens == ANY_SCREEN else screens
             if item not in choices:
                 errors.append(f"{label}.{SCREEN} must be one of {choices}")
+        elif key == CLIENT_SCREEN and screens:
+            limit = telemetry.max_string_length
+            if not isinstance(item, str) or len(item) > limit:
+                errors.append(
+                    f"{label}.{CLIENT_SCREEN} must be a string of at most {limit}"
+                )
         elif key in allowed and (
             error := _check_value(telemetry, telemetry.fields[key], key, item, label)
         ):

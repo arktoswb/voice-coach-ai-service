@@ -321,8 +321,8 @@ class TelemetryConfig(_Model):
             raise ValueError("exactly one emitter is the server (is_client false)")
         if not any(e.is_client for e in self.emitters):
             raise ValueError("at least one emitter is a client (is_client true)")
-        if "screen" in self.fields:
-            raise ValueError("'screen' is reserved for the screen of a state")
+        if reserved := {"screen", "client_screen"} & set(self.fields):
+            raise ValueError(f"{sorted(reserved)} are reserved for a state's screen")
         if "client" in self.client_system_fields:
             raise ValueError("'client' is reserved for the client of client_system")
         pattern = re.compile(self.event_name_pattern)
