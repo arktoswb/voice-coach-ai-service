@@ -24,16 +24,9 @@
         {
           "id": "high_effort",
           "description": "The high effort route.",
-          "share": 25,
+          "share": 50,
           "route": "openai_high",
           "prompt_variant": null
-        },
-        {
-          "id": "terse",
-          "description": "A prompt asking for the shortest answer.",
-          "share": 25,
-          "route": null,
-          "prompt_variant": "terse"
         }
       ]
     }

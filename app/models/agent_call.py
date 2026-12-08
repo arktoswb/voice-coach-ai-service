@@ -44,7 +44,7 @@ class AgentCall(Base):
     # since an agent has at most one enabled experiment.
     experiment: Mapped[str | None] = mapped_column(String, index=True)
     # The id of the variant of that experiment the call was assigned, such as
-    # "control" or "terse". Compared against each other in A/B Agent Logs.
+    # "control" or "high_effort". Compared against each other in A/B Agent Logs.
     variant: Mapped[str | None] = mapped_column(String)
     # Which prompt templates built model_input: the name of one of the agent
     # config's prompt_variants, as the variant chose it. Null when the agent's

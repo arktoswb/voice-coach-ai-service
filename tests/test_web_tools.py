@@ -61,7 +61,7 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
     body = tool.get("/api/agents").json()
     agent = body["agents"]["provider_check"]
     assert agent["effort"] == "low"
-    assert "provider_check_effort:terse" in agent["variants"]
+    assert "provider_check_effort:high_effort" in agent["variants"]
     assert "question" in agent["input_schema"]["properties"]
     assert body["examples"]["provider_check"]["question"]
     [provider] = body["providers"]
@@ -70,12 +70,12 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
 
 
 def test_call_succeeds_and_is_logged(tool: TestClient, config: AppConfig) -> None:
-    response = _call(tool, input=QUESTION, variant="provider_check_effort:terse")
+    response = _call(tool, input=QUESTION, variant="provider_check_effort:high_effort")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "succeeded"
     assert body["output"] == {"answer": "Because."}
-    assert body["variant"] == "terse"
+    assert body["variant"] == "high_effort"
     assert body["model_input"]["user"] == "Why?"
     assert body["model_input"]["settings"]["max_output_tokens"] > 0
     [call] = _calls(config)

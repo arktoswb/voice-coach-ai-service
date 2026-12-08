@@ -6,7 +6,7 @@
         @scripts/call_agent/examples/provider_check.json
     uv run python scripts/call_agent/call_agent.py provider_check \\
         @scripts/call_agent/examples/provider_check.json \\
-        --variant provider_check_effort:terse
+        --variant provider_check_effort:high_effort
 
 The call goes through the agent core like any other: it uses the routes and
 experiments configs and is logged in the agent_calls table with source "script".

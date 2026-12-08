@@ -75,11 +75,12 @@ class OpenAIProvider:
             params["reasoning"] = {"effort": request.reasoning_effort}
         if request.temperature is not None:
             params["temperature"] = request.temperature
+        if request.system_prompt:
+            params["instructions"] = request.system_prompt
         schema = request.output_schema
         try:
             response = self._get_client().responses.create(
                 model=request.model,
-                instructions=request.system_prompt,
                 input=request.user_prompt,
                 max_output_tokens=request.max_output_tokens,
                 text={

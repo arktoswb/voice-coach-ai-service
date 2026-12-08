@@ -10,7 +10,13 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import REPO_ROOT, AppConfig, ConfigError, load_config
+from app.core.config import (
+    REPO_ROOT,
+    AppConfig,
+    ConfigError,
+    PromptVariant,
+    load_config,
+)
 from app.core.database import make_engine, make_session_factory, upgrade
 from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
 from app.services.agents.core import (
@@ -26,7 +32,7 @@ from app.services.agents.providers import (
     make_providers,
 )
 from app.services.agents.registry import AGENTS
-from app.services.agents.spec import INPUT_JSON, template_fields
+from app.services.agents.spec import INPUT_JSON, render_prompt, template_fields
 from tests.fakes import FakeProvider, load_module
 
 QUESTION = {"question": "Why?"}
@@ -67,6 +73,39 @@ def _config_with(
 
 def _enable(data: Any) -> None:
     _experiment(data)["enabled"] = True
+
+
+TEST_PROMPT = {
+    "description": "A prompt variant for tests.",
+    "system_prompt": "Test system prompt.",
+    "user_prompt": None,
+}
+
+
+def _add_prompt_variant(configs_copy: Path, config: AppConfig) -> AppConfig:
+    """The test config with a prompt variant test_prompt on provider_check, and
+    a variant of the example experiment that uses it. The repo's configs set up
+    no prompt variants."""
+    _edit(
+        configs_copy / "agents" / "provider_check.json",
+        lambda d: d["prompt_variants"].update(test_prompt=TEST_PROMPT),
+    )
+
+    def add_variant(data: Any) -> None:
+        variants = _experiment(data)["variants"]
+        variants[0]["share"] = 50
+        variants[1]["share"] = 25
+        variants.append(
+            {
+                "id": "test_prompt",
+                "description": "Uses test_prompt.",
+                "share": 25,
+                "route": None,
+                "prompt_variant": "test_prompt",
+            }
+        )
+
+    return _config_with(configs_copy, config, add_variant)
 
 
 def _calls(db: Session) -> list[AgentCall]:
@@ -115,7 +154,7 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
         ("experiments.json", lambda d: _experiment(d)["variants"][1].update(route="x")),
         (
             "experiments.json",
-            lambda d: _experiment(d)["variants"][2].update(prompt_variant="x"),
+            lambda d: _experiment(d)["variants"][1].update(prompt_variant="x"),
         ),
         ("experiments.json", lambda d: _experiment(d).update(agent="nobody")),
         (
@@ -163,6 +202,31 @@ def test_provider_config_rules_enforced(
     configs_copy: Path, file: str, change: Any
 ) -> None:
     _break_providers(configs_copy, file, change)
+
+
+def test_empty_system_prompt_in_a_variant_is_honored(config: AppConfig) -> None:
+    agent = config.agents.root["provider_check"]
+    variant = PromptVariant.model_validate({**TEST_PROMPT, "system_prompt": ""})
+    edited = agent.model_copy(update={"prompt_variants": {"empty": variant}})
+    spec = AGENTS["provider_check"]
+    prompt = render_prompt(edited, "empty", spec.input_model.model_validate(QUESTION))
+    assert (prompt.system, prompt.user) == ("", "Why?")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d.update(user_prompt=""),
+        lambda d: d["prompt_variants"].update(
+            test_prompt={**TEST_PROMPT, "user_prompt": ""}
+        ),
+    ],
+    ids=["agent", "variant"],
+)
+def test_empty_user_prompt_fails(configs_copy: Path, change: Any) -> None:
+    _edit(configs_copy / "agents" / "provider_check.json", change)
+    with pytest.raises(ConfigError):
+        load_config(configs_copy, env_file=None)
 
 
 def test_agent_file_name_must_be_snake_case(configs_copy: Path) -> None:
@@ -283,7 +347,7 @@ def test_unknown_user_is_rejected_before_the_provider_call(
 def test_variant_route_and_prompt_are_used(
     db: Session, config: AppConfig, configs_copy: Path, fake: FakeProvider
 ) -> None:
-    edited = _config_with(configs_copy, config, lambda d: None)
+    edited = _add_prompt_variant(configs_copy, config)
     providers = {"openai": fake}
     high = run_agent(
         db,
@@ -293,13 +357,13 @@ def test_variant_route_and_prompt_are_used(
         QUESTION,
         forced_variant=ForcedVariant("provider_check_effort", "high_effort"),
     )
-    terse = run_agent(
+    prompted = run_agent(
         db,
         edited,
         providers,
         "provider_check",
         QUESTION,
-        forced_variant=ForcedVariant("provider_check_effort", "terse"),
+        forced_variant=ForcedVariant("provider_check_effort", "test_prompt"),
     )
     agent = edited.agents.root["provider_check"]
     assert high.variant == "high_effort"
@@ -307,14 +371,13 @@ def test_variant_route_and_prompt_are_used(
     assert fake.requests[0].reasoning_effort == high_route.reasoning_effort
     assert fake.requests[0].max_output_tokens == high_route.max_output_tokens
     assert fake.requests[0].system_prompt == agent.system_prompt
-    assert terse.variant == "terse"
-    assert fake.requests[1].system_prompt == (
-        agent.prompt_variants["terse"].system_prompt
-    )
+    assert prompted.variant == "test_prompt"
+    assert fake.requests[1].system_prompt == TEST_PROMPT["system_prompt"]
+    assert fake.requests[1].user_prompt == "Why?"
     calls = _calls(db)
     assert [(c.experiment, c.variant, c.route, c.prompt_variant) for c in calls] == [
         ("provider_check_effort", "high_effort", "openai_high", None),
-        ("provider_check_effort", "terse", "openai_low", "terse"),
+        ("provider_check_effort", "test_prompt", "openai_low", "test_prompt"),
     ]
 
 
@@ -348,8 +411,7 @@ def test_assignment_follows_shares_and_sticks_per_user(
         picks[user] = assigned[1].id
     counts = Counter(picks.values())
     assert 850 < counts["control"] < 1150
-    assert 380 < counts["high_effort"] < 620
-    assert 380 < counts["terse"] < 620
+    assert 850 < counts["high_effort"] < 1150
     for user in range(50):
         again = assign_variant(experiments, "provider_check", str(user))
         assert again is not None and again[1].id == picks[user]
@@ -367,14 +429,19 @@ def test_call_agent_script(
     example = REPO_ROOT / "scripts" / "call_agent" / "examples" / "provider_check.json"
     script = load_module(REPO_ROOT / "scripts" / "call_agent" / "call_agent.py")
     code = script.main(
-        ["provider_check", f"@{example}", "--variant", "provider_check_effort:terse"],
+        [
+            "provider_check",
+            f"@{example}",
+            "--variant",
+            "provider_check_effort:high_effort",
+        ],
         config,
         {"openai": fake},
     )
     assert code == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["output"] == {"answer": "Because."}
-    assert printed["variant"] == "terse"
+    assert printed["variant"] == "high_effort"
     [call] = _calls(db)
     assert call.source == AgentCallSource.SCRIPT
 

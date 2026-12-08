@@ -42,8 +42,12 @@ def render_prompt(
     system, user = config.system_prompt, config.user_prompt
     if prompt_variant is not None:
         variant = config.prompt_variants[prompt_variant]
-        system = variant.system_prompt or system
-        user = variant.user_prompt or user
+        # Only null keeps the agent's prompt. An empty system prompt is a
+        # variant without instructions.
+        if variant.system_prompt is not None:
+            system = variant.system_prompt
+        if variant.user_prompt is not None:
+            user = variant.user_prompt
     data = agent_input.model_dump(mode="json")
     values = {
         key: value if isinstance(value, str) else json.dumps(value)

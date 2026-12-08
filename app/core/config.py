@@ -601,21 +601,23 @@ AGENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 class PromptVariant(_Model):
     """Replaces the agent's prompts in an experiment variant. A null prompt
-    keeps the agent's own."""
+    keeps the agent's own. An empty system prompt sends no instructions; a
+    user prompt cannot be empty."""
 
     description: str
     system_prompt: str | None
-    user_prompt: str | None
+    user_prompt: str | None = Field(min_length=1)
 
 
 class AgentConfig(_Model):
-    """One agent's config. user_prompt is a template: ${field} is replaced by
-    the input field of that name, and ${input_json} by the whole input."""
+    """One agent's config. The prompts are templates: ${field} is replaced by
+    the input field of that name, and ${input_json} by the whole input. An empty
+    system prompt sends no instructions; the user prompt cannot be empty."""
 
     description: str
     effort: Effort
     system_prompt: str
-    user_prompt: str
+    user_prompt: str = Field(min_length=1)
     prompt_variants: dict[str, PromptVariant]
 
 
