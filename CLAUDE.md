@@ -11,7 +11,7 @@ Start:
 
 End:
 
-1. Add what changed to the version in development in `configs/versions.json`: `changes`, and `compatibility` if it changes. Never edit a released version's entry.
+1. Add what changed to the version in development in `configs/versions.json`: `changes`, and `compatibility` if it changes. One short line per change; details belong in docs. Shorten or merge the version's other entries when that keeps the list small. Never edit a released version's entry.
 2. Update every file in `integration_docs/` the change touches (endpoints, schemas, telemetry).
 3. Run all checks (below) and make them pass.
 
