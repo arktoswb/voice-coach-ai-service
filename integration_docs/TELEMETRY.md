@@ -224,7 +224,6 @@ Optional keys of `client_system`, next to the required `client`. Each client's o
 - `language` (string). The user's preferred language as a BCP 47 tag, such as en-US.
 - `screen_width` (integer). Screen width in CSS pixels or points.
 - `screen_height` (integer). Screen height in CSS pixels or points.
-- `user_agent` (string, at most 500 characters). The full user agent string, for a web client.
 
 ## Events
 

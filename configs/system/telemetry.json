@@ -117,8 +117,7 @@
     "browser_version": {"type": "string", "description": "The browser's version."},
     "language": {"type": "string", "description": "The user's preferred language as a BCP 47 tag, such as en-US."},
     "screen_width": {"type": "integer", "description": "Screen width in CSS pixels or points."},
-    "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."},
-    "user_agent": {"type": "string", "max_length": 500, "description": "The full user agent string, for a web client."}
+    "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."}
   },
   "doc_file": "integration_docs/TELEMETRY.md",
   "areas": {
