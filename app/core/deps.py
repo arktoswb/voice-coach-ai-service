@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import User
+from app.services.artifacts.tasks import ArtifactTasks
 from app.services.telemetry.store import TelemetryStore
 from app.services.users.service import user_for_token
 
@@ -40,6 +41,15 @@ def get_db(request: Request) -> Iterator[Session]:
 
 
 DbDep = Annotated[Session, Depends(get_db)]
+
+
+def get_artifact_tasks(request: Request) -> ArtifactTasks:
+    """The tasks that create or remake artifacts with an agent."""
+    tasks: ArtifactTasks = request.app.state.artifact_tasks
+    return tasks
+
+
+ArtifactTasksDep = Annotated[ArtifactTasks, Depends(get_artifact_tasks)]
 
 _bearer = HTTPBearer(auto_error=False)
 

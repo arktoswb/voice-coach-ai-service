@@ -9,15 +9,20 @@ from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
 from app.core.errors import ApiError, handle_api_error
 from app.core.versioning import VersionCheckMiddleware
-from app.routers import artifacts, content, health, telemetry, users
+from app.routers import artifact_tasks, artifacts, content, health, telemetry, users
+from app.services.agents.providers import Providers, make_providers
+from app.services.artifacts.tasks import ArtifactTasks
 from app.services.telemetry.store import TelemetryStore
 
 
 def create_app(
-    config: AppConfig | None = None, telemetry_store: TelemetryStore | None = None
+    config: AppConfig | None = None,
+    telemetry_store: TelemetryStore | None = None,
+    providers: Providers | None = None,
 ) -> FastAPI:
-    """Build the app. Loads and validates every config unless one is given, and
-    stores telemetry where the telemetry config says unless a store is given.
+    """Build the app. Loads and validates every config unless one is given,
+    stores telemetry where the telemetry config says unless a store is given,
+    and calls the providers of the routes config unless providers are given.
     The DB is migrated to the latest schema when the app starts, not here."""
     config = config or load_config()
     # Does nothing when logging is already set up, as under pytest.
@@ -30,6 +35,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         upgrade(engine)
         yield
+        app.state.artifact_tasks.shutdown()
         engine.dispose()
 
     app = FastAPI(
@@ -39,6 +45,11 @@ def create_app(
     )
     app.state.config = config
     app.state.session_factory = make_session_factory(engine)
+    app.state.artifact_tasks = ArtifactTasks(
+        config,
+        app.state.session_factory,
+        providers if providers is not None else make_providers(config),
+    )
     app.state.telemetry_store = telemetry_store or TelemetryStore(
         config.telemetry.contract.ingest.store_path
     )
@@ -60,6 +71,7 @@ def create_app(
     app.include_router(telemetry.router, tags=["telemetry"])
     app.include_router(users.router, tags=["users"])
     app.include_router(artifacts.router, tags=["artifacts"])
+    app.include_router(artifact_tasks.router, tags=["artifact tasks"])
     app.include_router(content.router, tags=["content"])
     app.add_exception_handler(ApiError, handle_api_error)
     return app

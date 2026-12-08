@@ -25,6 +25,36 @@
           "prompt_variant": null
         }
       ]
+    },
+    {
+      "id": "create_artifact_high_effort",
+      "description": "Example: is a new artifact better from the high effort route than from the agent's medium one.",
+      "agent": "create_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "high_route",
+          "description": "The high effort route.",
+          "route": "openai_high",
+          "settings": {},
+          "prompt_variant": null
+        }
+      ]
+    },
+    {
+      "id": "remake_artifact_high_effort",
+      "description": "Example: is a remade artifact better from the high effort route than from the agent's medium one.",
+      "agent": "remake_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "high_route",
+          "description": "The high effort route.",
+          "route": "openai_high",
+          "settings": {},
+          "prompt_variant": null
+        }
+      ]
     }
   ]
 }

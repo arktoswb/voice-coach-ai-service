@@ -48,7 +48,7 @@ Fields, all always present:
   - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. When `random` is on, `shuffle` is stored off.
   - `repeat`: start over after the last step.
 - `voice_commands`: up to 20 commands of the artifact's own, next to the player's commands. When the user says any of a command's `phrases` (1 to 10, each at most 60 characters), the coach says its `reply` (at most 500 characters). Phrases match ignoring case and extra spaces, are unique across the artifact, and never use a phrase the player keeps for itself: `pause`, `resume`, `repeat`, `next`, `done`, `exit`, `stop`.
-- `remake_placeholders`: up to 10 example edit prompts for this artifact, each at most 200 characters, unique. The remake box shows them as placeholder text. The agent that creates or remakes an artifact writes them; an artifact made by hand may have none.
+- `remake_placeholders`: up to 10 example edit prompts for this artifact, each at most 200 characters, unique. The remake box shows them as placeholder text. The agent that creates or remakes an artifact writes them, suggesting only changes a remake can make within the fields and limits on this page; an artifact made by hand may have none.
 - `ai_can_read`: whether an agent that creates or remakes another artifact may read this one. Set by the user only, with its own endpoint. New artifacts get `true`. An agent is never shown artifacts with `false`.
 
 ## What a client sends

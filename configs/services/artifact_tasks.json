@@ -1,0 +1,51 @@
+{
+  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends. Tasks live in the service's memory: a restart forgets them, and the client then gets task_not_found. A finished task is kept for keep_finished_seconds. At most one remake runs per artifact: asking again while one runs answers the running task. The agent reads at most max_context_artifacts of the user's artifacts with ai_can_read on, newest first. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile. A saved remake can be undone, newest first, while the artifact's content is still what the remake saved: undo_steps_per_artifact remakes of each artifact are kept for it.",
+  "prompt_max_length": 2000,
+  "max_context_artifacts": 20,
+  "max_parallel_tasks": 4,
+  "keep_finished_seconds": 3600,
+  "undo_steps_per_artifact": 10,
+  "failure_log_level": "WARNING",
+  "client_polling": {
+    "description": "How often clients poll a task, and when they stop waiting. A task that is still running when a client stops goes on, and its result is saved.",
+    "interval_seconds": 2,
+    "give_up_after_seconds": 300
+  },
+  "answers": {
+    "prompt_invalid": {
+      "status": 422,
+      "code": "artifact_task_prompt_invalid",
+      "message": "The request is empty or too long."
+    },
+    "task_not_found": {
+      "status": 404,
+      "code": "artifact_task_not_found",
+      "message": "The user has no task with this id. The service may have restarted: start the task again."
+    },
+    "agent_failed": {
+      "status": 502,
+      "code": "artifact_task_agent_failed",
+      "message": "AI could not write the artifact. Try again."
+    },
+    "changed_while_remaking": {
+      "status": 409,
+      "code": "artifact_changed_while_remaking",
+      "message": "The artifact was edited while AI remade it, so the remake was not saved. Try again."
+    },
+    "task_crashed": {
+      "status": 500,
+      "code": "artifact_task_crashed",
+      "message": "The task failed. Try again."
+    },
+    "nothing_to_undo": {
+      "status": 404,
+      "code": "artifact_nothing_to_undo",
+      "message": "No remake of this artifact can be undone."
+    },
+    "undo_conflict": {
+      "status": 409,
+      "code": "artifact_undo_conflict",
+      "message": "The artifact was edited after the remake, so the remake cannot be undone."
+    }
+  }
+}

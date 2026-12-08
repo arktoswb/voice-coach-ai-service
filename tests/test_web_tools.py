@@ -68,7 +68,8 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
         "variants": ["high_effort"],
     }
     assert "question" in agent["input_schema"]["properties"]
-    assert body["examples"]["provider_check"]["question"]
+    [example] = body["examples"]["provider_check"]
+    assert example["input"]["question"]
     [provider] = body["providers"]
     assert provider["name"] == "openai"
     assert provider["secret"] == "OPENAI_API_KEY"
@@ -142,3 +143,18 @@ def test_migrates_once_at_startup_not_per_call(
             assert _call(tool, input=QUESTION).json()["status"] == "succeeded"
     assert len(migrations) == 1
     assert len(_calls(config)) == 2
+
+
+def test_prompt_examples(tool: TestClient, config: AppConfig) -> None:
+    examples = tool.get("/api/agents").json()["examples"]
+    create = examples["create_artifact"]
+    prompts = [p.prompt for p in config.example_prompts.prompts]
+    assert [e["input"]["prompt"] for e in create[1:]] == prompts
+    assert all(e["input"]["rules"] == create[0]["input"]["rules"] for e in create)
+    remake = examples["remake_artifact"]
+    placeholders = remake[0]["input"]["artifact"]["remake_placeholders"]
+    assert [e["input"]["prompt"] for e in remake[1:]] == placeholders
+    for agent, listed in examples.items():
+        for example in listed:
+            response = _call(tool, agent=agent, input=example["input"])
+            assert response.status_code == 200, (agent, example["label"])

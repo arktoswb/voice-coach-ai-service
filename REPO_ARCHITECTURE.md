@@ -34,6 +34,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
     - `artifacts.json`. Artifact document schema version, limits, repair defaults, reserved voice command phrases, error answers.
+    - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, client polling, how many remakes of each artifact can be undone, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, and the default.
     - `example_prompts.json`. Example prompts for the create box, one per use case.
@@ -51,7 +52,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `reports/`
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
-  - `call_agent/`. Pick an agent, give its input, an experiment, a user id and a provider key, and read the logged control call and variant calls.
+  - `call_agent/`. Pick an agent, give its input, an experiment, a user id and a provider key, and read the logged control call and variant calls. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders.
 - `danger_zone/`
   - `DB_SQL_GUIDE.md`
   - `CURL_GUIDE.md`
@@ -63,7 +64,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
     - `users/`. Register, log in and out, settings.
-    - `artifacts/`. The artifact document and its repair (`document.py`), and the user's artifacts (`service.py`).
+    - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their remakes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
     - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
   - `schemas/`. Request and response models shared by several routers.

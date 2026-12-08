@@ -42,6 +42,13 @@ class _Model(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+
+
 # configs/versions.json
 
 
@@ -471,6 +478,39 @@ class ArtifactsConfig(_Model):
         return self
 
 
+class ClientPolling(_Model):
+    description: str
+    interval_seconds: float = Field(gt=0)
+    give_up_after_seconds: float = Field(gt=0)
+
+
+class ArtifactTaskAnswers(_Model):
+    prompt_invalid: ErrorAnswer
+    task_not_found: ErrorAnswer
+    agent_failed: ErrorAnswer
+    changed_while_remaking: ErrorAnswer
+    task_crashed: ErrorAnswer
+    nothing_to_undo: ErrorAnswer
+    undo_conflict: ErrorAnswer
+
+
+class ArtifactTasksConfig(_Model):
+    """configs/services/artifact_tasks.json"""
+
+    description: str
+    prompt_max_length: int = Field(ge=1)
+    max_context_artifacts: int = Field(ge=0)
+    max_parallel_tasks: int = Field(ge=1)
+    keep_finished_seconds: float = Field(ge=0)
+    # Saved remakes kept per artifact for undo, newest first.
+    undo_steps_per_artifact: int = Field(ge=0)
+    # A task that failed for an expected reason: the agent call failed, its
+    # answer had nothing playable, or the artifact changed meanwhile.
+    failure_log_level: LogLevel
+    client_polling: ClientPolling
+    answers: ArtifactTaskAnswers
+
+
 # configs/content/
 
 
@@ -525,13 +565,6 @@ class Effort(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
-
-
-class LogLevel(StrEnum):
-    DEBUG = "DEBUG"
-    INFO = "INFO"
-    WARNING = "WARNING"
-    ERROR = "ERROR"
 
 
 class ProviderInfo(_Model):
@@ -812,6 +845,7 @@ class AppConfig(_Model):
     telemetry: TelemetryConfig
     users: UsersConfig
     artifacts: ArtifactsConfig
+    artifact_tasks: ArtifactTasksConfig
     coach_voices: CoachVoicesConfig
     example_prompts: ExamplePromptsConfig
     providers: ProvidersConfig
@@ -863,6 +897,7 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),
+    "artifact_tasks": ("services/artifact_tasks.json", ArtifactTasksConfig),
     "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
     "example_prompts": ("content/example_prompts.json", ExamplePromptsConfig),
     "providers": ("providers/", ProvidersConfig),

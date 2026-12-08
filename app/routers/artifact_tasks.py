@@ -1,0 +1,201 @@
+"""Create or remake an artifact with AI: start a task, then poll it."""
+
+from typing import Any
+
+from fastapi import APIRouter, Request, status
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session
+
+from app.core.deps import ArtifactTasksDep, CurrentUserDep, DbDep
+from app.models import Artifact, RemakeSavedAs, User
+from app.schemas.artifacts import ArtifactResponse, artifact_response
+from app.services.artifacts import service
+from app.services.artifacts.service import Saved
+from app.services.artifacts.tasks import (
+    ArtifactTask,
+    OnFinish,
+    OnStart,
+    TaskKind,
+    TaskStatus,
+)
+from app.services.telemetry.store import emit
+
+router = APIRouter()
+
+
+class CreateTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str
+
+
+class RemakeTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    artifact_id: int
+    prompt: str
+
+
+class TaskError(BaseModel):
+    code: str
+    message: str
+
+
+class TaskResponse(BaseModel):
+    task_id: str
+    kind: TaskKind
+    status: TaskStatus
+    prompt: str
+    # The artifact to remake. Null for a create.
+    artifact_id: int | None
+    # Once succeeded, the artifact saved: new for a create, or for a remake
+    # whose request no longer fit the artifact, which stays unchanged;
+    # replaced for a remake of the artifact itself.
+    saved_as: RemakeSavedAs | None
+    saved_artifact_id: int | None
+    # Once succeeded, the saved artifact as stored now. Null if it was
+    # deleted since.
+    artifact: ArtifactResponse | None
+    # What the repair changed or dropped in the agent's answer.
+    repairs: list[str]
+    # Set once failed.
+    error: TaskError | None
+
+
+def _response(db: Session, user: User, task: ArtifactTask) -> TaskResponse:
+    artifact = None
+    if task.status is TaskStatus.SUCCEEDED and task.saved_artifact_id is not None:
+        stored = db.get(Artifact, task.saved_artifact_id)
+        if stored is not None and stored.user_id == user.id:
+            artifact = artifact_response(db, stored, service.document_of(stored))
+    error = task.error
+    return TaskResponse(
+        task_id=task.id,
+        kind=task.kind,
+        status=task.status,
+        prompt=task.prompt,
+        artifact_id=task.artifact_id,
+        saved_as=task.saved_as if task.status is TaskStatus.SUCCEEDED else None,
+        saved_artifact_id=(
+            task.saved_artifact_id if task.status is TaskStatus.SUCCEEDED else None
+        ),
+        artifact=artifact,
+        repairs=task.repairs,
+        error=TaskError(code=error.code, message=error.message) if error else None,
+    )
+
+
+def _on_start(request: Request) -> OnStart:
+    def started(task: ArtifactTask) -> None:
+        data: dict[str, Any] = {
+            "task_id": task.id,
+            "prompt": task.prompt,
+            "context_artifact_count": task.context_artifact_count,
+        }
+        if task.artifact_id is not None:
+            data["artifact_id"] = str(task.artifact_id)
+        emit(
+            request,
+            f"{task.kind.value}_requested",
+            user_id=str(task.user_id),
+            data=data,
+        )
+
+    return started
+
+
+def _on_finish(request: Request) -> OnFinish:
+    """Emits the events of a finished task. They take their envelope from the
+    request that started it."""
+
+    def finished(task: ArtifactTask, status: TaskStatus, saved: Saved | None) -> None:
+        user_id = str(task.user_id)
+        if saved is not None and saved.before is None:
+            emit(
+                request,
+                "artifact_created",
+                user_id=user_id,
+                data={
+                    "artifact_id": str(saved.artifact.id),
+                    "origin": "ai",
+                    "step_count": len(saved.document.steps),
+                    "task_id": task.id,
+                },
+            )
+        elif saved is not None and saved.before != saved.document:
+            assert saved.before is not None
+            emit(
+                request,
+                "artifact_updated",
+                user_id=user_id,
+                data={
+                    "artifact_id": str(saved.artifact.id),
+                    "origin": "ai",
+                    "step_count_before": len(saved.before.steps),
+                    "step_count_after": len(saved.document.steps),
+                    "task_id": task.id,
+                },
+            )
+        data: dict[str, Any] = {
+            "task_id": task.id,
+            "task_status": status.value,
+            "duration_ms": task.duration_ms,
+        }
+        if task.kind is TaskKind.REMAKE:
+            data["artifact_id"] = str(task.artifact_id)
+            if task.saved_as is RemakeSavedAs.NEW:
+                data["new_artifact_id"] = str(task.saved_artifact_id)
+        elif task.saved_artifact_id is not None:
+            data["artifact_id"] = str(task.saved_artifact_id)
+        if task.agent_call_id is not None:
+            data["agent_call_id"] = str(task.agent_call_id)
+        if saved is not None:
+            data["repair_count"] = len(saved.repairs)
+        if task.error is not None:
+            data["error_code"] = task.error.code
+            data["error_message"] = task.error.message
+        emit(request, f"{task.kind.value}_finished", user_id=user_id, data=data)
+
+    return finished
+
+
+@router.post("/artifact-tasks/create", status_code=status.HTTP_202_ACCEPTED)
+def start_create(
+    body: CreateTaskRequest,
+    request: Request,
+    user: CurrentUserDep,
+    db: DbDep,
+    tasks: ArtifactTasksDep,
+) -> TaskResponse:
+    """Start creating an artifact from the user's request. Poll the task."""
+    task = tasks.start_create(
+        db, user, body.prompt, _on_start(request), _on_finish(request)
+    )
+    return _response(db, user, task)
+
+
+@router.post("/artifact-tasks/remake", status_code=status.HTTP_202_ACCEPTED)
+def start_remake(
+    body: RemakeTaskRequest,
+    request: Request,
+    user: CurrentUserDep,
+    db: DbDep,
+    tasks: ArtifactTasksDep,
+) -> TaskResponse:
+    """Start remaking an artifact as the user asks. Poll the task. While a
+    remake of the artifact runs, answers that task instead."""
+    task = tasks.start_remake(
+        db, user, body.artifact_id, body.prompt, _on_start(request), _on_finish(request)
+    )
+    return _response(db, user, task)
+
+
+@router.get("/artifact-tasks/{task_id}")
+def get_task(
+    task_id: str,
+    user: CurrentUserDep,
+    db: DbDep,
+    tasks: ArtifactTasksDep,
+) -> TaskResponse:
+    """A task, to poll until its status is no longer pending."""
+    return _response(db, user, tasks.get(user, task_id))

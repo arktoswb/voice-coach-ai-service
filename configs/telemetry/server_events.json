@@ -59,15 +59,21 @@
         "origin": {
           "type": "enum",
           "values": [
-            "manual"
+            "manual",
+            "ai"
           ],
-          "description": "Who wrote the change: manual is the user, by hand.",
+          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a create or remake task.",
           "required": true
         },
         "step_count": {
           "type": "integer",
           "description": "Number of steps in the artifact.",
           "required": true
+        },
+        "task_id": {
+          "type": "string",
+          "description": "The create or remake task that wrote the change. Set when origin is ai.",
+          "required": false
         }
       }
     },
@@ -84,9 +90,11 @@
         "origin": {
           "type": "enum",
           "values": [
-            "manual"
+            "manual",
+            "ai",
+            "undo"
           ],
-          "description": "Who wrote the change: manual is the user, by hand.",
+          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a remake.",
           "required": true
         },
         "step_count_before": {
@@ -98,6 +106,11 @@
           "type": "integer",
           "description": "Number of steps in the artifact, after the change.",
           "required": true
+        },
+        "task_id": {
+          "type": "string",
+          "description": "The remake task that wrote the change, or whose change was undone. Set when origin is ai or undo.",
+          "required": false
         }
       }
     },
@@ -126,6 +139,192 @@
         "ai_can_read": {
           "type": "boolean",
           "description": "Whether AI may read the artifact when it creates or remakes another one. On a change, the new value.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "create_requested",
+      "description": "The user asked AI to create an artifact. The task starts.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "prompt": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The request the user typed for AI to create or remake an artifact.",
+          "required": true
+        },
+        "context_artifact_count": {
+          "type": "integer",
+          "description": "Number of the user's artifacts with AI permission on that the agent was given.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "create_finished",
+      "description": "A create task ended. On success, artifact_id is the new artifact.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "task_status": {
+          "type": "enum",
+          "values": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "How a create or remake task ended.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": false
+        },
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": false
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
+          "required": false
+        },
+        "agent_call_id": {
+          "type": "string",
+          "description": "The agent_calls row of the agent call that wrote the artifact, for joining with the agent logs. Set when the agent was called.",
+          "required": false
+        },
+        "repair_count": {
+          "type": "integer",
+          "description": "Number of repairs made to the agent's answer before it was saved. Set when the agent answered.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "remake_requested",
+      "description": "The user asked AI to remake an open artifact. A task starts. Not sent when a remake of the same artifact is already running.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "prompt": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The request the user typed for AI to create or remake an artifact.",
+          "required": true
+        },
+        "context_artifact_count": {
+          "type": "integer",
+          "description": "Number of the user's artifacts with AI permission on that the agent was given.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "remake_finished",
+      "description": "A remake task ended. On success, the artifact was replaced, or a new artifact was saved and the remade one kept unchanged.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A create or remake task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "The artifact the user asked to remake.",
+          "required": true
+        },
+        "task_status": {
+          "type": "enum",
+          "values": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "How a create or remake task ended.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": false
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
+          "required": false
+        },
+        "agent_call_id": {
+          "type": "string",
+          "description": "The agent_calls row of the agent call that wrote the artifact, for joining with the agent logs. Set when the agent was called.",
+          "required": false
+        },
+        "repair_count": {
+          "type": "integer",
+          "description": "Number of repairs made to the agent's answer before it was saved. Set when the agent answered.",
+          "required": false
+        },
+        "new_artifact_id": {
+          "type": "string",
+          "description": "The new artifact, when the request no longer fit the remade one and the remake was saved as new.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "remake_undone",
+      "description": "The user undid a remake: the artifact's content before it was put back, or the new artifact it saved was deleted. Followed by artifact_updated or artifact_deleted.",
+      "requires_user": true,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "The artifact the remake saved: the one replaced, or the new one, now deleted.",
+          "required": true
+        },
+        "task_id": {
+          "type": "string",
+          "description": "The remake task whose change was undone.",
+          "required": true
+        },
+        "saved_as": {
+          "type": "enum",
+          "values": [
+            "replaced",
+            "new"
+          ],
+          "description": "How the remake undone was saved: replaced the artifact's content, or saved a new artifact.",
           "required": true
         }
       }

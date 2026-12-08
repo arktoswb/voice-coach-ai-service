@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.config import ArtifactsConfig
+from app.core.config import ArtifactLimits, ArtifactsConfig
 from app.core.errors import ApiError
 
 
@@ -116,6 +116,69 @@ class ArtifactContent(_Sent):
     playlist: Playlist = Field(default_factory=Playlist)
     voice_commands: list[VoiceCommandContent] = Field(default_factory=list)
     remake_placeholders: list[str] = Field(default_factory=list)
+
+
+# What an agent reads and writes: the content in a strict form, every field
+# given, so it works as a strict JSON schema for the provider. An agent's
+# answer goes through to_content() and build_document() like a client's.
+
+
+class DraftStep(_Sent):
+    text: str
+    seconds: int | None
+    reps: int | None
+    answer: str | None
+
+
+class DraftPlaylist(_Sent):
+    shuffle: bool
+    random: bool
+    repeat: bool
+
+
+class ArtifactDraft(_Sent):
+    title: str
+    description: str
+    step_kind: StepKind
+    steps: list[DraftStep]
+    playlist: DraftPlaylist
+    voice_commands: list[VoiceCommandContent]
+    remake_placeholders: list[str]
+
+    @classmethod
+    def of(cls, document: ArtifactDocument) -> "ArtifactDraft":
+        """A stored document as an agent reads it: without schema_version and
+        ai_can_read."""
+        data = document.model_dump(exclude={"schema_version", "ai_can_read"})
+        for step in data["steps"]:
+            for key in ("seconds", "reps", "answer"):
+                step.setdefault(key, None)
+        return cls.model_validate(data)
+
+    def to_content(self) -> ArtifactContent:
+        # Only the draft's own fields: an agent's output may add others.
+        fields = set(ArtifactDraft.model_fields) - {"steps"}
+        return ArtifactContent.model_validate(
+            {
+                **self.model_dump(include=fields),
+                "steps": [s.model_dump(exclude_none=True) for s in self.steps],
+            }
+        )
+
+
+class ArtifactRules(_Sent):
+    """The limits a document must keep, told to an agent so it writes within
+    them. The repair enforces them anyway."""
+
+    limits: ArtifactLimits
+    reserved_phrases: list[str]
+
+    @classmethod
+    def of(cls, config: ArtifactsConfig) -> "ArtifactRules":
+        return cls(
+            limits=config.limits,
+            reserved_phrases=config.voice_commands.reserved_phrases,
+        )
 
 
 # The repair.

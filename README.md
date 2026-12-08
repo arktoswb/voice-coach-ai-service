@@ -24,7 +24,7 @@ uv run python scripts/call_agent/call_agent.py --list
 uv run python scripts/call_agent/call_agent.py provider_check @scripts/call_agent/examples/provider_check.json
 ```
 
-Or from a page: `uv run python web_tools/call_agent/server.py`, then open http://127.0.0.1:8001. Pick an agent, edit its example input, optionally pick an experiment to run its variants after the control, and paste a key there instead of putting it in `.env`.
+Or from a page: `uv run python web_tools/call_agent/server.py`, then open http://127.0.0.1:8001. Pick an agent and an example to start from (its example file, or that input with a create box example prompt, or for a remake one of the artifact's remake placeholders), edit the input, optionally pick an experiment to run its variants after the control, and paste a key there instead of putting it in `.env`.
 
 Without a key in the page, calls use `OPENAI_API_KEY` from `.env`. Each call is logged in the `agent_calls` table.
 

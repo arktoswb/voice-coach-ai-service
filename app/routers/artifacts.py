@@ -1,13 +1,16 @@
-from datetime import datetime
-from typing import Any
-
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep
-from app.models import Artifact
+from app.models import RemakeSavedAs
+from app.schemas.artifacts import (
+    ArtifactResponse,
+    artifact_response,
+    artifact_responses,
+)
 from app.services.artifacts import service
-from app.services.artifacts.document import ArtifactContent, ArtifactDocument
+from app.services.artifacts.document import ArtifactContent
 from app.services.artifacts.service import Saved
 from app.services.telemetry.store import emit
 
@@ -20,14 +23,6 @@ class AiAccessRequest(BaseModel):
     ai_can_read: bool
 
 
-class ArtifactResponse(BaseModel):
-    id: int
-    created_at: datetime
-    updated_at: datetime
-    # The document, as in integration_docs/COACH_ARTIFACT_SCHEMA.md.
-    document: dict[str, Any]
-
-
 class ArtifactListResponse(BaseModel):
     artifacts: list[ArtifactResponse]
 
@@ -38,18 +33,10 @@ class SavedArtifactResponse(BaseModel):
     repairs: list[str]
 
 
-def _response(artifact: Artifact, document: ArtifactDocument) -> ArtifactResponse:
-    return ArtifactResponse(
-        id=artifact.id,
-        created_at=artifact.created_at,
-        updated_at=artifact.updated_at,
-        document=document.public(),
-    )
-
-
-def _saved(saved: Saved) -> SavedArtifactResponse:
+def _saved(db: Session, saved: Saved) -> SavedArtifactResponse:
     return SavedArtifactResponse(
-        artifact=_response(saved.artifact, saved.document), repairs=saved.repairs
+        artifact=artifact_response(db, saved.artifact, saved.document),
+        repairs=saved.repairs,
     )
 
 
@@ -57,10 +44,9 @@ def _saved(saved: Saved) -> SavedArtifactResponse:
 def list_artifacts(user: CurrentUserDep, db: DbDep) -> ArtifactListResponse:
     """The user's artifacts, newest first."""
     return ArtifactListResponse(
-        artifacts=[
-            _response(a, service.document_of(a))
-            for a in service.list_artifacts(db, user)
-        ]
+        artifacts=artifact_responses(
+            db, [(a, service.document_of(a)) for a in service.list_artifacts(db, user)]
+        )
     )
 
 
@@ -69,7 +55,7 @@ def get_artifact(
     artifact_id: int, user: CurrentUserDep, config: ConfigDep, db: DbDep
 ) -> ArtifactResponse:
     artifact = service.get_artifact(db, config, user, artifact_id)
-    return _response(artifact, service.document_of(artifact))
+    return artifact_response(db, artifact, service.document_of(artifact))
 
 
 @router.post("/artifacts", status_code=status.HTTP_201_CREATED)
@@ -92,7 +78,7 @@ def create_artifact(
             "step_count": len(saved.document.steps),
         },
     )
-    return _saved(saved)
+    return _saved(db, saved)
 
 
 @router.put("/artifacts/{artifact_id}")
@@ -119,7 +105,7 @@ def update_artifact(
                 "step_count_after": len(saved.document.steps),
             },
         )
-    return _saved(saved)
+    return _saved(db, saved)
 
 
 @router.delete("/artifacts/{artifact_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -159,4 +145,61 @@ def set_ai_access(
             user_id=str(user.id),
             data={"artifact_id": str(artifact_id), "ai_can_read": body.ai_can_read},
         )
-    return _response(saved.artifact, saved.document)
+    return artifact_response(db, saved.artifact, saved.document)
+
+
+class UndoRemakeResponse(BaseModel):
+    # How the remake undone was saved: replaced puts the content back, new
+    # deletes the artifact the remake made.
+    saved_as: RemakeSavedAs
+    # The artifact with its content put back. Null when it was deleted.
+    artifact: ArtifactResponse | None
+
+
+@router.post("/artifacts/{artifact_id}/undo-remake")
+def undo_remake(
+    artifact_id: int,
+    request: Request,
+    user: CurrentUserDep,
+    config: ConfigDep,
+    db: DbDep,
+) -> UndoRemakeResponse:
+    """Undo the newest remake that saved this artifact."""
+    undone = service.undo_remake(db, config, user, artifact_id)
+    user_id = str(user.id)
+    emit(
+        request,
+        "remake_undone",
+        user_id=user_id,
+        data={
+            "artifact_id": str(artifact_id),
+            "task_id": undone.task_id,
+            "saved_as": undone.saved_as.value,
+        },
+    )
+    saved = undone.saved
+    if saved is None:
+        emit(
+            request,
+            "artifact_deleted",
+            user_id=user_id,
+            data={"artifact_id": str(artifact_id)},
+        )
+        return UndoRemakeResponse(saved_as=undone.saved_as, artifact=None)
+    if saved.before is not None and saved.document != saved.before:
+        emit(
+            request,
+            "artifact_updated",
+            user_id=user_id,
+            data={
+                "artifact_id": str(artifact_id),
+                "origin": "undo",
+                "step_count_before": len(saved.before.steps),
+                "step_count_after": len(saved.document.steps),
+                "task_id": undone.task_id,
+            },
+        )
+    return UndoRemakeResponse(
+        saved_as=undone.saved_as,
+        artifact=artifact_response(db, saved.artifact, saved.document),
+    )

@@ -1,0 +1,103 @@
+{
+  "prompt": "A 15 minute full body workout with no equipment: a short warm up, squats, push-ups, lunges and a plank, with rests in between.",
+  "context_artifacts": [
+    {
+      "title": "Morning yoga",
+      "description": "A gentle 10 minute flow for a beginner.",
+      "step_kind": "timed",
+      "steps": [
+        {
+          "text": "Mountain pose",
+          "seconds": 60,
+          "reps": null,
+          "answer": null
+        },
+        {
+          "text": "Downward dog",
+          "seconds": 45,
+          "reps": null,
+          "answer": null
+        },
+        {
+          "text": "Child's pose",
+          "seconds": 60,
+          "reps": null,
+          "answer": null
+        }
+      ],
+      "playlist": {
+        "shuffle": false,
+        "random": false,
+        "repeat": false
+      },
+      "voice_commands": [
+        {
+          "phrases": [
+            "switch sides",
+            "other side"
+          ],
+          "reply": "Switch to the other side."
+        }
+      ],
+      "remake_placeholders": [
+        "Make every pose 30 seconds longer",
+        "Add a short breathing exercise at the end"
+      ]
+    },
+    {
+      "title": "Quick strength",
+      "description": "No equipment.",
+      "step_kind": "counted",
+      "steps": [
+        {
+          "text": "Squats",
+          "seconds": null,
+          "reps": 20,
+          "answer": null
+        },
+        {
+          "text": "Push-ups",
+          "seconds": null,
+          "reps": 10,
+          "answer": null
+        }
+      ],
+      "playlist": {
+        "shuffle": false,
+        "random": false,
+        "repeat": true
+      },
+      "voice_commands": [],
+      "remake_placeholders": [
+        "Make it easier for a beginner",
+        "Add a plank"
+      ]
+    }
+  ],
+  "rules": {
+    "limits": {
+      "title_max_length": 200,
+      "description_max_length": 500,
+      "max_steps": 200,
+      "step_text_max_length": 300,
+      "answer_max_length": 300,
+      "step_max_seconds": 86400,
+      "step_max_reps": 10000,
+      "max_voice_commands": 20,
+      "max_phrases_per_command": 10,
+      "phrase_max_length": 60,
+      "reply_max_length": 500,
+      "max_remake_placeholders": 10,
+      "remake_placeholder_max_length": 200
+    },
+    "reserved_phrases": [
+      "pause",
+      "resume",
+      "repeat",
+      "next",
+      "done",
+      "exit",
+      "stop"
+    ]
+  }
+}

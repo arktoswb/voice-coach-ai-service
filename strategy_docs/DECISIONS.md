@@ -35,3 +35,15 @@ The app migrates the DB to the latest schema when it starts, so a new install an
 - Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
 - One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.
 - The provider returns text and the core validates it, so tests with a fake provider check the same path as real calls.
+
+## AI create and remake: in-memory tasks, one agent each
+
+- Creating and remaking are two agents, `create_artifact` and `remake_artifact`, each with its own prompt rules and output schema, so each can be tuned and A/B tested on its own.
+- Both write the whole document in a strict form of the artifact schema, then the answer goes through the same repair as content a client sends. No second call to fix an answer: the strict schema leaves little to fix, and an answer with nothing playable fails the task with the repair's own error.
+- The agent's limits come from the artifacts config, passed in the agent's input, so the prompt never repeats numbers that could drift and each logged call shows the limits it was given.
+- The request builds the agent's input, so the agent sees the artifacts as they were when the user asked, and the requested event can count them. A worker thread runs the agent and saves the answer.
+- Tasks live in memory, as a thread pool and a dict. The service runs as one process, and a client already treats a lost task like a failed one, so a table would add a migration and cleanup of tasks a restart cut short, for no gain. A project with several workers moves tasks to the DB or a queue; the endpoints stay the same.
+- A remake replaces the artifact in place, or saves a new artifact when the request no longer fits the artifact's purpose. The agent decides, with a flag in its answer, since only it reads the request against the artifact. A new artifact leaves the remade one unchanged.
+- A replacing remake is saved only if the content is still what the agent was given. An edit the user saved meanwhile wins, and the task fails with its own code. A change of ai_can_read alone does not block it.
+- Undo: each saved remake is a row in `artifact_remakes` with the documents before and after, written in the same commit as the remake. Undo takes the artifact's newest row, puts the content before back or deletes a new artifact, and deletes the row, so undoing again steps back one more remake. It is refused once the content differs from what the remake saved, so undo never throws away a later edit. Rows live in the DB, unlike tasks, because a user may undo long after the task is forgotten. Only the newest rows of each artifact are kept, as many as the tasks config says. There is no redo: the user can remake again.
+- At most one remake runs per artifact: asking again answers the running task, so a double tap does not pay for two agent calls.

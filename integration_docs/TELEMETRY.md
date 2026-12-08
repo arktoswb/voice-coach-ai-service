@@ -232,8 +232,9 @@ An artifact was saved for the first time.
 - `user_id`: required
 - Data:
   - `artifact_id` (string). An artifact's id. Required.
-  - `origin` (enum: `manual`). Who wrote the change: manual is the user, by hand. Required.
+  - `origin` (enum: `manual`, `ai`). Who wrote the change: manual is the user, by hand; ai is an agent, in a create or remake task. Required.
   - `step_count` (integer). Number of steps in the artifact. Required.
+  - `task_id` (string). The create or remake task that wrote the change. Set when origin is ai. Optional.
 
 ### `artifact_updated`
 
@@ -242,9 +243,10 @@ An artifact's content was changed. Not sent when a save changes nothing.
 - `user_id`: required
 - Data:
   - `artifact_id` (string). An artifact's id. Required.
-  - `origin` (enum: `manual`). Who wrote the change: manual is the user, by hand. Required.
+  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a remake. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
   - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
+  - `task_id` (string). The remake task that wrote the change, or whose change was undone. Set when origin is ai or undo. Optional.
 
 ### `artifact_deleted`
 
@@ -262,5 +264,67 @@ The user turned the AI permission of an artifact on or off. ai_can_read is the n
 - Data:
   - `artifact_id` (string). An artifact's id. Required.
   - `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value. Required.
+
+### `create_requested`
+
+The user asked AI to create an artifact. The task starts.
+
+- `user_id`: required
+- Data:
+  - `task_id` (string). A create or remake task's id. Required.
+  - `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact. Required.
+  - `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given. Required.
+
+### `create_finished`
+
+A create task ended. On success, artifact_id is the new artifact.
+
+- `user_id`: required
+- Data:
+  - `task_id` (string). A create or remake task's id. Required.
+  - `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended. Required.
+  - `duration_ms` (integer). Duration in milliseconds. Required.
+  - `artifact_id` (string). An artifact's id. Optional.
+  - `error_code` (string). A short machine-readable error code. Optional.
+  - `error_message` (string, at most 1000 characters). A human-readable error message. Optional.
+  - `agent_call_id` (string). The agent_calls row of the agent call that wrote the artifact, for joining with the agent logs. Set when the agent was called. Optional.
+  - `repair_count` (integer). Number of repairs made to the agent's answer before it was saved. Set when the agent answered. Optional.
+
+### `remake_requested`
+
+The user asked AI to remake an open artifact. A task starts. Not sent when a remake of the same artifact is already running.
+
+- `user_id`: required
+- Data:
+  - `task_id` (string). A create or remake task's id. Required.
+  - `artifact_id` (string). An artifact's id. Required.
+  - `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact. Required.
+  - `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given. Required.
+
+### `remake_finished`
+
+A remake task ended. On success, the artifact was replaced, or a new artifact was saved and the remade one kept unchanged.
+
+- `user_id`: required
+- Data:
+  - `task_id` (string). A create or remake task's id. Required.
+  - `artifact_id` (string). The artifact the user asked to remake. Required.
+  - `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended. Required.
+  - `duration_ms` (integer). Duration in milliseconds. Required.
+  - `error_code` (string). A short machine-readable error code. Optional.
+  - `error_message` (string, at most 1000 characters). A human-readable error message. Optional.
+  - `agent_call_id` (string). The agent_calls row of the agent call that wrote the artifact, for joining with the agent logs. Set when the agent was called. Optional.
+  - `repair_count` (integer). Number of repairs made to the agent's answer before it was saved. Set when the agent answered. Optional.
+  - `new_artifact_id` (string). The new artifact, when the request no longer fit the remade one and the remake was saved as new. Optional.
+
+### `remake_undone`
+
+The user undid a remake: the artifact's content before it was put back, or the new artifact it saved was deleted. Followed by artifact_updated or artifact_deleted.
+
+- `user_id`: required
+- Data:
+  - `artifact_id` (string). The artifact the remake saved: the one replaced, or the new one, now deleted. Required.
+  - `task_id` (string). The remake task whose change was undone. Required.
+  - `saved_as` (enum: `replaced`, `new`). How the remake undone was saved: replaced the artifact's content, or saved a new artifact. Required.
 
 <!-- END GENERATED -->

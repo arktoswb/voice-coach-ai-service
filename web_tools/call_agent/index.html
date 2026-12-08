@@ -64,10 +64,12 @@
       <select id="agent"></select>
       <p class="desc" id="agent-desc"></p>
 
+      <label for="example">Example <span class="hint">fills the input</span></label>
+      <select id="example"></select>
+
       <label for="input">Input <span class="hint">JSON</span></label>
       <textarea id="input" spellcheck="false"></textarea>
       <div class="row" style="margin-top:6px">
-        <button type="button" id="example">Load example</button>
         <button type="button" id="format">Format</button>
       </div>
       <div class="msg" id="input-msg"></div>
@@ -113,9 +115,17 @@ function block(title, value) {
 }
 
 function loadExample() {
-  const example = catalog.examples[$("agent").value];
-  $("input").value = example === undefined ? "{}" : JSON.stringify(example, null, 2);
+  const example = (catalog.examples[$("agent").value] || [])[Number($("example").value)];
+  $("input").value = example === undefined ? "{}" : JSON.stringify(example.input, null, 2);
   checkInput();
+}
+
+function listExamples() {
+  const examples = catalog.examples[$("agent").value] || [];
+  $("example").innerHTML = examples.length
+    ? examples.map((e, i) => `<option value="${i}">${escapeHtml(e.label)}</option>`).join("")
+    : `<option value="">None for this agent</option>`;
+  loadExample();
 }
 
 function selectAgent() {
@@ -131,7 +141,7 @@ function selectAgent() {
     `<option value="">${enabled ? `The enabled one, ${escapeHtml(enabled.id)}` : "None: no experiment is enabled"}</option>` +
     agent.experiments.filter((e) => !e.enabled)
       .map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(describe(e))}</option>`).join("");
-  loadExample();
+  listExamples();
 }
 
 function checkInput() {
@@ -231,7 +241,7 @@ async function start() {
 }
 
 $("agent").addEventListener("change", selectAgent);
-$("example").addEventListener("click", loadExample);
+$("example").addEventListener("change", loadExample);
 $("format").addEventListener("click", () => {
   const value = checkInput();
   if (value !== undefined) $("input").value = JSON.stringify(value, null, 2);

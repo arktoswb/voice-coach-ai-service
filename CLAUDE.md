@@ -24,6 +24,7 @@ uv run telemetry-doc         # regenerate integration_docs/TELEMETRY.md from con
 uv run python scripts/call_agent/call_agent.py --list   # agents; run one: NAME '{json}'
 uv run python web_tools/call_agent/server.py            # the same from a page, at http://127.0.0.1:8001
 uv run python scripts/integration_tests/artifacts.py    # end-to-end checks against a running service
+uv run python scripts/integration_tests/artifact_tasks.py   # the same for AI create and remake; calls the real provider
 
 # All CI checks
 uv run codespell && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
