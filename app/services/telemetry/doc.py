@@ -1,6 +1,6 @@
 """Generates the event catalog in the telemetry doc from the telemetry config.
 
-The doc has hand-written text and one generated part between two marker lines.
+The doc has text kept in the file and one generated part between two marker lines.
 `uv run telemetry-doc` rewrites the generated part; a test fails when it is out
 of date.
 """
@@ -11,7 +11,7 @@ from app.core.config import (
     load_config,
 )
 
-BEGIN = "<!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit by hand. -->"
+BEGIN = "<!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit this part. -->"
 END = "<!-- END GENERATED -->"
 
 

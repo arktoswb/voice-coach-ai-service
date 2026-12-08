@@ -123,7 +123,7 @@ The analytics in this project is built for small data. A real product would also
 - Properties stay within the usual tool limits: events have few fields, at most the limit below. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
 - Forward from one place, the service's store, which holds both server and client events. The tool's tracking plan can be generated from the server events and each client's own list, the same way as this doc.
 
-<!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit by hand. -->
+<!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit this part. -->
 
 ## Rules
 

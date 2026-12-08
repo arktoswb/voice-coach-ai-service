@@ -36,7 +36,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
   - `COACH_ARTIFACT_SCHEMA.md`
-  - `TELEMETRY.md`. Hand-written intro and a catalog generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
+  - `TELEMETRY.md`. An intro kept in the file, and a part generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
   - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
   - `server_telemetry_draft.json`. A first list of server events. Each moves into `configs/telemetry/server_events.json` when the code that emits it is written.
