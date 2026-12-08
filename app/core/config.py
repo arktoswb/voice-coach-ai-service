@@ -456,8 +456,6 @@ class ArtifactsConfig(_Model):
     description: str
     schema_version: int = Field(ge=1)
     ai_can_read_default: bool
-    # Tries to save a change when other requests keep changing the artifact.
-    write_attempts: int = Field(ge=1)
     limits: ArtifactLimits
     repair: ArtifactRepair
     voice_commands: ArtifactVoiceCommands

@@ -407,7 +407,7 @@ Authorization: Bearer 1
 Errors: as for create, and:
 
 - `404`, code `artifact_not_found`.
-- `409`, code `artifact_write_conflict`: other requests kept changing the artifact while this one was saved. Load it again and retry. A change saved at the same moment as another, such as an edit and an AI permission change from two tabs, never undoes the other: the service retries against the newer document first.
+- `409`, code `artifact_write_conflict`: the artifact changed twice while this request was saved. Load it again and retry. A change saved at the same moment as another, such as an edit and an AI permission change from two tabs, never undoes the other: the service retries once against the newer document first.
 
 Emits `artifact_updated` when the document changed.
 

@@ -444,6 +444,7 @@ def test_an_edit_does_not_undo_a_concurrent_ai_access_change(
     headers: dict[str, str],
     config: AppConfig,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     auth = _register(client, headers, "Anna")
     artifact_id = _create(client, auth)["id"]
@@ -463,6 +464,8 @@ def test_an_edit_does_not_undo_a_concurrent_ai_access_change(
     stored = client.get(f"/artifacts/{artifact_id}", headers=auth).json()
     assert stored["document"]["ai_can_read"] is False
     assert stored["document"]["title"] == "Evening"
+    clashes = [r.levelname for r in caplog.records if r.name == service.__name__]
+    assert clashes == ["WARNING"]
 
 
 def test_an_ai_access_change_does_not_undo_a_concurrent_edit(
@@ -489,11 +492,12 @@ def test_an_ai_access_change_does_not_undo_a_concurrent_edit(
     assert (document["title"], document["ai_can_read"]) == ("Evening", False)
 
 
-def test_a_change_that_keeps_clashing_answers_a_conflict(
+def test_a_change_that_clashes_twice_answers_a_conflict(
     client: TestClient,
     headers: dict[str, str],
     config: AppConfig,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     auth = _register(client, headers, "Anna")
     artifact_id = _create(client, auth)["id"]
@@ -507,13 +511,15 @@ def test_a_change_that_keeps_clashing_answers_a_conflict(
             changed = ArtifactContent.model_validate({**YOGA, "title": title})
             service.update(other, config, user, artifact_id, changed)
 
-    _with_concurrent_change(monkeypatch, edit, times=config.artifacts.write_attempts)
+    _with_concurrent_change(monkeypatch, edit, times=2)
     response = client.put(
         f"/artifacts/{artifact_id}/ai-access", json={"ai_can_read": False}, headers=auth
     )
     assert response.status_code == 409
     code = config.artifacts.answers.write_conflict.code
     assert response.json()["error"]["code"] == code
+    clashes = [r.levelname for r in caplog.records if r.name == service.__name__]
+    assert clashes == ["WARNING", "ERROR"]
 
 
 def test_schema_doc_examples_are_saved_unchanged(config: AppConfig) -> None:

@@ -10,6 +10,7 @@ creates or remakes an artifact may be shown only ai_readable(): the user's
 other artifacts with it on.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -27,6 +28,8 @@ from app.services.artifacts.document import (
     build_document,
     read_document,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -117,26 +120,53 @@ def _change(
     nothing. The write goes through only if the stored document is still the
     one change was given, so two requests at once never undo each other, such
     as a content edit writing back an ai_can_read the user just turned off. On
-    a clash it starts again from the newer document, up to write_attempts
-    times."""
-    for _ in range(config.artifacts.write_attempts):
-        artifact = get_artifact(db, config, user, artifact_id)
-        db.refresh(artifact)
-        stored = artifact.document
-        before = read_document(stored)
-        after, repairs = change(before)
-        if after == before:
-            return Saved(artifact, after, before, repairs)
-        result = db.execute(
-            sa_update(Artifact)
-            .where(Artifact.id == artifact_id, Artifact.document == stored)
-            .values(document=after.to_json(), updated_at=utc_now())
-        )
-        db.commit()
-        if result.rowcount == 1:  # type: ignore[attr-defined]
-            db.refresh(artifact)
-            return Saved(artifact, after, before, repairs)
+    a clash it starts once more from the newer document; a second clash fails
+    the request."""
+    saved = _try_change(db, config, user, artifact_id, change)
+    if saved is not None:
+        return saved
+    logger.warning(
+        "Artifact %s changed while user %s saved it; retrying", artifact_id, user.id
+    )
+    saved = _try_change(db, config, user, artifact_id, change)
+    if saved is not None:
+        return saved
+    # ERROR, not lower: the user's change was not saved, and two clashes in a
+    # row point at a client that saves in a loop. Lowering it would hide that
+    # from the error tracker.
+    logger.error(
+        "Artifact %s changed twice while user %s saved it; change refused",
+        artifact_id,
+        user.id,
+    )
     raise ApiError(config.artifacts.answers.write_conflict)
+
+
+def _try_change(
+    db: Session,
+    config: AppConfig,
+    user: User,
+    artifact_id: int,
+    change: Callable[[ArtifactDocument], tuple[ArtifactDocument, list[str]]],
+) -> Saved | None:
+    """One try of _change(). None when another request saved first."""
+    artifact = get_artifact(db, config, user, artifact_id)
+    db.refresh(artifact)
+    stored = artifact.document
+    before = read_document(stored)
+    after, repairs = change(before)
+    if after == before:
+        return Saved(artifact, after, before, repairs)
+    result = db.execute(
+        sa_update(Artifact)
+        .where(Artifact.id == artifact_id, Artifact.document == stored)
+        .values(document=after.to_json(), updated_at=utc_now())
+    )
+    db.commit()
+    if result.rowcount != 1:  # type: ignore[attr-defined]
+        return None
+    db.refresh(artifact)
+    return Saved(artifact, after, before, repairs)
 
 
 def ai_readable(
