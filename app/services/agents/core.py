@@ -142,6 +142,9 @@ def _call_once(
         else routes.by_effort[run.agent_config.effort]
     )
     route = routes.usable_route(route_name)
+    if variant is not None:
+        # Checked when the config loaded: the result is a valid route.
+        route = route.with_settings(variant.settings)
     prompt_variant = variant.prompt_variant if variant else None
     prompt = render_prompt(run.agent_config, prompt_variant, run.agent_input)
     if run.experiment is None:

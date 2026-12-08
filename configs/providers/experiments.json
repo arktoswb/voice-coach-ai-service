@@ -2,7 +2,7 @@
   "description": "A/B tests of agents. Every call of an agent with an enabled experiment runs the control, the agent as configured, and the caller gets its answer. Then each variant runs on the same input, only to be logged for comparison: the agent call log links each variant call to its control call.",
   "rules": [
     "agent names a config in configs/agents/. At most one enabled experiment per agent.",
-    "A variant names a route from routes.json, a prompt_variant from the agent's config, or both. A variant that changes nothing is refused. The id control is reserved for the control call.",
+    "A variant names a route from routes.json, settings that change the route's settings (use_default_effort, reasoning_effort, max_output_tokens, temperature), a prompt_variant from the agent's config, or any of them. Settings change the variant's route, or the control's when the variant names none. A variant that changes nothing is refused. The id control is reserved for the control call.",
     "Variants run after the control has finished, one at a time, so they do not compete with it for the provider's rate limits.",
     "Every variant multiplies the cost of each call of the agent. Disable an experiment once it has enough calls.",
     "Ids are never reused: a changed test gets a new id, so its logs do not mix with the old one."
@@ -10,14 +10,18 @@
   "experiments": [
     {
       "id": "provider_check_effort",
-      "description": "Example: does the high effort route answer the provider check better than the agent's own effort.",
+      "description": "Example: does the provider check answer better with high reasoning effort than with its model's default effort.",
       "agent": "provider_check",
       "enabled": false,
       "variants": [
         {
           "id": "high_effort",
-          "description": "The high effort route.",
-          "route": "openai_high",
+          "description": "The control's route with high reasoning effort.",
+          "route": null,
+          "settings": {
+            "use_default_effort": false,
+            "reasoning_effort": "high"
+          },
           "prompt_variant": null
         }
       ]

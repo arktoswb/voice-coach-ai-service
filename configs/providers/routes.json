@@ -1,7 +1,8 @@
 {
   "description": "Which provider and model serve an agent call. Each agent declares an effort in its config; by_effort names the route for each effort. An experiment variant can name another route. A route is picked by name, never computed.",
   "rules": [
-    "A route names a provider from providers, the provider's model id, and the settings sent with every call: reasoning_effort, max_output_tokens and temperature. Every route spells all three out, so no provider default applies unseen. null means the setting is not sent because the model does not take it, such as temperature on a reasoning model.",
+    "A route names a provider from providers, the provider's model id, and the settings of every call: use_default_effort, default_effort, reasoning_effort, max_output_tokens and temperature. Every route spells all of them out, so no provider default applies unseen. null means the setting is not sent because the model does not take it, such as temperature on a reasoning model.",
+    "use_default_effort true sends no reasoning effort, so the model uses its own default; reasoning_effort is then null. default_effort records that default as the provider documents it, so it is known without reading the provider's docs. It is not sent, and is null when the docs do not say. use_default_effort false sends reasoning_effort.",
     "max_output_tokens includes reasoning tokens on reasoning models. A call that reaches it fails as incomplete and is logged as provider_failed.",
     "by_effort names one route for each of low, medium and high. They must use an implemented provider.",
     "A provider with implemented false is a placeholder: its routes are listed for later and no agent or experiment may use them yet.",
@@ -36,27 +37,35 @@
     "openai_low": {
       "provider": "openai",
       "model": "gpt-6-luna",
-      "reasoning_effort": "low",
+      "use_default_effort": true,
+      "default_effort": "medium",
+      "reasoning_effort": null,
       "max_output_tokens": 8000,
       "temperature": null
     },
     "openai_medium": {
       "provider": "openai",
-      "model": "gpt-6.1-sol",
-      "reasoning_effort": "medium",
+      "model": "gpt-6.1-terra",
+      "use_default_effort": true,
+      "default_effort": "medium",
+      "reasoning_effort": null,
       "max_output_tokens": 16000,
       "temperature": null
     },
     "openai_high": {
       "provider": "openai",
-      "model": "gpt-6.1-sol",
-      "reasoning_effort": "high",
+      "model": "gpt-6.2-sol",
+      "use_default_effort": true,
+      "default_effort": null,
+      "reasoning_effort": null,
       "max_output_tokens": 32000,
       "temperature": null
     },
     "anthropic_low": {
       "provider": "anthropic",
       "model": "claude-haiku-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
       "reasoning_effort": null,
       "max_output_tokens": 8000,
       "temperature": null
@@ -64,6 +73,8 @@
     "anthropic_medium": {
       "provider": "anthropic",
       "model": "claude-sonnet-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
       "reasoning_effort": null,
       "max_output_tokens": 16000,
       "temperature": null
@@ -71,6 +82,8 @@
     "anthropic_high": {
       "provider": "anthropic",
       "model": "claude-opus-5-5",
+      "use_default_effort": true,
+      "default_effort": null,
       "reasoning_effort": null,
       "max_output_tokens": 32000,
       "temperature": null
@@ -78,6 +91,8 @@
     "google_low": {
       "provider": "google",
       "model": "gemini-3.8-flash",
+      "use_default_effort": true,
+      "default_effort": null,
       "reasoning_effort": null,
       "max_output_tokens": 8000,
       "temperature": null

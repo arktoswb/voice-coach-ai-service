@@ -469,15 +469,47 @@ class Route(_Model):
 
     provider: str
     model: str
+    # True: no reasoning effort is sent, so the model uses its own default.
+    use_default_effort: bool
+    # The model's own default effort, as the provider documents it: what a
+    # call gets with use_default_effort. Not sent. Null when the provider's
+    # docs do not say, or the model has no reasoning effort.
+    default_effort: str | None
+    # The effort sent. Null exactly when use_default_effort is true.
     reasoning_effort: str | None
     max_output_tokens: int = Field(ge=1)
     temperature: float | None = Field(ge=0)
 
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.use_default_effort and self.reasoning_effort is not None:
+            raise ValueError("use_default_effort sends no reasoning_effort: set null")
+        if not self.use_default_effort and self.reasoning_effort is None:
+            raise ValueError("set reasoning_effort, or use_default_effort true")
+        return self
+
     @property
     def settings(self) -> dict[str, Any]:
-        """Every field but provider and model: what is sent with each call.
-        A null value is kept, meaning the setting is not sent."""
+        """Every field but provider and model: the settings of each call. A
+        null value is kept, meaning the setting is not sent."""
         return self.model_dump(exclude={"provider", "model"})
+
+    def with_settings(self, overrides: "RouteSettingsOverrides") -> "Route":
+        """The route with an experiment variant's settings. Raises ValueError
+        when the result is not a valid route."""
+        changed = overrides.model_dump(exclude_unset=True)
+        return Route.model_validate({**self.model_dump(), **changed})
+
+
+class RouteSettingsOverrides(_Model):
+    """Route settings an experiment variant changes. A field left out keeps
+    the route's value; null is a value, such as reasoning_effort null with
+    use_default_effort true."""
+
+    use_default_effort: bool | None = None
+    reasoning_effort: str | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1)
+    temperature: float | None = Field(default=None, ge=0)
 
 
 class CallSettings(_Model):
@@ -548,19 +580,22 @@ CONTROL_VARIANT = "control"
 
 
 class Variant(_Model):
-    """Runs after the control on the same input, changing the route, the
-    prompt, or both."""
+    """Runs after the control on the same input, changing the route, its
+    settings, the prompt, or any of them."""
 
     id: str
     description: str
     route: str | None
+    # Changes to the settings of the variant's route, or of the control's.
+    settings: RouteSettingsOverrides
     prompt_variant: str | None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.id == CONTROL_VARIANT:
             raise ValueError(f"variant id {CONTROL_VARIANT!r} is reserved")
-        if self.route is None and self.prompt_variant is None:
+        unchanged = not self.settings.model_fields_set
+        if self.route is None and self.prompt_variant is None and unchanged:
             raise ValueError(f"variant {self.id} changes nothing: same as control")
         return self
 
@@ -699,13 +734,22 @@ class AppConfig(_Model):
                 raise ValueError(
                     f"experiment {experiment.id}: unknown agent {experiment.agent}"
                 )
+            routes = self.providers.routes
             for variant in experiment.variants:
+                where = f"experiment {experiment.id}, variant {variant.id}"
                 prompt = variant.prompt_variant
                 if prompt is not None and prompt not in agent.prompt_variants:
                     raise ValueError(
-                        f"experiment {experiment.id}, variant {variant.id}: "
-                        f"agent {experiment.agent} has no prompt variant {prompt}"
+                        f"{where}: agent {experiment.agent} has no prompt variant "
+                        f"{prompt}"
                     )
+                route = routes.routes[variant.route or routes.by_effort[agent.effort]]
+                try:
+                    route.with_settings(variant.settings)
+                except ValidationError as error:
+                    raise ValueError(
+                        f"{where}: settings make an invalid route: {error}"
+                    ) from error
         return self
 
 

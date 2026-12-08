@@ -99,6 +99,7 @@ def _add_prompt_variant(configs_copy: Path, config: AppConfig) -> AppConfig:
                 "id": "test_prompt",
                 "description": "Uses test_prompt.",
                 "route": None,
+                "settings": {},
                 "prompt_variant": "test_prompt",
             }
         )
@@ -146,7 +147,7 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
     [
         (
             "experiments.json",
-            lambda d: _experiment(d)["variants"][0].update(route=None),
+            lambda d: _experiment(d)["variants"][0].update(settings={}),
         ),
         (
             "experiments.json",
@@ -162,6 +163,25 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
             lambda d: _experiment(d)["variants"][0].update(id="control"),
         ),
         ("experiments.json", lambda d: _experiment(d).update(variants=[])),
+        (
+            "experiments.json",
+            lambda d: _experiment(d)["variants"][0].update(
+                settings={"use_default_effort": False}
+            ),
+        ),
+        (
+            "experiments.json",
+            lambda d: _experiment(d)["variants"][0].update(settings={"model": "x"}),
+        ),
+        (
+            "routes.json",
+            lambda d: d["routes"]["openai_low"].update(reasoning_effort="high"),
+        ),
+        (
+            "routes.json",
+            lambda d: d["routes"]["openai_low"].update(use_default_effort=False),
+        ),
+        ("routes.json", lambda d: d["routes"]["openai_low"].pop("default_effort")),
         ("experiments.json", lambda d: _experiment(d).update(agent="nobody")),
         (
             "experiments.json",
@@ -195,6 +215,11 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
         "unknown-prompt-variant",
         "control-id",
         "no-variants",
+        "variant-settings-no-effort",
+        "variant-settings-model",
+        "effort-with-default",
+        "no-effort-without-default",
+        "unset-default-effort",
         "unknown-agent",
         "duplicate-id",
         "two-enabled",
@@ -280,6 +305,8 @@ def test_call_succeeds_and_is_logged(
         "system": config.agents.root["provider_check"].system_prompt,
         "user": "Why?",
         "settings": {
+            "use_default_effort": route.use_default_effort,
+            "default_effort": route.default_effort,
             "reasoning_effort": route.reasoning_effort,
             "max_output_tokens": route.max_output_tokens,
             "temperature": route.temperature,
@@ -519,8 +546,12 @@ def test_variants_run_after_the_control_and_are_linked(
     assert (
         control_req.system_prompt == edited.agents.root["provider_check"].system_prompt
     )
-    assert high_req.reasoning_effort == routes["openai_high"].reasoning_effort
-    assert high_req.max_output_tokens == routes["openai_high"].max_output_tokens
+    # high_effort changes the control's route to send high effort.
+    assert (high_req.model, high_req.reasoning_effort) == (
+        routes["openai_low"].model,
+        "high",
+    )
+    assert high_req.max_output_tokens == routes["openai_low"].max_output_tokens
     assert prompt_req.system_prompt == TEST_PROMPT["system_prompt"]
     assert prompt_req.user_prompt == "Why?"
 
@@ -533,7 +564,7 @@ def test_variants_run_after_the_control_and_are_linked(
     ]
     assert rows == [
         ("provider_check_effort", "control", None, "openai_low", None),
-        ("provider_check_effort", "high_effort", control.id, "openai_high", None),
+        ("provider_check_effort", "high_effort", control.id, "openai_low", None),
         (
             "provider_check_effort",
             "test_prompt",
@@ -543,6 +574,11 @@ def test_variants_run_after_the_control_and_are_linked(
         ),
     ]
     assert {c.input for c in (control, high, prompted)} == {control.input}
+    high_settings = json.loads(high.model_input)["settings"]
+    assert (high_settings["use_default_effort"], high_settings["reasoning_effort"]) == (
+        False,
+        "high",
+    )
 
 
 def test_variants_run_in_the_background_by_default(
@@ -575,6 +611,41 @@ def test_variants_run_when_the_control_fails(
     assert caught.value.call_id == control.id
     assert high.control_call_id == control.id
     assert len(failing.requests) == 2
+
+
+def test_variant_settings_change_the_variant_route(
+    db: Session, config: AppConfig, configs_copy: Path, fake: FakeProvider
+) -> None:
+    def other_model_low_effort(data: Any) -> None:
+        _experiment(data)["variants"] = [
+            {
+                "id": "high_model_low_effort",
+                "description": "The high route's model with low effort.",
+                "route": "openai_high",
+                "settings": {"use_default_effort": False, "reasoning_effort": "low"},
+                "prompt_variant": None,
+            }
+        ]
+
+    edited = _config_with(configs_copy, config, other_model_low_effort)
+    run_agent(
+        db,
+        edited,
+        {"openai": fake},
+        "provider_check",
+        QUESTION,
+        experiment_id="provider_check_effort",
+        variant_runs=VariantRuns.WAIT,
+    )
+    high_route = edited.providers.routes.routes["openai_high"]
+    _, variant_req = fake.requests
+    assert (variant_req.model, variant_req.reasoning_effort) == (
+        high_route.model,
+        "low",
+    )
+    assert variant_req.max_output_tokens == high_route.max_output_tokens
+    _, variant = _calls(db)
+    assert variant.route == "openai_high"
 
 
 def test_a_disabled_experiment_runs_when_named(

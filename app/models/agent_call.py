@@ -89,9 +89,11 @@ class AgentCall(Base):
     # system and user are the messages, made by filling the prompt templates
     # (the agent's own, or prompt_variant's) with the fields of input. Agents
     # are single-turn: one system and one user message, no history.
-    # settings are the route's settings at call time, such as reasoning_effort,
-    # max_output_tokens and temperature. Every one is listed; null means it was
-    # not sent because the model does not take it.
+    # settings are the route's settings at call time, with a variant's changes,
+    # such as use_default_effort, reasoning_effort, max_output_tokens and
+    # temperature. Every one is listed, even when null: a null setting was not
+    # sent, and a null reasoning_effort with use_default_effort means the model
+    # used its own default, recorded in default_effort when known.
     model_input: Mapped[str] = mapped_column(Text)
     # The provider's raw answer, kept even when it does not fit the schema.
     # Null when the provider did not answer.
