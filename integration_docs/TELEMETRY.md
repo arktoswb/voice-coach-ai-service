@@ -40,7 +40,7 @@ The stored record, as the service keeps it:
 
 ## Sending events: POST /telemetry/events
 
-A client sends the events it emits in batches. The usual `X-API-Version` and `X-Client-Version` headers apply. Each event carries the envelope fields marked "from client" required or optional below, and never the ones marked never: the service sets `emitter`, `time_server`, `client_version` and `api_version` itself.
+A client sends the events it emits in batches. The usual `X-API-Version` and `X-Client-Version` headers apply. Each event carries the envelope fields below that a client must or may send, and never the ones the service sets: the service sets `emitter`, `time_server`, `client_version` and `api_version` itself.
 
 ```http
 POST /telemetry/events
@@ -142,16 +142,16 @@ The analytics in this project is built for small data. A real product would also
 
 ## Envelope
 
-- `event_id` (UUID; from client: required). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate.
-- `event` (event name; from client: required). The event's name: one of the server events below, or one of the client's own events.
-- `emitter` (emitter name; from client: never). Who emitted the event. The service sets server for its own events and client_system.client for events it receives.
-- `time_server` (datetime, UTC; from client: never). Set by the service when it emits or receives the event.
-- `time_user` (datetime with UTC offset, nullable; from client: required). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it.
-- `user_id` (string, nullable; from client: optional). The logged-in user. Null before login.
-- `session_id` (string, nullable; from client: required). One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it.
-- `client_system` (object, nullable; from client: required). The client the event comes from and the system it runs on. client, the name of a client emitter, is required. The other keys are optional, from the client system fields below; each client's own config picks which of them it collects. Server events take it from the X-Client-System header, as JSON, and are null when it is absent or does not match.
-- `client_version` (string, nullable; from client: never). The client's own version. The service takes it from the X-Client-Version header.
-- `api_version` (MAJOR.MINOR.PATCH; from client: never). The API version the client was built against. The service takes it from the X-API-Version header.
+- `event_id` (UUID). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate. From clients: a client must send it, not null. In the stored record: never null.
+- `event` (event name). The event's name: one of the server events below, or one of the client's own events. From clients: a client must send it, not null. In the stored record: never null.
+- `emitter` (emitter name). Who emitted the event. The service sets server for its own events and client_system.client for events it receives. From clients: the service sets it, a client never sends it. In the stored record: never null.
+- `time_server` (datetime, UTC). Set by the service when it emits or receives the event. From clients: the service sets it, a client never sends it. In the stored record: never null.
+- `time_user` (datetime with UTC offset). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it. From clients: a client must send it, not null. In the stored record: may be null.
+- `user_id` (string). The logged-in user. Null before login. From clients: a client may send it, or null. In the stored record: may be null.
+- `session_id` (string). One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it. From clients: a client must send it, not null. In the stored record: may be null.
+- `client_system` (object). The client the event comes from and the system it runs on. client, the name of a client emitter, is required. The other keys are optional, from the client system fields below; each client's own config picks which of them it collects. Server events take it from the X-Client-System header, as JSON, and are null when it is absent or does not match. From clients: a client must send it, not null. In the stored record: may be null.
+- `client_version` (string). The client's own version. The service takes it from the X-Client-Version header. From clients: the service sets it, a client never sends it. In the stored record: may be null.
+- `api_version` (MAJOR.MINOR.PATCH). The API version the client was built against. The service takes it from the X-API-Version header. From clients: the service sets it, a client never sends it. In the stored record: never null.
 
 ## Request headers
 

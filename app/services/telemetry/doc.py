@@ -6,6 +6,7 @@ of date.
 """
 
 from app.core.config import (
+    FromClient,
     TelemetryConfig,
     TelemetryField,
     load_config,
@@ -41,12 +42,17 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
     lines += ["", "## Emitters", ""]
     lines += [f"- `{e.name}`: {e.description}" for e in contract.emitters]
 
+    sent = {
+        FromClient.REQUIRED: "a client must send it, not null",
+        FromClient.OPTIONAL: "a client may send it, or null",
+        FromClient.NEVER: "the service sets it, a client never sends it",
+    }
     lines += ["", "## Envelope", ""]
     for f in contract.envelope:
-        nullable = ", nullable" if f.nullable else ""
+        stored = "may be null" if f.nullable_in_record else "never null"
         lines.append(
-            f"- `{f.name}` ({f.type}{nullable}; from client: {f.from_client}). "
-            f"{f.description}"
+            f"- `{f.name}` ({f.type}). {f.description} "
+            f"From clients: {sent[f.from_client]}. In the stored record: {stored}."
         )
 
     headers = contract.request_headers

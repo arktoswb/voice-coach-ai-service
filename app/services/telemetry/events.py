@@ -144,12 +144,12 @@ def _check_client_part(
         errors.append(f"{label} has more than {rules.max_fields} fields")
     for key, item in value.items():
         where = f"{label}.{key}"
-        if not pattern.match(key):
+        if not pattern.fullmatch(key):
             errors.append(f"{where}: the name does not match {pattern.pattern}")
         elif isinstance(item, str):
             if len(item) > rules.max_string_length:
                 errors.append(f"{where} is longer than {rules.max_string_length}")
-            elif key == SCREEN and state and not pattern.match(item):
+            elif key == SCREEN and state and not pattern.fullmatch(item):
                 errors.append(f"{where}: the name does not match {pattern.pattern}")
         elif isinstance(item, float) and not math.isfinite(item):
             errors.append(f"{where} must be a finite number")
@@ -197,7 +197,7 @@ def check_event(
         return [f"{event} is a server event; clients may not emit it"]
     pattern = re.compile(telemetry.contract.name_pattern)
     errors = []
-    if not pattern.match(event):
+    if not pattern.fullmatch(event):
         errors.append(f"event name {event!r} does not match {pattern.pattern}")
     errors += _check_client_part(telemetry, "state_before", state_before, state=True)
     errors += _check_client_part(telemetry, "state_after", state_after, state=True)

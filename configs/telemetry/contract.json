@@ -31,70 +31,70 @@
     {
       "name": "event_id",
       "type": "UUID",
-      "nullable": false,
+      "nullable_in_record": false,
       "from_client": "required",
       "description": "Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate."
     },
     {
       "name": "event",
       "type": "event name",
-      "nullable": false,
+      "nullable_in_record": false,
       "from_client": "required",
       "description": "The event's name: one of the server events below, or one of the client's own events."
     },
     {
       "name": "emitter",
       "type": "emitter name",
-      "nullable": false,
+      "nullable_in_record": false,
       "from_client": "never",
       "description": "Who emitted the event. The service sets server for its own events and client_system.client for events it receives."
     },
     {
       "name": "time_server",
       "type": "datetime, UTC",
-      "nullable": false,
+      "nullable_in_record": false,
       "from_client": "never",
       "description": "Set by the service when it emits or receives the event."
     },
     {
       "name": "time_user",
       "type": "datetime with UTC offset",
-      "nullable": true,
+      "nullable_in_record": true,
       "from_client": "required",
       "description": "The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it."
     },
     {
       "name": "user_id",
       "type": "string",
-      "nullable": true,
+      "nullable_in_record": true,
       "from_client": "optional",
       "description": "The logged-in user. Null before login."
     },
     {
       "name": "session_id",
       "type": "string",
-      "nullable": true,
+      "nullable_in_record": true,
       "from_client": "required",
       "description": "One visit: made by the client when the user opens it, and kept until it is closed. A web client keeps it across page refreshes in the same tab. Not the login session. Server events take it from the X-Session-Id header and are null without it."
     },
     {
       "name": "client_system",
       "type": "object",
-      "nullable": true,
+      "nullable_in_record": true,
       "from_client": "required",
       "description": "The client the event comes from and the system it runs on. client, the name of a client emitter, is required. The other keys are optional, from the client system fields below; each client's own config picks which of them it collects. Server events take it from the X-Client-System header, as JSON, and are null when it is absent or does not match."
     },
     {
       "name": "client_version",
       "type": "string",
-      "nullable": true,
+      "nullable_in_record": true,
       "from_client": "never",
       "description": "The client's own version. The service takes it from the X-Client-Version header."
     },
     {
       "name": "api_version",
       "type": "MAJOR.MINOR.PATCH",
-      "nullable": false,
+      "nullable_in_record": false,
       "from_client": "never",
       "description": "The API version the client was built against. The service takes it from the X-API-Version header."
     }

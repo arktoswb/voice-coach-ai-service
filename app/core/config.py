@@ -48,7 +48,7 @@ class VersionStatus(StrEnum):
 
 
 def parse_version(text: str) -> tuple[int, int, int] | None:
-    match = SEMVER.match(text)
+    match = SEMVER.fullmatch(text)
     if match is None:
         return None
     major, minor, patch = (int(part) for part in match.groups())
@@ -215,7 +215,9 @@ class FromClient(StrEnum):
 class TelemetryEnvelopeField(_Model):
     name: str
     type: str
-    nullable: bool
+    # Whether the stored record may hold null. A field the client must send
+    # may still be null in a server event, when a request header is missing.
+    nullable_in_record: bool
     from_client: FromClient
     description: str
 
@@ -351,7 +353,7 @@ class TelemetryConfig(_Model):
             raise ValueError("server event names must be unique")
         field_names = [f for e in server.events for f in e.fields]
         for name in [*names, *field_names]:
-            if not pattern.match(name):
+            if not pattern.fullmatch(name):
                 raise ValueError(f"{name!r} does not match name_pattern")
         return self
 

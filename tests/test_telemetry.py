@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.core.config import (
     AppConfig,
@@ -150,6 +151,9 @@ def test_event_without_state_or_data_is_valid(
     [
         ({"event": "artifact_created"}, "is a server event"),
         ({"event": "Bad-Name"}, "event name 'Bad-Name' does not match"),
+        ({"event": "player_command\n"}, "event name 'player_command\\n' does not"),
+        ({"state_after": {"screen": "player\n"}}, "state_after.screen: the name"),
+        ({"data": {"note\n": "x"}}, "the name does not match"),
         (
             {"state_before": {"player_state": "playing"}},
             "state_before.screen is required",
@@ -189,6 +193,9 @@ def test_event_without_state_or_data_is_valid(
     ids=[
         "server-event-name",
         "bad-event-name",
+        "event-name-newline",
+        "screen-name-newline",
+        "field-name-newline",
         "state-without-screen",
         "screen-not-string",
         "bad-screen-name",
@@ -494,9 +501,16 @@ def test_envelope_config_matches_models(config: AppConfig) -> None:
     for name, field in envelope.items():
         if field.from_client is FromClient.NEVER:
             assert name not in client_fields, name
+            continue
+        required = field.from_client is FromClient.REQUIRED
+        assert client_fields[name].is_required() == required, name
+        # A field a client must send may not be null; an optional one may.
+        with_null = {**_event(), name: None}
+        if required:
+            with pytest.raises(ValidationError):
+                ClientEvent.model_validate(with_null)
         else:
-            required = field.from_client is FromClient.REQUIRED
-            assert client_fields[name].is_required() == required, name
+            ClientEvent.model_validate(with_null)
 
 
 def _edit_telemetry(configs: Path, name: str, change: Any) -> None:
@@ -526,6 +540,7 @@ def test_server_event_in_config_loads(configs_copy: Path) -> None:
     [
         (SERVER, lambda d: d["events"].extend([_valid, _valid])),
         (SERVER, _add(name="Bad-Name")),
+        (SERVER, _add(name="artifact_created\n")),
         (SERVER, _add(fields={"Bad Field": _field("string")})),
         (SERVER, _add(fields={"note": _reserved})),
         (SERVER, _add(state_before=None)),
@@ -539,6 +554,7 @@ def test_server_event_in_config_loads(configs_copy: Path) -> None:
     ids=[
         "duplicate-event",
         "bad-event-name",
+        "event-name-newline",
         "bad-field-name",
         "field-without-required",
         "state-on-server-event",
