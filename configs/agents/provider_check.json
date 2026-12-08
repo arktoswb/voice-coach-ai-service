@@ -3,5 +3,6 @@
   "effort": "low",
   "system_prompt": "You answer the question in one short sentence.",
   "user_prompt": "${question}",
-  "prompt_variants": {}
+  "prompt_variants": {},
+  "calls": {}
 }

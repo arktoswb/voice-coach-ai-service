@@ -18,12 +18,19 @@ from app.core.config import AppConfig, ConfigError
 
 
 class ProviderError(Exception):
-    """The provider could not answer."""
+    """The provider could not answer. retryable: the same request may work if
+    sent again, as after a timeout, a lost connection, a rate limit or a server
+    error. The core does the retrying; providers send each request once."""
+
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 @dataclass(frozen=True)
 class ProviderRequest:
     model: str
+    timeout_seconds: float
     reasoning_effort: str | None
     max_output_tokens: int
     temperature: float | None
@@ -57,16 +64,13 @@ class OpenAIProvider:
     def _get_client(self) -> openai.OpenAI:
         # Made on first use, so the service starts without the key.
         if self._client is None:
-            calls = self._config.providers.routes.calls
             try:
                 key = self._config.secrets.require(self._api_key_secret)
             except ConfigError as error:
                 raise ProviderError(str(error)) from error
-            self._client = openai.OpenAI(
-                api_key=key,
-                timeout=calls.timeout_seconds,
-                max_retries=calls.max_retries,
-            )
+            # The core retries, so it can log each attempt and use the agent's
+            # call settings.
+            self._client = openai.OpenAI(api_key=key, max_retries=0)
         return self._client
 
     def complete(self, request: ProviderRequest) -> ProviderAnswer:
@@ -92,10 +96,13 @@ class OpenAIProvider:
                     }
                 },
                 store=False,
+                timeout=request.timeout_seconds,
                 **params,
             )
         except openai.OpenAIError as error:
-            raise ProviderError(f"{type(error).__name__}: {error}") from error
+            raise ProviderError(
+                f"{type(error).__name__}: {error}", retryable=is_retryable(error)
+            ) from error
         if response.status != "completed":
             details = response.incomplete_details or response.error
             raise ProviderError(f"Response {response.status}: {details}")
@@ -105,6 +112,26 @@ class OpenAIProvider:
             tokens_input=usage.input_tokens if usage else None,
             tokens_output=usage.output_tokens if usage else None,
         )
+
+
+# Statuses the OpenAI client itself retries: request timeout, lock conflict.
+# Rate limits (429) and server errors (5xx) have their own error classes.
+_RETRYABLE_STATUSES = {408, 409}
+
+
+def is_retryable(error: openai.OpenAIError) -> bool:
+    """Whether the same OpenAI request may work if sent again."""
+    if isinstance(
+        error,
+        openai.APIConnectionError  # includes timeouts
+        | openai.RateLimitError
+        | openai.InternalServerError,
+    ):
+        return True
+    return (
+        isinstance(error, openai.APIStatusError)
+        and error.status_code in _RETRYABLE_STATUSES
+    )
 
 
 def make_providers(config: AppConfig) -> dict[str, Provider]:

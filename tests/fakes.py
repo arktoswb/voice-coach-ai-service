@@ -8,15 +8,19 @@ from app.services.agents.providers import ProviderAnswer, ProviderError, Provide
 
 
 class FakeProvider:
-    """Answers with a fixed text, or raises, and keeps every request."""
+    """Answers with a fixed text, or raises, and keeps every request. errors
+    are raised first, one per request; then error, if set, on every request."""
 
     def __init__(self, text: str = '{"answer": "Because."}') -> None:
         self.text = text
+        self.errors: list[ProviderError] = []
         self.error: ProviderError | None = None
         self.requests: list[ProviderRequest] = []
 
     def complete(self, request: ProviderRequest) -> ProviderAnswer:
         self.requests.append(request)
+        if self.errors:
+            raise self.errors.pop(0)
         if self.error is not None:
             raise self.error
         return ProviderAnswer(text=self.text, tokens_input=11, tokens_output=3)

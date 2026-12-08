@@ -480,10 +480,35 @@ class Route(_Model):
         return self.model_dump(exclude={"provider", "model"})
 
 
-class ProviderCalls(_Model):
-    timeout_seconds: float = Field(gt=0)
+class CallSettings(_Model):
+    """How the core makes one agent call: retries, timeouts and log levels."""
+
+    # Attempts after the first, for failures the provider marks retryable:
+    # timeouts, lost connections, rate limits and server errors.
     max_retries: int = Field(ge=0)
-    failure_log_level: LogLevel
+    timeout_per_retry_seconds: float = Field(gt=0)
+    # The wait before the first retry, doubled before each later one.
+    retry_delay_seconds: float = Field(ge=0)
+    # A failed attempt that will be retried.
+    failure_per_retry_log_level: LogLevel
+    # A call that failed for good: out of retries, a failure that is not
+    # retried, or output that does not fit the schema.
+    failure_per_call_log_level: LogLevel
+
+    def with_overrides(self, overrides: "CallSettingsOverrides") -> "CallSettings":
+        changed = overrides.model_dump(exclude_none=True)
+        return self.model_validate({**self.model_dump(), **changed})
+
+
+class CallSettingsOverrides(_Model):
+    """An agent's own call settings. A missing or null field keeps the default
+    from the routes config."""
+
+    max_retries: int | None = Field(default=None, ge=0)
+    timeout_per_retry_seconds: float | None = Field(default=None, gt=0)
+    retry_delay_seconds: float | None = Field(default=None, ge=0)
+    failure_per_retry_log_level: LogLevel | None = None
+    failure_per_call_log_level: LogLevel | None = None
 
 
 class RoutesConfig(_Model):
@@ -491,7 +516,8 @@ class RoutesConfig(_Model):
 
     description: str
     rules: list[str]
-    calls: ProviderCalls
+    # The defaults for every agent. An agent's config can override them.
+    calls: CallSettings
     providers: dict[str, ProviderInfo]
     routes: dict[str, Route]
     by_effort: dict[Effort, str]
@@ -625,6 +651,7 @@ class AgentConfig(_Model):
     system_prompt: str
     user_prompt: str = Field(min_length=1)
     prompt_variants: dict[str, PromptVariant]
+    calls: CallSettingsOverrides
 
 
 class AgentsConfig(RootModel[dict[str, AgentConfig]]):

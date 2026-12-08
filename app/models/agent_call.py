@@ -73,6 +73,7 @@ class AgentCall(Base):
     # An AgentCallStatus value.
     status: Mapped[str] = mapped_column(String, index=True)
     # Time spent on the provider call and output validation, in milliseconds.
+    # Includes retries and the waits between them.
     latency_ms: Mapped[int] = mapped_column(Integer)
     # Token counts the provider reported. Null when it did not answer.
     tokens_input: Mapped[int | None] = mapped_column(Integer)

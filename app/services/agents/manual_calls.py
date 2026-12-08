@@ -37,6 +37,9 @@ def describe_agents(config: AppConfig) -> dict[str, Any]:
             "route": routes.by_effort[agent.effort],
             "model": route.model,
             "route_settings": route.settings,
+            "call_settings": routes.calls.with_overrides(agent.calls).model_dump(
+                mode="json"
+            ),
             "input_schema": spec.input_model.model_json_schema(),
             "experiments": [
                 {

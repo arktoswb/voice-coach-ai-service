@@ -2,9 +2,11 @@
 
 run_agent() looks the agent up and validates its input. Then it runs the
 control: the route for the agent's effort and the agent's own prompts. It fills
-in the prompts, calls the provider, validates the answer against the output
-schema and writes one agent_calls row, whatever the outcome. The caller gets
-the control's answer.
+in the prompts, calls the provider, retrying failures the provider marks
+retryable, validates the answer against the output schema and writes one
+agent_calls row, whatever the outcome. The caller gets the control's answer.
+Retries, timeouts and log levels come from the agent's call settings: the
+routes config's defaults with the agent config's overrides.
 
 If the agent has an enabled experiment, each variant then runs on the same
 input, one after another, after the control has finished. Their answers are
@@ -28,11 +30,18 @@ from app.core.config import (
     CONTROL_VARIANT,
     AgentConfig,
     AppConfig,
+    CallSettings,
     Experiment,
     Variant,
 )
 from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
-from app.services.agents.providers import ProviderError, ProviderRequest, Providers
+from app.services.agents.providers import (
+    Provider,
+    ProviderAnswer,
+    ProviderError,
+    ProviderRequest,
+    Providers,
+)
 from app.services.agents.registry import get_agent
 from app.services.agents.spec import AgentSpec, render_prompt
 
@@ -84,10 +93,42 @@ class _Run:
     providers: Providers
     spec: AgentSpec
     agent_config: AgentConfig
+    settings: CallSettings
     agent_input: BaseModel
     experiment: Experiment | None
     user_id: int | None
     source: AgentCallSource
+
+
+def _level(name: str) -> int:
+    return logging.getLevelNamesMapping()[name]
+
+
+def _complete_with_retries(
+    provider: Provider, request: ProviderRequest, run: _Run, variant_id: str | None
+) -> ProviderAnswer:
+    """The provider's answer, retrying retryable failures up to max_retries
+    times. Raises the last ProviderError."""
+    settings = run.settings
+    for retry in range(settings.max_retries + 1):
+        try:
+            return provider.complete(request)
+        except ProviderError as error:
+            if not error.retryable or retry == settings.max_retries:
+                raise
+            delay = settings.retry_delay_seconds * 2**retry
+            logger.log(
+                _level(settings.failure_per_retry_log_level),
+                "Agent %s (variant %s) attempt %s of %s failed, retrying in %ss: %s",
+                run.spec.name,
+                variant_id,
+                retry + 1,
+                settings.max_retries + 1,
+                delay,
+                error,
+            )
+            time.sleep(delay)
+    raise AssertionError("the loop returns or raises")
 
 
 def _call_once(
@@ -130,17 +171,17 @@ def _call_once(
         provider = run.providers.get(route.provider)
         if provider is None:
             raise ProviderError(f"Provider {route.provider} is not set up")
-        answer = provider.complete(
-            ProviderRequest(
-                model=route.model,
-                reasoning_effort=route.reasoning_effort,
-                max_output_tokens=route.max_output_tokens,
-                temperature=route.temperature,
-                system_prompt=prompt.system,
-                user_prompt=prompt.user,
-                output_schema=run.spec.output_model,
-            )
+        request = ProviderRequest(
+            model=route.model,
+            timeout_seconds=run.settings.timeout_per_retry_seconds,
+            reasoning_effort=route.reasoning_effort,
+            max_output_tokens=route.max_output_tokens,
+            temperature=route.temperature,
+            system_prompt=prompt.system,
+            user_prompt=prompt.user,
+            output_schema=run.spec.output_model,
         )
+        answer = _complete_with_retries(provider, request, run, variant_id)
         call.output = answer.text
         call.tokens_input = answer.tokens_input
         call.tokens_output = answer.tokens_output
@@ -157,9 +198,8 @@ def _call_once(
     db.commit()
 
     if output is None:
-        level = logging.getLevelNamesMapping()[routes.calls.failure_log_level]
         logger.log(
-            level,
+            _level(run.settings.failure_per_call_log_level),
             "Agent %s call %s (variant %s) %s: %s",
             call.agent,
             call.id,
@@ -240,6 +280,7 @@ def run_agent(
         providers=providers,
         spec=spec,
         agent_config=agent_config,
+        settings=config.providers.routes.calls.with_overrides(agent_config.calls),
         agent_input=parsed_input,
         experiment=experiment,
         user_id=user_id,

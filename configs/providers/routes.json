@@ -5,12 +5,15 @@
     "max_output_tokens includes reasoning tokens on reasoning models. A call that reaches it fails as incomplete and is logged as provider_failed.",
     "by_effort names one route for each of low, medium and high. They must use an implemented provider.",
     "A provider with implemented false is a placeholder: its routes are listed for later and no agent or experiment may use them yet.",
-    "api_key_secret names the secret in configs/secrets.json that holds the provider's key."
+    "api_key_secret names the secret in configs/secrets.json that holds the provider's key.",
+    "calls are the default call settings for every agent; an agent's config overrides any of them in its own calls. max_retries counts attempts after the first, made only for failures the provider marks retryable: timeouts, lost connections, rate limits and server errors. Each attempt has its own timeout_per_retry_seconds. The wait before a retry starts at retry_delay_seconds and doubles each time. failure_per_retry_log_level logs a failed attempt that will be retried; failure_per_call_log_level logs a call that failed for good."
   ],
   "calls": {
-    "timeout_seconds": 120,
     "max_retries": 2,
-    "failure_log_level": "WARNING"
+    "timeout_per_retry_seconds": 120,
+    "retry_delay_seconds": 1,
+    "failure_per_retry_log_level": "WARNING",
+    "failure_per_call_log_level": "ERROR"
   },
   "providers": {
     "openai": {

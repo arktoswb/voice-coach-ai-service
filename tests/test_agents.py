@@ -1,8 +1,11 @@
 import json
+import logging
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx2
+import openai
 import pytest
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
@@ -27,6 +30,7 @@ from app.services.agents.core import (
 )
 from app.services.agents.providers import (
     ProviderError,
+    is_retryable,
     make_providers,
 )
 from app.services.agents.registry import AGENTS
@@ -334,6 +338,144 @@ def test_unknown_agent_and_bad_input_are_not_logged(
     with pytest.raises(ValidationError):
         run_agent(db, config, {"openai": fake}, "provider_check", {"q": 1})
     assert _calls(db) == []
+
+
+# Retries and call settings
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits between retries, recorded instead of slept."""
+    waits: list[float] = []
+    monkeypatch.setattr("app.services.agents.core.time.sleep", waits.append)
+    return waits
+
+
+def _levels(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.levelname for r in caplog.records if r.name == "app.services.agents.core"]
+
+
+def test_retryable_failure_is_retried_and_logged(
+    db: Session,
+    config: AppConfig,
+    fake: FakeProvider,
+    sleeps: list[float],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    fake.errors = [ProviderError("rate limited", retryable=True)]
+    result = run_agent(db, config, {"openai": fake}, "provider_check", QUESTION)
+
+    settings = config.providers.routes.calls
+    assert result.output.model_dump() == {"answer": "Because."}
+    assert len(fake.requests) == 2
+    assert {r.timeout_seconds for r in fake.requests} == {
+        settings.timeout_per_retry_seconds
+    }
+    assert sleeps == [settings.retry_delay_seconds]
+    assert _levels(caplog) == [settings.failure_per_retry_log_level]
+    [call] = _calls(db)
+    assert call.status == AgentCallStatus.SUCCEEDED
+
+
+def test_retries_run_out(
+    db: Session,
+    config: AppConfig,
+    fake: FakeProvider,
+    sleeps: list[float],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    fake.error = ProviderError("server error", retryable=True)
+    with pytest.raises(AgentCallError, match="server error"):
+        run_agent(db, config, {"openai": fake}, "provider_check", QUESTION)
+
+    settings = config.providers.routes.calls
+    assert len(fake.requests) == settings.max_retries + 1
+    delay = settings.retry_delay_seconds
+    assert sleeps == [delay * 2**retry for retry in range(settings.max_retries)]
+    assert _levels(caplog) == [settings.failure_per_retry_log_level] * (
+        settings.max_retries
+    ) + [settings.failure_per_call_log_level]
+    [call] = _calls(db)
+    assert call.status == AgentCallStatus.PROVIDER_FAILED
+
+
+def test_non_retryable_failure_is_not_retried(
+    db: Session,
+    config: AppConfig,
+    fake: FakeProvider,
+    sleeps: list[float],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    fake.error = ProviderError("bad key")
+    with pytest.raises(AgentCallError):
+        run_agent(db, config, {"openai": fake}, "provider_check", QUESTION)
+    assert (len(fake.requests), sleeps) == (1, [])
+    assert _levels(caplog) == [config.providers.routes.calls.failure_per_call_log_level]
+
+
+def test_agent_overrides_call_settings(
+    db: Session,
+    config: AppConfig,
+    configs_copy: Path,
+    fake: FakeProvider,
+    sleeps: list[float],
+) -> None:
+    _edit(
+        configs_copy / "agents" / "provider_check.json",
+        lambda d: d.update(calls={"max_retries": 0, "timeout_per_retry_seconds": 5}),
+    )
+    edited = load_config(configs_copy, env_file=None).model_copy(
+        update={"database": config.database}
+    )
+    fake.error = ProviderError("rate limited", retryable=True)
+    with pytest.raises(AgentCallError):
+        run_agent(db, edited, {"openai": fake}, "provider_check", QUESTION)
+    [request] = fake.requests
+    assert request.timeout_seconds == 5
+    assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [{"max_retries": -1}, {"failure_per_call_log_level": "LOUD"}, {"retries": 1}],
+    ids=["negative", "unknown-level", "unknown-field"],
+)
+def test_bad_call_settings_override_fails(
+    configs_copy: Path, calls: dict[str, Any]
+) -> None:
+    _edit(
+        configs_copy / "agents" / "provider_check.json",
+        lambda d: d.update(calls=calls),
+    )
+    with pytest.raises(ConfigError):
+        load_config(configs_copy, env_file=None)
+
+
+def _status_error(cls: type[openai.APIStatusError], status: int) -> Any:
+    request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+    response = httpx2.Response(status, request=request)
+    return cls("failed", response=response, body=None)
+
+
+def test_openai_errors_marked_retryable() -> None:
+    request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+    retryable = [
+        openai.APITimeoutError(request=request),
+        openai.APIConnectionError(request=request),
+        _status_error(openai.RateLimitError, 429),
+        _status_error(openai.InternalServerError, 503),
+        _status_error(openai.APIStatusError, 409),
+    ]
+    not_retryable = [
+        _status_error(openai.AuthenticationError, 401),
+        _status_error(openai.BadRequestError, 400),
+        _status_error(openai.NotFoundError, 404),
+    ]
+    assert all(is_retryable(e) for e in retryable)
+    assert not any(is_retryable(e) for e in not_retryable)
 
 
 def test_unknown_user_is_rejected_before_the_provider_call(
