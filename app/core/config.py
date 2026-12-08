@@ -780,19 +780,27 @@ class ProvidersConfig(_Model):
 AGENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+class PromptText(Template):
+    """A prompt template. ${field} is an input field; ${field.key} is a key
+    inside it, at any depth, such as ${rules.limits.max_steps}."""
+
+    idpattern = r"(?a:[_a-z][_a-z0-9]*(?:\.[_a-z][_a-z0-9]*)*)"
+
+
 def _valid_template(text: str) -> str:
-    # Template.get_identifiers() skips what it cannot parse, and substitute()
-    # raises on it when the agent runs: refuse it when the config loads.
-    if not Template(text).is_valid():
+    # get_identifiers() skips what it cannot parse, and substitute() raises
+    # on it when the agent runs: refuse it when the config loads.
+    if not PromptText(text).is_valid():
         raise ValueError(
-            "invalid placeholder: write ${field} for an input field and $$ for a "
-            "literal dollar sign"
+            "invalid placeholder: write ${field} or ${field.key} for an input "
+            "field and $$ for a literal dollar sign"
         )
     return text
 
 
-# A prompt: ${field} is replaced by the agent's input field of that name, and
-# ${input_json} by the whole input. $$ is a literal dollar sign.
+# A prompt: ${field} is replaced by the agent's input field of that name,
+# ${field.key} by a key inside it, and ${input_json} by the whole input. $$ is
+# a literal dollar sign.
 PromptTemplate = Annotated[str, AfterValidator(_valid_template)]
 
 
@@ -808,9 +816,9 @@ class PromptVariant(_Model):
 
 class AgentConfig(_Model):
     """One agent's config. The prompts are templates: ${field} is replaced by
-    the input field of that name, ${input_json} by the whole input, and $$ by a
-    literal dollar sign. An empty system prompt sends no instructions; the user
-    prompt cannot be empty."""
+    the input field of that name, ${field.key} by a key inside it,
+    ${input_json} by the whole input, and $$ by a literal dollar sign. An empty
+    system prompt sends no instructions; the user prompt cannot be empty."""
 
     description: str
     effort: Effort

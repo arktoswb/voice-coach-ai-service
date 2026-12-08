@@ -113,7 +113,10 @@ def _start_remake(
 
 
 def _agent_input(fake: FakeProvider, index: int = -1) -> str:
-    return fake.requests[index].user_prompt
+    """Both messages of a request: the context is in the system prompt, the
+    artifact to remake in the user prompt."""
+    request = fake.requests[index]
+    return request.system_prompt + "\n" + request.user_prompt
 
 
 # Creating

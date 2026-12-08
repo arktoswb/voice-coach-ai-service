@@ -26,7 +26,7 @@
         "Users by name, bearer token login, settings (theme, coach voice): GET/POST /users, POST /auth/login, POST /auth/logout, GET/PATCH /users/me/settings.",
         "Server events user_registered, user_logged_in, user_logged_out, settings_changed.",
         "Agent core: routes by effort in configs/providers/routes.json (OpenAI; other providers are placeholders), A/B tests in experiments.json, one config per agent in configs/agents/.",
-        "Config values can be text files, named as {\"$file\": \"name.md\"}; agent prompts use it.",
+        "Config values can be text files, named as {\"$file\": \"name.md\"}; agent prompts use it. Prompt placeholders reach inside input fields, such as ${rules.limits.max_steps}.",
         "Agent call log table agent_calls. Run any agent by name with scripts/call_agent/ or the local page web_tools/call_agent/, which offers example inputs with the create box prompts and remake placeholders.",
         "Coach artifacts: one repaired document each, steps with optional answers, schema in integration_docs/COACH_ARTIFACT_SCHEMA.md. GET/POST /artifacts, GET/PUT/DELETE /artifacts/{id}, PUT /artifacts/{id}/ai-access.",
         "GET /content/example-prompts: create box examples from configs/content/example_prompts.json.",

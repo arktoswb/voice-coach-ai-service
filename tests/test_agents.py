@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,7 @@ from app.services.agents.providers import (
 )
 from app.services.agents.registry import AGENTS
 from app.services.agents.spec import INPUT_JSON, render_prompt, template_fields
+from app.services.artifacts.document import DraftStep
 from tests.fakes import FakeProvider, load_module
 
 QUESTION = {"question": "Why?"}
@@ -122,15 +124,58 @@ def test_registry_and_agent_configs_agree(config: AppConfig) -> None:
     assert set(AGENTS) == set(config.agents.root)
 
 
+def _prompts(agent: Any) -> list[str]:
+    prompts = [agent.system_prompt, agent.user_prompt]
+    for variant in agent.prompt_variants.values():
+        prompts += [p for p in (variant.system_prompt, variant.user_prompt) if p]
+    return list(prompts)
+
+
 def test_prompt_templates_use_only_input_fields(config: AppConfig) -> None:
     for name, spec in AGENTS.items():
-        agent = config.agents.root[name]
         allowed = set(spec.input_model.model_fields) | {INPUT_JSON}
-        prompts = [agent.system_prompt, agent.user_prompt]
-        for variant in agent.prompt_variants.values():
-            prompts += [p for p in (variant.system_prompt, variant.user_prompt) if p]
-        for prompt in prompts:
-            assert template_fields(prompt) <= allowed, name
+        for prompt in _prompts(config.agents.root[name]):
+            fields = {f.split(".")[0] for f in template_fields(prompt)}
+            assert fields <= allowed, name
+
+
+def test_prompts_render_with_the_example_input(config: AppConfig) -> None:
+    """Every placeholder, dotted ones included, names a value of the input."""
+    examples = REPO_ROOT / "scripts" / "call_agent" / "examples"
+    for name, spec in AGENTS.items():
+        agent = config.agents.root[name]
+        data = json.loads((examples / f"{name}.json").read_text())
+        agent_input = spec.input_model.model_validate(data)
+        for variant in [None, *agent.prompt_variants]:
+            prompt = render_prompt(agent, variant, agent_input)
+            assert "${" not in prompt.system + prompt.user, name
+
+
+def test_json_examples_in_prompts_fit_the_output_schema(config: AppConfig) -> None:
+    """A whole artifact in a prompt fits the agent's output model, and a
+    single step fits a step."""
+    for name, spec in AGENTS.items():
+        for prompt in _prompts(config.agents.root[name]):
+            for block in re.findall(r"```json\n(.*?)```", prompt, re.S):
+                example = json.loads(block)
+                if "title" in example:
+                    spec.output_model.model_validate(example)
+                else:
+                    DraftStep.model_validate(example)
+
+
+def test_dotted_placeholders_reach_inside_fields(config: AppConfig) -> None:
+    agent = config.agents.root["provider_check"].model_copy(
+        update={"user_prompt": "${rules.limits.max_steps} of ${rules.reserved_phrases}"}
+    )
+    spec = AGENTS["create_artifact"]
+    data = json.loads(
+        (REPO_ROOT / "scripts/call_agent/examples/create_artifact.json").read_text()
+    )
+    rendered = render_prompt(agent, None, spec.input_model.model_validate(data))
+    limits = config.artifacts.limits
+    phrases = json.dumps(config.artifacts.voice_commands.reserved_phrases)
+    assert rendered.user == f"{limits.max_steps} of {phrases}"
 
 
 def test_output_models_make_strict_schemas() -> None:

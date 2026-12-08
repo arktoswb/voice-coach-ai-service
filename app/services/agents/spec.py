@@ -8,11 +8,11 @@ without a default, so they work as strict JSON schemas.
 
 import json
 from dataclasses import dataclass
-from string import Template
+from typing import Any
 
 from pydantic import BaseModel
 
-from app.core.config import AgentConfig
+from app.core.config import AgentConfig, PromptText
 
 INPUT_JSON = "input_json"
 
@@ -31,14 +31,15 @@ class Prompt:
 
 
 def template_fields(template: str) -> set[str]:
-    return set(Template(template).get_identifiers())
+    return set(PromptText(template).get_identifiers())
 
 
 def render_prompt(
     config: AgentConfig, prompt_variant: str | None, agent_input: BaseModel
 ) -> Prompt:
     """The agent's prompts, or a prompt variant's, filled in from the input.
-    ${field} becomes the input field: text as is, anything else as JSON."""
+    ${field} becomes the input field and ${field.key} a key inside it: text as
+    is, anything else as JSON."""
     system, user = config.system_prompt, config.user_prompt
     if prompt_variant is not None:
         variant = config.prompt_variants[prompt_variant]
@@ -48,13 +49,21 @@ def render_prompt(
             system = variant.system_prompt
         if variant.user_prompt is not None:
             user = variant.user_prompt
-    data = agent_input.model_dump(mode="json")
-    values = {
-        key: value if isinstance(value, str) else json.dumps(value)
-        for key, value in data.items()
-    }
+    values = _values(agent_input.model_dump(mode="json"), "")
     values[INPUT_JSON] = agent_input.model_dump_json()
     return Prompt(
-        system=Template(system).substitute(values),
-        user=Template(user).substitute(values),
+        system=PromptText(system).substitute(values),
+        user=PromptText(user).substitute(values),
     )
+
+
+def _values(data: dict[str, Any], prefix: str) -> dict[str, str]:
+    """Every field and key inside it, at any depth, by its dotted name: text
+    as is, anything else as JSON."""
+    values: dict[str, str] = {}
+    for key, value in data.items():
+        name = f"{prefix}{key}"
+        values[name] = value if isinstance(value, str) else json.dumps(value)
+        if isinstance(value, dict):
+            values.update(_values(value, f"{name}."))
+    return values
