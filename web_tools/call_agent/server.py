@@ -11,7 +11,8 @@ it in the browser tab's session storage until the tab is closed.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,16 +21,17 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import REPO_ROOT, AppConfig, ConfigError, load_config
+from app.core.database import make_engine, make_session_factory, upgrade
 from app.services.agents.core import AgentNotFoundError
-from app.services.agents.providers import Providers, make_providers
-from app.services.agents.registry import AGENTS
-from app.services.agents.runner import (
+from app.services.agents.manual_calls import (
     call_and_describe,
     describe_agents,
     describe_providers,
     parse_variant,
     with_api_key,
 )
+from app.services.agents.providers import Providers, make_providers
+from app.services.agents.registry import AGENTS
 
 PAGE = Path(__file__).with_name("index.html")
 EXAMPLES = REPO_ROOT / "scripts" / "call_agent" / "examples"
@@ -57,7 +59,18 @@ def create_tool_app(
     config: AppConfig,
     providers_for: Callable[[AppConfig], Providers] = make_providers,
 ) -> FastAPI:
-    app = FastAPI(title="Call agent", docs_url=None, redoc_url=None)
+    engine = make_engine(config.database.resolved_url)
+    session_factory = make_session_factory(engine)
+
+    # Migrated once, before the server takes requests. Requests run in
+    # threads, and migrations must not run in two at once.
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        upgrade(engine)
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="Call agent", docs_url=None, redoc_url=None, lifespan=lifespan)
 
     @app.get("/", include_in_schema=False)
     def page() -> FileResponse:
@@ -80,14 +93,16 @@ def create_tool_app(
             for provider, key in body.api_keys.items():
                 if key.strip():
                     call_config = with_api_key(call_config, provider, key.strip())
-            return call_and_describe(
-                call_config,
-                providers_for(call_config),
-                body.agent,
-                body.input,
-                user_id=body.user_id,
-                forced_variant=parse_variant(body.variant),
-            )
+            with session_factory() as db:
+                return call_and_describe(
+                    db,
+                    call_config,
+                    providers_for(call_config),
+                    body.agent,
+                    body.input,
+                    user_id=body.user_id,
+                    forced_variant=parse_variant(body.variant),
+                )
         except AgentNotFoundError as error:
             raise HTTPException(404, str(error)) from error
         except ValidationError as error:

@@ -1,7 +1,9 @@
-"""Run agents outside a request, for scripts and web tools.
+"""Agent calls made by hand, from scripts/call_agent/ or web_tools/call_agent/,
+rather than by service code serving a client.
 
-call_and_describe() opens the DB, migrates it, runs the agent through the core
-and answers with the logged call as plain data. describe_agents() lists what
+call_and_describe() runs the agent through the core and answers with the logged
+call as plain data. The caller gives it a session on a migrated DB: the script
+migrates once per run, the web tool once at startup. describe_agents() lists what
 can be run. with_api_key() swaps in a provider key typed by a person, used for
 that call only and never stored.
 """
@@ -10,9 +12,9 @@ import json
 from typing import Any
 
 from pydantic import BaseModel, SecretStr
+from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig, ConfigError
-from app.core.database import make_engine, make_session_factory, upgrade
 from app.models import AgentCall, AgentCallSource
 from app.services.agents.core import AgentCallError, ForcedVariant, run_agent
 from app.services.agents.providers import Providers
@@ -99,6 +101,7 @@ def _describe_call(call: AgentCall, output: BaseModel | None) -> dict[str, Any]:
 
 
 def call_and_describe(
+    db: Session,
     config: AppConfig,
     providers: Providers,
     name: str,
@@ -109,28 +112,23 @@ def call_and_describe(
     source: AgentCallSource = AgentCallSource.SCRIPT,
 ) -> dict[str, Any]:
     """Run the agent and describe the logged call, failed or not. Raises
-    AgentNotFoundError and ValidationError like run_agent()."""
-    engine = make_engine(config.database.resolved_url)
-    upgrade(engine)
+    AgentNotFoundError, ValidationError and UnknownUserError like
+    run_agent()."""
+    output: BaseModel | None
     try:
-        with make_session_factory(engine)() as db:
-            output: BaseModel | None
-            try:
-                result = run_agent(
-                    db,
-                    config,
-                    providers,
-                    name,
-                    agent_input,
-                    user_id=user_id,
-                    source=source,
-                    forced_variant=forced_variant,
-                )
-                call_id, output = result.call_id, result.output
-            except AgentCallError as error:
-                call_id, output = error.call_id, None
-            call = db.get(AgentCall, call_id)
-            assert call is not None  # run_agent committed it
-            return _describe_call(call, output)
-    finally:
-        engine.dispose()
+        result = run_agent(
+            db,
+            config,
+            providers,
+            name,
+            agent_input,
+            user_id=user_id,
+            source=source,
+            forced_variant=forced_variant,
+        )
+        call_id, output = result.call_id, result.output
+    except AgentCallError as error:
+        call_id, output = error.call_id, None
+    call = db.get(AgentCall, call_id)
+    assert call is not None  # run_agent committed it
+    return _describe_call(call, output)

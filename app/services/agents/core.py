@@ -25,7 +25,7 @@ from app.core.config import (
     ExperimentsConfig,
     Variant,
 )
-from app.models import AgentCall, AgentCallSource, AgentCallStatus
+from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
 from app.services.agents.providers import ProviderError, ProviderRequest, Providers
 from app.services.agents.registry import get_agent
 from app.services.agents.spec import render_prompt
@@ -35,6 +35,10 @@ logger = logging.getLogger(__name__)
 
 class AgentNotFoundError(Exception):
     """No agent of that name, or no variant of that name to force."""
+
+
+class UnknownUserError(ValueError):
+    """The call names a user who does not exist."""
 
 
 class AgentCallError(Exception):
@@ -108,8 +112,9 @@ def run_agent(
     forced_variant: ForcedVariant | None = None,
 ) -> AgentResult:
     """Run the agent and log the call. Raises AgentNotFoundError for an
-    unknown agent, ValidationError for input that does not fit its input model
-    (neither is logged), and AgentCallError when the call fails."""
+    unknown agent, ValidationError for input that does not fit its input model,
+    UnknownUserError for a user_id with no user (none of these is logged), and
+    AgentCallError when the call fails."""
     spec = get_agent(name)
     agent_config = config.agents.get(name)
     if spec is None or agent_config is None:
@@ -117,6 +122,11 @@ def run_agent(
     parsed_input = spec.input_model.model_validate(
         agent_input.model_dump() if isinstance(agent_input, BaseModel) else agent_input
     )
+
+    # Checked before the provider call: the log row's foreign key would
+    # otherwise fail on commit, after the call was made and paid for.
+    if user_id is not None and db.get(User, user_id) is None:
+        raise UnknownUserError(f"No user with id {user_id}")
 
     routes = config.providers.routes
     subject = None if user_id is None else str(user_id)

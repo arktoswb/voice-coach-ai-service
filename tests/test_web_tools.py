@@ -109,8 +109,30 @@ def test_failed_call_answers_with_the_logged_error(
         ({"input": QUESTION, "variant": "no-colon"}, 422),
         ({"input": QUESTION, "variant": "provider_check_effort:nope"}, 404),
         ({"input": QUESTION, "api_keys": {"anthropic": "k"}}, 422),
+        ({"input": QUESTION, "user_id": 999}, 422),
     ],
-    ids=["agent", "input", "variant-format", "variant", "provider-key"],
+    ids=["agent", "input", "variant-format", "variant", "provider-key", "user"],
 )
 def test_bad_requests(tool: TestClient, body: dict[str, Any], status: int) -> None:
     assert _call(tool, **body).status_code == status
+
+
+def test_migrates_once_at_startup_not_per_call(
+    config: AppConfig, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = load_module(REPO_ROOT / "web_tools" / "call_agent" / "server.py")
+    migrations: list[object] = []
+    real_upgrade = server.upgrade
+
+    def counting_upgrade(engine: object) -> None:
+        migrations.append(engine)
+        real_upgrade(engine)
+
+    monkeypatch.setattr(server, "upgrade", counting_upgrade)
+    app = server.create_tool_app(config, lambda _: {"openai": fake})
+    with TestClient(app) as tool:
+        assert len(migrations) == 1
+        for _ in range(2):
+            assert _call(tool, input=QUESTION).json()["status"] == "succeeded"
+    assert len(migrations) == 1
+    assert len(_calls(config)) == 2

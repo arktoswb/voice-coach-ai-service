@@ -25,14 +25,15 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.core.config import AppConfig, load_config
+from app.core.database import make_engine, make_session_factory, upgrade
 from app.models import AgentCallStatus
 from app.services.agents.core import AgentNotFoundError
-from app.services.agents.providers import Providers, make_providers
-from app.services.agents.runner import (
+from app.services.agents.manual_calls import (
     call_and_describe,
     describe_agents,
     parse_variant,
 )
+from app.services.agents.providers import Providers, make_providers
 
 
 def _parse_input(text: str) -> Any:
@@ -64,19 +65,25 @@ def main(
         return 0
     if args.agent is None or args.input is None:
         parser.error("give an agent name and a JSON input, or --list")
+    engine = make_engine(config.database.resolved_url)
+    upgrade(engine)
     try:
-        described = call_and_describe(
-            config,
-            providers if providers is not None else make_providers(config),
-            args.agent,
-            _parse_input(args.input),
-            user_id=args.user_id,
-            forced_variant=parse_variant(args.variant),
-        )
+        with make_session_factory(engine)() as db:
+            described = call_and_describe(
+                db,
+                config,
+                providers if providers is not None else make_providers(config),
+                args.agent,
+                _parse_input(args.input),
+                user_id=args.user_id,
+                forced_variant=parse_variant(args.variant),
+            )
     except (AgentNotFoundError, ValidationError, ValueError) as error:
-        # json.JSONDecodeError is a ValueError too.
+        # json.JSONDecodeError and UnknownUserError are ValueErrors too.
         print(f"Error: {error}", file=sys.stderr)
         return 2
+    finally:
+        engine.dispose()
     _print(described)
     return 0 if described["status"] == AgentCallStatus.SUCCEEDED else 1
 

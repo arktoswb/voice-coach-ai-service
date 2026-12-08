@@ -61,7 +61,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
     - `users/`. Register, log in and out, settings.
-    - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), running agents from scripts and web tools (`runner.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
+    - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
   - `schemas/`. Request and response models shared by several routers.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.

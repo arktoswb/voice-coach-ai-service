@@ -17,6 +17,7 @@ from app.services.agents.core import (
     AgentCallError,
     AgentNotFoundError,
     ForcedVariant,
+    UnknownUserError,
     assign_variant,
     run_agent,
 )
@@ -267,6 +268,15 @@ def test_unknown_agent_and_bad_input_are_not_logged(
     assert _calls(db) == []
 
 
+def test_unknown_user_is_rejected_before_the_provider_call(
+    db: Session, config: AppConfig, fake: FakeProvider
+) -> None:
+    with pytest.raises(UnknownUserError):
+        run_agent(db, config, {"openai": fake}, "provider_check", QUESTION, user_id=999)
+    assert fake.requests == []
+    assert _calls(db) == []
+
+
 # Experiments
 
 
@@ -371,6 +381,8 @@ def test_call_agent_script(
     fake.error = ProviderError("down")
     assert script.main(["provider_check", '{"question": "x"}'], config, {}) == 1
     assert script.main(["nobody", "{}"], config, {"openai": fake}) == 2
+    unknown_user = ["provider_check", '{"question": "x"}', "--user-id", "999"]
+    assert script.main(unknown_user, config, {"openai": fake}) == 2
 
 
 def test_every_agent_has_a_call_agent_example() -> None:
