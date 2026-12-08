@@ -5,13 +5,13 @@ documents that went through build_document(), so every stored artifact plays.
 A user starts with no artifacts. Errors are raised as ApiError with the answers
 of the artifacts config.
 
-A remake replaces an artifact or saves a new one. Either can be undone,
-newest first, from the artifact's previous_versions: a stack with one entry
-per remake, {"task_id", "document"}. A replacing remake pushes the document it
-replaced; a remake saved as new starts the new artifact with an entry whose
-document is null, and undoing that entry deletes the artifact. A content edit
-by hand clears the stack, so undo never throws an edit away. A change of
-ai_can_read keeps it.
+Content changes can be undone, newest first, from the artifact's
+previous_versions: a stack with one entry per change,
+{"origin", "task_id", "document"}. An edit by hand (origin manual) and a
+remake (origin ai, with its task) push the document they replaced. A remake
+saved as a new artifact starts it with an entry whose document is null:
+undoing that entry deletes the artifact. A change of ai_can_read is not
+kept, and creating an artifact by hand is undone by deleting it.
 
 ai_can_read is set only by the user, with set_ai_can_read(). An agent that
 creates or remakes an artifact may be shown only ai_readable(): the user's
@@ -42,8 +42,16 @@ from app.services.artifacts.document import (
 
 logger = logging.getLogger(__name__)
 
-# An entry of previous_versions: {"task_id": str, "document": dict | None}.
+# An entry of previous_versions:
+# {"origin": ChangeOrigin, "task_id": str | None, "document": dict | None}.
 Versions = list[dict[str, Any]]
+
+
+class ChangeOrigin(StrEnum):
+    """Who made a content change, as in telemetry."""
+
+    MANUAL = "manual"
+    AI = "ai"
 
 
 class RemakeSavedAs(StrEnum):
@@ -80,7 +88,7 @@ def versions_of(artifact: Artifact) -> Versions:
     return versions
 
 
-def can_undo_remake(artifact: Artifact) -> bool:
+def can_undo(artifact: Artifact) -> bool:
     return bool(versions_of(artifact))
 
 
@@ -118,13 +126,15 @@ def update(
     artifact_id: int,
     content: ArtifactContent,
 ) -> Saved:
-    """Replace the artifact's content, repaired. Keeps ai_can_read. A change
-    clears the remakes to undo."""
+    """Replace the artifact's content, repaired, keeping the replaced one to
+    undo. Keeps ai_can_read."""
 
     def change(before: ArtifactDocument, versions: Versions) -> Change:
         built = build_document(config.artifacts, content, before.ai_can_read)
-        changed = built.document != before
-        return built.document, built.repairs, [] if changed else None
+        if built.document == before:
+            return before, built.repairs, None
+        entry = _entry(ChangeOrigin.MANUAL, None, before)
+        return built.document, built.repairs, _push(config, versions, entry)
 
     return _change(db, config, user, artifact_id, change)
 
@@ -149,7 +159,9 @@ def remake(
         if unchanged != based_on:
             raise ApiError(config.artifact_tasks.answers.changed_while_remaking)
         built = build_document(config.artifacts, content, before.ai_can_read)
-        entry = {"task_id": task_id, "document": before.model_dump(mode="json")}
+        if built.document == before:
+            return before, built.repairs, None
+        entry = _entry(ChangeOrigin.AI, task_id, before)
         return built.document, built.repairs, _push(config, versions, entry)
 
     return _change(db, config, user, artifact_id, change)
@@ -164,7 +176,7 @@ def remake_as_new(
 ) -> Saved:
     """Save a remake as a new artifact, when the request no longer fits the
     remade one. Like create(), and undoing it deletes the artifact."""
-    versions = _push(config, [], {"task_id": task_id, "document": None})
+    versions = _push(config, [], _entry(ChangeOrigin.AI, task_id, None))
     return _create(db, config, user, content, versions)
 
 
@@ -188,26 +200,33 @@ def _create(
     return Saved(artifact, built.document, None, built.repairs)
 
 
+def _entry(
+    origin: ChangeOrigin, task_id: str | None, replaced: ArtifactDocument | None
+) -> dict[str, Any]:
+    document = replaced.model_dump(mode="json") if replaced is not None else None
+    return {"origin": origin.value, "task_id": task_id, "document": document}
+
+
 def _push(config: AppConfig, versions: Versions, entry: dict[str, Any]) -> Versions:
     """versions with entry on top, the oldest dropped past the limit."""
-    keep = config.artifact_tasks.undo_steps_per_artifact
+    keep = config.artifacts.undo.steps
     return [*versions, entry][-keep:] if keep else []
 
 
 @dataclass(frozen=True)
 class Undone:
-    saved_as: RemakeSavedAs
-    # The remake's task.
-    task_id: str
+    # Who made the change undone, and its task for a remake.
+    origin: ChangeOrigin
+    task_id: str | None
     # The artifact with its content put back. None when undo deleted it.
     saved: Saved | None
 
 
-def undo_remake(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone:
-    """Undo the artifact's newest remake: put the document it replaced back,
-    or delete the artifact if the remake saved it as new. Keeps ai_can_read.
-    Raises ApiError when there is no remake to undo."""
-    nothing = ApiError(config.artifact_tasks.answers.nothing_to_undo)
+def undo(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone:
+    """Undo the artifact's newest content change: put the document it
+    replaced back, or delete the artifact if a remake saved it as new. Keeps
+    ai_can_read. Raises ApiError when there is no change to undo."""
+    nothing = ApiError(config.artifacts.answers.nothing_to_undo)
     artifact = get_artifact(db, config, user, artifact_id)
     db.refresh(artifact)
     versions = versions_of(artifact)
@@ -217,7 +236,7 @@ def undo_remake(db: Session, config: AppConfig, user: User, artifact_id: int) ->
     if top["document"] is None:
         db.delete(artifact)
         db.commit()
-        return Undone(RemakeSavedAs.NEW, top["task_id"], None)
+        return Undone(ChangeOrigin(top["origin"]), top["task_id"], None)
     undone: list[dict[str, Any]] = []
 
     def change(before: ArtifactDocument, current: Versions) -> Change:
@@ -230,7 +249,7 @@ def undo_remake(db: Session, config: AppConfig, user: User, artifact_id: int) ->
         return restored, [], current[:-1]
 
     saved = _change(db, config, user, artifact_id, change)
-    return Undone(RemakeSavedAs.REPLACED, undone[0]["task_id"], saved)
+    return Undone(ChangeOrigin(undone[0]["origin"]), undone[0]["task_id"], saved)
 
 
 def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None:

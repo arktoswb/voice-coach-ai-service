@@ -14,8 +14,8 @@ class ArtifactResponse(BaseModel):
     updated_at: datetime
     # The document, as in integration_docs/COACH_ARTIFACT_SCHEMA.md.
     document: dict[str, Any]
-    # Whether POST /artifacts/{id}/undo-remake would undo a remake now.
-    can_undo_remake: bool
+    # Whether POST /artifacts/{id}/undo would undo a change now.
+    can_undo: bool
 
 
 def artifact_response(
@@ -26,5 +26,5 @@ def artifact_response(
         created_at=artifact.created_at,
         updated_at=artifact.updated_at,
         document=document.public(),
-        can_undo_remake=service.can_undo_remake(artifact),
+        can_undo=service.can_undo(artifact),
     )

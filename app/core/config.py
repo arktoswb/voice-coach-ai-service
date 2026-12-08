@@ -450,8 +450,15 @@ class ArtifactVoiceCommands(_Model):
     reserved_phrases: list[str]
 
 
+class ArtifactUndo(_Model):
+    description: str
+    # Content changes kept per artifact to undo, newest first.
+    steps: int = Field(ge=0)
+
+
 class ArtifactAnswers(_Model):
     not_found: ErrorAnswer
+    nothing_to_undo: ErrorAnswer
     title_invalid: ErrorAnswer
     no_steps: ErrorAnswer
     write_conflict: ErrorAnswer
@@ -463,6 +470,7 @@ class ArtifactsConfig(_Model):
     description: str
     schema_version: int = Field(ge=1)
     ai_can_read_default: bool
+    undo: ArtifactUndo
     limits: ArtifactLimits
     repair: ArtifactRepair
     voice_commands: ArtifactVoiceCommands
@@ -490,7 +498,6 @@ class ArtifactTaskAnswers(_Model):
     agent_failed: ErrorAnswer
     changed_while_remaking: ErrorAnswer
     task_crashed: ErrorAnswer
-    nothing_to_undo: ErrorAnswer
 
 
 class ArtifactTasksConfig(_Model):
@@ -501,8 +508,6 @@ class ArtifactTasksConfig(_Model):
     max_context_artifacts: int = Field(ge=0)
     max_parallel_tasks: int = Field(ge=1)
     keep_finished_seconds: float = Field(ge=0)
-    # Saved remakes kept per artifact for undo, newest first.
-    undo_steps_per_artifact: int = Field(ge=0)
     # A task that failed for an expected reason: the agent call failed, its
     # answer had nothing playable, or the artifact changed meanwhile.
     failure_log_level: LogLevel

@@ -94,7 +94,7 @@
             "ai",
             "undo"
           ],
-          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a remake.",
+          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change.",
           "required": true
         },
         "step_count_before": {
@@ -109,7 +109,7 @@
         },
         "task_id": {
           "type": "string",
-          "description": "The remake task that wrote the change, or whose change was undone. Set when origin is ai or undo.",
+          "description": "The remake task that wrote the change. Set when origin is ai.",
           "required": false
         }
       }
@@ -304,28 +304,28 @@
       }
     },
     {
-      "name": "remake_undone",
-      "description": "The user undid a remake: the artifact's content before it was put back, or the new artifact it saved was deleted. Followed by artifact_updated or artifact_deleted.",
+      "name": "change_undone",
+      "description": "The user undid an artifact's newest content change: the document before it was put back, or, for a remake that saved the artifact as new, the artifact was deleted. Followed by artifact_updated with origin undo, or artifact_deleted.",
       "requires_user": true,
       "fields": {
         "artifact_id": {
           "type": "string",
-          "description": "The artifact the remake saved: the one replaced, or the new one, now deleted.",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "undone_origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "ai"
+          ],
+          "description": "Who made the change undone: manual is an edit by hand, ai a remake.",
           "required": true
         },
         "task_id": {
           "type": "string",
-          "description": "The remake task whose change was undone.",
-          "required": true
-        },
-        "saved_as": {
-          "type": "enum",
-          "values": [
-            "replaced",
-            "new"
-          ],
-          "description": "How the remake undone was saved: replaced the artifact's content, or saved a new artifact.",
-          "required": true
+          "description": "The remake task whose change was undone. Set when undone_origin is ai.",
+          "required": false
         }
       }
     }

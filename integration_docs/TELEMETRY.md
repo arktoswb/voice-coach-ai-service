@@ -243,10 +243,10 @@ An artifact's content was changed. Not sent when a save changes nothing.
 - `user_id`: required
 - Data:
   - `artifact_id` (string). An artifact's id. Required.
-  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a remake. Required.
+  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
   - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
-  - `task_id` (string). The remake task that wrote the change, or whose change was undone. Set when origin is ai or undo. Optional.
+  - `task_id` (string). The remake task that wrote the change. Set when origin is ai. Optional.
 
 ### `artifact_deleted`
 
@@ -317,14 +317,14 @@ A remake task ended. On success, the artifact was replaced, or a new artifact wa
   - `repair_count` (integer). Number of repairs made to the agent's answer before it was saved. Set when the agent answered. Optional.
   - `new_artifact_id` (string). The new artifact, when the request no longer fit the remade one and the remake was saved as new. Optional.
 
-### `remake_undone`
+### `change_undone`
 
-The user undid a remake: the artifact's content before it was put back, or the new artifact it saved was deleted. Followed by artifact_updated or artifact_deleted.
+The user undid an artifact's newest content change: the document before it was put back, or, for a remake that saved the artifact as new, the artifact was deleted. Followed by artifact_updated with origin undo, or artifact_deleted.
 
 - `user_id`: required
 - Data:
-  - `artifact_id` (string). The artifact the remake saved: the one replaced, or the new one, now deleted. Required.
-  - `task_id` (string). The remake task whose change was undone. Required.
-  - `saved_as` (enum: `replaced`, `new`). How the remake undone was saved: replaced the artifact's content, or saved a new artifact. Required.
+  - `artifact_id` (string). An artifact's id. Required.
+  - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake. Required.
+  - `task_id` (string). The remake task whose change was undone. Set when undone_origin is ai. Optional.
 
 <!-- END GENERATED -->

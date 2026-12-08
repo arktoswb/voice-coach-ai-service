@@ -115,7 +115,7 @@ def run(
         and len(document["steps"]) >= 1
         and 1 <= len(document["remake_placeholders"]) <= limits.max_remake_placeholders
         and document["ai_can_read"] is config.artifacts.ai_can_read_default
-        and task["artifact"]["can_undo_remake"] is False,
+        and task["artifact"]["can_undo"] is False,
         "the created artifact plays and has remake placeholders",
     )
 
@@ -138,7 +138,7 @@ def run(
         and task["artifact_id"] == artifact_id
         and saved["id"] == task["saved_artifact_id"]
         and len(saved["document"]["steps"]) >= 1
-        and saved["can_undo_remake"] is True,
+        and saved["can_undo"] is True,
         f"the remake task succeeds, saved as {task['saved_as']}",
     )
     replaced = task["saved_as"] == "replaced"
@@ -155,26 +155,27 @@ def run(
         response,
     )
 
-    response = client.post(f"/artifacts/{saved['id']}/undo-remake", headers=auth)
+    response = client.post(f"/artifacts/{saved['id']}/undo", headers=auth)
     undone = response.json()
     _check(
-        response.status_code == 200 and undone["saved_as"] == task["saved_as"],
+        response.status_code == 200 and undone["undone_origin"] == "ai",
         "undo the remake",
         response,
     )
     if replaced:
         _check(
             undone["artifact"]["document"] == {**document, "ai_can_read": False}
-            and undone["artifact"]["can_undo_remake"] is False,
+            and undone["artifact"]["can_undo"] is False,
             "undo puts the content back and keeps the AI permission",
         )
     else:
         response = client.get(f"/artifacts/{saved['id']}", headers=auth)
         _check(response.status_code == 404, "undo deletes the new artifact", response)
-    response = client.post(f"/artifacts/{artifact_id}/undo-remake", headers=auth)
+    response = client.post(f"/artifacts/{artifact_id}/undo", headers=auth)
     _check(
         response.status_code == 404
-        and response.json()["error"]["code"] == answers.nothing_to_undo.code,
+        and response.json()["error"]["code"]
+        == config.artifacts.answers.nothing_to_undo.code,
         "nothing more to undo",
         response,
     )

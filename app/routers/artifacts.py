@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
@@ -5,7 +7,7 @@ from app.core.deps import ConfigDep, CurrentUserDep, DbDep
 from app.schemas.artifacts import ArtifactResponse, artifact_response
 from app.services.artifacts import service
 from app.services.artifacts.document import ArtifactContent
-from app.services.artifacts.service import RemakeSavedAs, Saved
+from app.services.artifacts.service import ChangeOrigin, Saved
 from app.services.telemetry.store import emit
 
 router = APIRouter()
@@ -143,35 +145,32 @@ def set_ai_access(
     return artifact_response(saved.artifact, saved.document)
 
 
-class UndoRemakeResponse(BaseModel):
-    # How the remake undone was saved: replaced puts the content back, new
-    # deletes the artifact the remake made.
-    saved_as: RemakeSavedAs
-    # The artifact with its content put back. Null when it was deleted.
+class UndoResponse(BaseModel):
+    # Who made the change undone: manual is an edit by hand, ai a remake.
+    undone_origin: ChangeOrigin
+    # The artifact with its content put back. Null when undo deleted it: the
+    # change undone was a remake that saved it as new.
     artifact: ArtifactResponse | None
 
 
-@router.post("/artifacts/{artifact_id}/undo-remake")
-def undo_remake(
+@router.post("/artifacts/{artifact_id}/undo")
+def undo(
     artifact_id: int,
     request: Request,
     user: CurrentUserDep,
     config: ConfigDep,
     db: DbDep,
-) -> UndoRemakeResponse:
-    """Undo the newest remake that saved this artifact."""
-    undone = service.undo_remake(db, config, user, artifact_id)
+) -> UndoResponse:
+    """Undo the artifact's newest content change, by hand or by AI."""
+    undone = service.undo(db, config, user, artifact_id)
     user_id = str(user.id)
-    emit(
-        request,
-        "remake_undone",
-        user_id=user_id,
-        data={
-            "artifact_id": str(artifact_id),
-            "task_id": undone.task_id,
-            "saved_as": undone.saved_as.value,
-        },
-    )
+    data: dict[str, Any] = {
+        "artifact_id": str(artifact_id),
+        "undone_origin": undone.origin.value,
+    }
+    if undone.task_id is not None:
+        data["task_id"] = undone.task_id
+    emit(request, "change_undone", user_id=user_id, data=data)
     saved = undone.saved
     if saved is None:
         emit(
@@ -180,7 +179,7 @@ def undo_remake(
             user_id=user_id,
             data={"artifact_id": str(artifact_id)},
         )
-        return UndoRemakeResponse(saved_as=undone.saved_as, artifact=None)
+        return UndoResponse(undone_origin=undone.origin, artifact=None)
     if saved.before is not None and saved.document != saved.before:
         emit(
             request,
@@ -191,10 +190,9 @@ def undo_remake(
                 "origin": "undo",
                 "step_count_before": len(saved.before.steps),
                 "step_count_after": len(saved.document.steps),
-                "task_id": undone.task_id,
             },
         )
-    return UndoRemakeResponse(
-        saved_as=undone.saved_as,
+    return UndoResponse(
+        undone_origin=undone.origin,
         artifact=artifact_response(saved.artifact, saved.document),
     )

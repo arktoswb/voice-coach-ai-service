@@ -543,7 +543,7 @@ def _remake_and_wait(
 
 
 def _undo(client: TestClient, auth: dict[str, str], artifact_id: int) -> Any:
-    return client.post(f"/artifacts/{artifact_id}/undo-remake", headers=auth)
+    return client.post(f"/artifacts/{artifact_id}/undo", headers=auth)
 
 
 def _artifact(client: TestClient, auth: dict[str, str], artifact_id: int) -> Any:
@@ -574,11 +574,11 @@ def test_a_request_that_no_longer_fits_saves_a_new_artifact(
     new_id = task["saved_artifact_id"]
     assert new_id != artifact_id and task["artifact"]["id"] == new_id
     assert task["artifact"]["document"]["title"] == "Trigonometry"
-    assert task["artifact"]["can_undo_remake"] is True
+    assert task["artifact"]["can_undo"] is True
     kept = _artifact(client, auth, artifact_id)
     assert kept["document"]["title"] == "Edited"
     assert kept["created_at"] == before["created_at"]
-    assert kept["can_undo_remake"] is False
+    assert kept["can_undo"] is True  # the edit by hand, not the remake
 
     records = telemetry_store.read()
     created = [r for r in records if r.event == "artifact_created"][-1]
@@ -598,34 +598,34 @@ def test_undo_puts_the_content_back_and_keeps_ai_can_read(
     auth = _register(client, headers, "Anna")
     artifact_id = _create_by_hand(client, auth, "Yoga")
     original = _artifact(client, auth, artifact_id)["document"]
-    assert _artifact(client, auth, artifact_id)["can_undo_remake"] is False
+    assert _artifact(client, auth, artifact_id)["can_undo"] is False
     task = _remake_and_wait(client, auth, artifact_id)
     client.put(
         f"/artifacts/{artifact_id}/ai-access", json={"ai_can_read": False}, headers=auth
     )
     listed = client.get("/artifacts", headers=auth).json()["artifacts"]
-    assert listed[0]["can_undo_remake"] is True
+    assert listed[0]["can_undo"] is True
 
     response = _undo(client, auth, artifact_id)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["saved_as"] == "replaced"
+    assert body["undone_origin"] == "ai"
     assert body["artifact"]["document"] == {**original, "ai_can_read": False}
-    assert body["artifact"]["can_undo_remake"] is False
+    assert body["artifact"]["can_undo"] is False
 
     undone, updated = telemetry_store.read()[-2:]
-    assert undone.event == "remake_undone"
+    assert undone.event == "change_undone"
     assert undone.data == {
         "artifact_id": str(artifact_id),
+        "undone_origin": "ai",
         "task_id": task["task_id"],
-        "saved_as": "replaced",
     }
     assert updated.event == "artifact_updated"
     assert updated.data["origin"] == "undo"
 
     response = _undo(client, auth, artifact_id)
     assert response.status_code == 404
-    code = config.artifact_tasks.answers.nothing_to_undo.code
+    code = config.artifacts.answers.nothing_to_undo.code
     assert response.json()["error"]["code"] == code
 
 
@@ -647,25 +647,53 @@ def test_undo_steps_back_one_remake_at_a_time(
     assert _undo(client, auth, artifact_id).status_code == 404
 
 
-def test_an_edit_by_hand_ends_undo(
-    client: TestClient, headers: dict[str, str], config: AppConfig
+def test_undo_takes_back_edits_by_hand_and_remakes_in_order(
+    client: TestClient,
+    headers: dict[str, str],
+    telemetry_store: TelemetryStore,
 ) -> None:
     auth = _register(client, headers, "Anna")
     artifact_id = _create_by_hand(client, auth, "Yoga")
-    remade = _remake_and_wait(client, auth, artifact_id)["artifact"]["document"]
+    assert _artifact(client, auth, artifact_id)["can_undo"] is False
+    _remake_and_wait(client, auth, artifact_id)
+    remade = _artifact(client, auth, artifact_id)["document"]
     same = {
         k: v for k, v in remade.items() if k not in ("schema_version", "ai_can_read")
     }
     response = client.put(f"/artifacts/{artifact_id}", json=same, headers=auth)
-    assert response.json()["artifact"]["can_undo_remake"] is True  # nothing changed
     edit = {"title": "Mine now", "steps": ["Plank. 1 minute"]}
     response = client.put(f"/artifacts/{artifact_id}", json=edit, headers=auth)
-    assert response.json()["artifact"]["can_undo_remake"] is False
+    assert response.json()["artifact"]["can_undo"] is True
+
     response = _undo(client, auth, artifact_id)
-    assert response.status_code == 404
-    code = config.artifact_tasks.answers.nothing_to_undo.code
-    assert response.json()["error"]["code"] == code
-    assert _artifact(client, auth, artifact_id)["document"]["title"] == "Mine now"
+    assert response.json()["undone_origin"] == "manual"
+    assert response.json()["artifact"]["document"] == remade
+    undone = [r for r in telemetry_store.read() if r.event == "change_undone"]
+    assert undone[-1].data == {
+        "artifact_id": str(artifact_id),
+        "undone_origin": "manual",
+    }
+    response = _undo(client, auth, artifact_id)
+    assert response.json()["undone_origin"] == "ai"
+    assert response.json()["artifact"]["document"]["title"] == "Yoga"
+    assert response.json()["artifact"]["can_undo"] is False
+    # The save that changed nothing was not kept.
+    assert _undo(client, auth, artifact_id).status_code == 404
+
+
+def test_undo_of_an_edit_on_a_remake_saved_as_new(
+    client: TestClient, headers: dict[str, str], fake: FakeProvider
+) -> None:
+    fake.texts["RemakeArtifactOutput"] = json.dumps(QUIZ)
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create_by_hand(client, auth, "Yoga")
+    new_id = _remake_and_wait(client, auth, artifact_id)["saved_artifact_id"]
+    edit = {"title": "My quiz", "steps": ["Cosine of 0?"]}
+    client.put(f"/artifacts/{new_id}", json=edit, headers=auth)
+    response = _undo(client, auth, new_id)
+    assert response.json()["artifact"]["document"]["title"] == "Trigonometry"
+    response = _undo(client, auth, new_id)
+    assert response.json() == {"undone_origin": "ai", "artifact": None}
 
 
 def test_undo_of_a_new_artifact_deletes_it(
@@ -680,24 +708,24 @@ def test_undo_of_a_new_artifact_deletes_it(
     new_id = _remake_and_wait(client, auth, artifact_id)["saved_artifact_id"]
     response = _undo(client, auth, new_id)
     assert response.status_code == 200
-    assert response.json() == {"saved_as": "new", "artifact": None}
+    assert response.json() == {"undone_origin": "ai", "artifact": None}
     ids = [a["id"] for a in client.get("/artifacts", headers=auth).json()["artifacts"]]
     assert ids == [artifact_id]
     events = [r.event for r in telemetry_store.read()][-2:]
-    assert events == ["remake_undone", "artifact_deleted"]
+    assert events == ["change_undone", "artifact_deleted"]
     assert _undo(client, auth, artifact_id).status_code == 404
 
 
-def test_undo_keeps_only_the_newest_remakes(
+def test_undo_keeps_only_the_newest_changes(
     configs_copy: Path,
     config: AppConfig,
     telemetry_store: TelemetryStore,
     headers: dict[str, str],
     fake: FakeProvider,
 ) -> None:
-    path = configs_copy / "services" / "artifact_tasks.json"
+    path = configs_copy / "services" / "artifacts.json"
     data = json.loads(path.read_text())
-    data["undo_steps_per_artifact"] = 1
+    data["undo"]["steps"] = 1
     path.write_text(json.dumps(data))
     edited = load_config(configs_copy, env_file=None).model_copy(
         update={"database": config.database}
@@ -713,13 +741,13 @@ def test_undo_keeps_only_the_newest_remakes(
         assert _undo(client, auth, artifact_id).status_code == 404
 
 
-def test_undo_needs_the_users_own_remade_artifact(
+def test_undo_needs_the_users_own_changed_artifact(
     client: TestClient, headers: dict[str, str], config: AppConfig
 ) -> None:
     auth = _register(client, headers, "Anna")
     never_remade = _create_by_hand(client, auth, "Yoga")
     response = _undo(client, auth, never_remade)
-    code = config.artifact_tasks.answers.nothing_to_undo.code
+    code = config.artifacts.answers.nothing_to_undo.code
     assert (response.status_code, response.json()["error"]["code"]) == (404, code)
     _remake_and_wait(client, auth, never_remade)
     other = _register(client, headers, "Ben")

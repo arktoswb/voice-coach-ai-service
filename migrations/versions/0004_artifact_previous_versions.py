@@ -1,4 +1,4 @@
-"""Artifact previous versions, to undo remakes.
+"""Artifact previous versions, to undo content changes.
 
 Revision ID: 0004
 Revises: 0003

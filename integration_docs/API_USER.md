@@ -289,7 +289,7 @@ An artifact in an answer:
 - `id`: the artifact's id.
 - `created_at`, `updated_at`: UTC times. `updated_at` changes when the document does.
 - `document`: the document.
-- `can_undo_remake`: whether `POST /artifacts/{id}/undo-remake` would undo a remake now.
+- `can_undo`: whether `POST /artifacts/{id}/undo` would undo a change now.
 
 Create and update take the artifact's content and repair it, so it always plays. They answer with the saved artifact and `repairs`, the list of what was changed or dropped, for people; empty when nothing was. The content and the repairs are described in `COACH_ARTIFACT_SCHEMA.md`.
 
@@ -323,7 +323,7 @@ Authorization: Bearer 1
         "remake_placeholders": [],
         "ai_can_read": true
       },
-      "can_undo_remake": false
+      "can_undo": false
     }
   ]
 }
@@ -375,7 +375,7 @@ Authorization: Bearer 1
       "remake_placeholders": [],
       "ai_can_read": true
     },
-    "can_undo_remake": false
+    "can_undo": false
   },
   "repairs": [
     "step 3: '45 seconds' has no text; dropped",
@@ -394,7 +394,7 @@ Emits `artifact_created`.
 
 ### PUT /artifacts/{id}
 
-Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. A change ends undo of the artifact's remakes. Answers like create, with `200`.
+Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. A change can be undone with `POST /artifacts/{id}/undo`. Answers like create, with `200`.
 
 ```http
 PUT /artifacts/7
@@ -470,7 +470,7 @@ A task in an answer:
   - `artifact_not_found`: the artifact was deleted while the agent remade it, and the remake would have replaced it.
   - `artifact_task_crashed`: a bug in the service. Try again.
 
-The current version of a remade artifact stays until the remake is saved, so a failed task changes nothing. A saved remake can be undone with `POST /artifacts/{id}/undo-remake`.
+The current version of a remade artifact stays until the remake is saved, so a failed task changes nothing. A saved remake can be undone with `POST /artifacts/{id}/undo`.
 
 ### POST /artifact-tasks/create
 
@@ -577,7 +577,7 @@ Authorization: Bearer 1
       ],
       "ai_can_read": true
     },
-    "can_undo_remake": true
+    "can_undo": true
   },
   "repairs": [],
   "error": null
@@ -606,20 +606,22 @@ A failed task:
 
 Errors: `404`, code `artifact_task_not_found`: no such task for this user, or it was forgotten after a restart or an hour after it ended.
 
-### POST /artifacts/{id}/undo-remake
+### POST /artifacts/{id}/undo
 
-Undo the newest remake that saved this artifact. For a remake that replaced the artifact, the content before it is put back and `ai_can_read` stays as it is now. For a remake saved as a new artifact, call it on the new artifact: it is deleted. Remakes are undone newest first, so calling it again steps back one more remake, up to the 10 newest remakes of each artifact. Answers with how the undone remake was saved, and the artifact, or null when it was deleted.
+Undo the artifact's newest content change, whether the user made it by hand with `PUT /artifacts/{id}` or AI made it with a remake. The document before the change is put back, and `ai_can_read` stays as it is now. Calling it again undoes the change before that, up to the 20 newest changes of each artifact. A save that changes nothing is not a change. A change of `ai_can_read` is not undone, and creating an artifact is undone by deleting it.
 
-A content edit by hand, with `PUT /artifacts/{id}`, ends undo for the artifact, so undo never throws an edit away. A change of `ai_can_read` does not. `can_undo_remake` on the artifact says whether undo would work now.
+A remake that saved a new artifact is undone on the new artifact: the artifact is deleted. Changes made to it since are undone first.
+
+Answers with who made the change undone, `undone_origin`: `manual` or `ai`. And the artifact, or null when it was deleted. `can_undo` on the artifact says whether undo would work now.
 
 ```http
-POST /artifacts/7/undo-remake
+POST /artifacts/7/undo
 Authorization: Bearer 1
 ```
 
 ```json
 {
-  "saved_as": "replaced",
+  "undone_origin": "ai",
   "artifact": {
     "id": 7,
     "created_at": "2026-12-08T09:15:02.481000Z",
@@ -641,7 +643,7 @@ Authorization: Bearer 1
       ],
       "ai_can_read": true
     },
-    "can_undo_remake": false
+    "can_undo": false
   }
 }
 ```
@@ -649,13 +651,13 @@ Authorization: Bearer 1
 Undoing a remake saved as new:
 
 ```json
-{"saved_as": "new", "artifact": null}
+{"undone_origin": "ai", "artifact": null}
 ```
 
 Errors:
 
 - `404`, code `artifact_not_found`.
-- `404`, code `artifact_nothing_to_undo`: no remake of this artifact is left to undo, or it was edited by hand since.
+- `404`, code `artifact_nothing_to_undo`: the artifact has no change left to undo.
 - `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
-Emits `remake_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.
+Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.

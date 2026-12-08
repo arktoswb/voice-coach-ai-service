@@ -21,9 +21,9 @@ class Artifact(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     # The document as JSON, always repaired and valid when saved.
     document: Mapped[str] = mapped_column(Text)
-    # The remakes that can be undone, oldest first, as a JSON list of
-    # {"task_id", "document"}: the document a remake replaced, or null when the
-    # remake saved this artifact as new. Undo takes the last. A content edit
-    # by hand empties it. Holds at most as many as the artifact tasks config
-    # says.
+    # The content changes that can be undone, oldest first, as a JSON list of
+    # {"origin", "task_id", "document"}: who made the change (manual or ai),
+    # the remake task for ai, and the document it replaced, or null when a
+    # remake saved this artifact as new. Undo takes the last. Holds at most as
+    # many as the artifacts config says.
     previous_versions: Mapped[str] = mapped_column(Text, default="[]")

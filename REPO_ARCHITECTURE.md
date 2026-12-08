@@ -33,8 +33,8 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `agents/`. One config per agent. System prompt, settings, input construction rules, etc.
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
-    - `artifacts.json`. Artifact document schema version, limits, repair defaults, reserved voice command phrases, error answers.
-    - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, client polling, how many remakes of each artifact can be undone, error answers.
+    - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, reserved voice command phrases, error answers.
+    - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, client polling, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, and the default.
     - `example_prompts.json`. Example prompts for the create box, one per use case.
@@ -64,7 +64,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
     - `users/`. Register, log in and out, settings.
-    - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their remakes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
+    - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
     - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
   - `schemas/`. Request and response models shared by several routers.
