@@ -191,7 +191,7 @@ class ApiConfig(_Model):
     version_check: VersionCheckConfig
 
 
-# configs/system/telemetry.json
+# configs/telemetry/
 
 
 def _resolve(path: str) -> Path:
@@ -261,46 +261,17 @@ class TelemetryField(_Model):
         return self
 
 
-class TelemetryFields(_Model):
-    """The fields of one part of an event: which must be sent, which may be."""
+class TelemetryFieldSet(_Model):
+    """A described set of typed fields: a screen, the data fields, the client
+    system fields."""
 
-    required: list[str]
-    optional: list[str]
-
-    @property
-    def names(self) -> list[str]:
-        return [*self.required, *self.optional]
-
-
-# A state's screens: a list of screen names, or any screen.
-ANY_SCREEN = "any"
-
-
-class TelemetryState(TelemetryFields):
-    """State before or after an event. With screens, the state names its screen."""
-
-    screens: list[str] | Literal["any"] | None = None
-
-
-class TelemetryEventSpec(_Model):
-    name: str
     description: str
-    emitted_by: list[str] = Field(min_length=1)
-    requires_user: bool
-    state_before: TelemetryState | None
-    state_after: TelemetryState | None
-    data: TelemetryFields
-
-    @property
-    def parts(self) -> dict[str, TelemetryFields | None]:
-        return {
-            "state_before": self.state_before,
-            "state_after": self.state_after,
-            "data": self.data,
-        }
+    fields: dict[str, TelemetryField]
 
 
-class TelemetryConfig(_Model):
+class TelemetryContract(_Model):
+    """configs/telemetry/contract.json"""
+
     description: str
     rules: list[str]
     event_name_pattern: str
@@ -308,12 +279,8 @@ class TelemetryConfig(_Model):
     emitters: list[TelemetryEmitter]
     envelope: list[TelemetryEnvelopeField]
     request_headers: TelemetryRequestHeaders
-    client_system_fields: dict[str, TelemetryField]
     ingest: TelemetryIngest
     doc_file: str
-    screens: dict[str, str]
-    fields: dict[str, TelemetryField]
-    events: list[TelemetryEventSpec]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -321,37 +288,6 @@ class TelemetryConfig(_Model):
             raise ValueError("exactly one emitter is the server (is_client false)")
         if not any(e.is_client for e in self.emitters):
             raise ValueError("at least one emitter is a client (is_client true)")
-        if reserved := {"screen", "client_screen"} & set(self.fields):
-            raise ValueError(f"{sorted(reserved)} are reserved for a state's screen")
-        if "client" in self.client_system_fields:
-            raise ValueError("'client' is reserved for the client of client_system")
-        pattern = re.compile(self.event_name_pattern)
-        names = [e.name for e in self.events]
-        if len(set(names)) != len(names):
-            raise ValueError("event names must be unique")
-        emitters = {e.name for e in self.emitters}
-        for event in self.events:
-            where = f"event {event.name}"
-            if not pattern.match(event.name):
-                raise ValueError(f"{where}: name does not match event_name_pattern")
-            if unknown := set(event.emitted_by) - emitters:
-                raise ValueError(f"{where}: unknown emitters {sorted(unknown)}")
-            for part_name, part in event.parts.items():
-                if part is None:
-                    continue
-                if set(part.required) & set(part.optional):
-                    raise ValueError(f"{where}: {part_name} lists a field twice")
-                if unknown := set(part.names) - set(self.fields):
-                    raise ValueError(
-                        f"{where}: {part_name} uses unknown fields {sorted(unknown)}"
-                    )
-                screens = getattr(part, "screens", None)
-                if isinstance(screens, list) and (
-                    unknown := set(screens) - set(self.screens)
-                ):
-                    raise ValueError(
-                        f"{where}: {part_name} uses unknown screens {sorted(unknown)}"
-                    )
         return self
 
     @property
@@ -364,12 +300,114 @@ class TelemetryConfig(_Model):
         client_system.client."""
         return [e.name for e in self.emitters if e.is_client]
 
-    def find(self, name: str) -> TelemetryEventSpec | None:
-        return next((e for e in self.events if e.name == name), None)
-
     @property
     def doc_path(self) -> Path:
         return _resolve(self.doc_file)
+
+
+# Keys every state may hold next to its screen's fields.
+STATE_KEYS = ("screen", "client_screen")
+
+
+class TelemetryState(_Model):
+    """State before or after an event: the screens it may be on and the screen
+    fields it must hold. It may also hold any other field of its screen."""
+
+    # A list of screen names, or "any" for any screen.
+    screens: list[str] | Literal["any"]
+    required: list[str]
+
+
+class TelemetryData(_Model):
+    """An event's data: which data fields must be sent, which may be."""
+
+    required: list[str]
+    optional: list[str]
+
+    @property
+    def names(self) -> list[str]:
+        return [*self.required, *self.optional]
+
+
+class TelemetryEventSpec(_Model):
+    name: str
+    description: str
+    emitted_by: list[str] = Field(min_length=1)
+    requires_user: bool
+    state_before: TelemetryState | None
+    state_after: TelemetryState | None
+    data: TelemetryData
+
+    @property
+    def states(self) -> dict[str, TelemetryState | None]:
+        return {"state_before": self.state_before, "state_after": self.state_after}
+
+
+class TelemetryEvents(_Model):
+    """configs/telemetry/events.json"""
+
+    description: str
+    events: list[TelemetryEventSpec]
+
+
+class TelemetryConfig(_Model):
+    """configs/telemetry/: one model over the folder's files."""
+
+    contract: TelemetryContract
+    client_system: TelemetryFieldSet
+    screens: dict[str, TelemetryFieldSet]
+    data_fields: TelemetryFieldSet
+    events: TelemetryEvents
+
+    def screen_names(self, state: TelemetryState) -> list[str]:
+        if isinstance(state.screens, list):
+            return state.screens
+        return list(self.screens)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if "client" in self.client_system.fields:
+            raise ValueError("'client' is reserved for the client of client_system")
+        for name, screen in self.screens.items():
+            if reserved := set(STATE_KEYS) & set(screen.fields):
+                raise ValueError(f"screen {name}: {sorted(reserved)} are reserved")
+        contract = self.contract
+        pattern = re.compile(contract.event_name_pattern)
+        names = [e.name for e in self.events.events]
+        if len(set(names)) != len(names):
+            raise ValueError("event names must be unique")
+        emitters = {e.name for e in contract.emitters}
+        for event in self.events.events:
+            where = f"event {event.name}"
+            if not pattern.match(event.name):
+                raise ValueError(f"{where}: name does not match event_name_pattern")
+            if unknown := set(event.emitted_by) - emitters:
+                raise ValueError(f"{where}: unknown emitters {sorted(unknown)}")
+            data = event.data
+            if set(data.required) & set(data.optional):
+                raise ValueError(f"{where}: data lists a field twice")
+            if unknown := set(data.names) - set(self.data_fields.fields):
+                raise ValueError(f"{where}: data uses unknown fields {sorted(unknown)}")
+            for label, state in event.states.items():
+                if state is None:
+                    continue
+                if contract.server_emitter in event.emitted_by:
+                    raise ValueError(f"{where}: the server has no screen, so no state")
+                if isinstance(state.screens, list) and (
+                    unknown := set(state.screens) - set(self.screens)
+                ):
+                    raise ValueError(f"{where}: {label} uses unknown screens {unknown}")
+                for screen_name in self.screen_names(state):
+                    have = self.screens[screen_name].fields
+                    if missing := set(state.required) - set(have):
+                        raise ValueError(
+                            f"{where}: {label} requires {sorted(missing)}, "
+                            f"which screen {screen_name} does not have"
+                        )
+        return self
+
+    def find(self, name: str) -> TelemetryEventSpec | None:
+        return next((e for e in self.events.events if e.name == name), None)
 
 
 # The whole config
@@ -385,15 +423,17 @@ class AppConfig(_Model):
     secrets: Secrets
 
 
-# AppConfig field -> (file under configs/, its model). Every JSON file there
-# must be listed.
+# AppConfig field -> (file or folder under configs/, its model). Every JSON file
+# there must be listed, or be inside a listed folder. A folder, written with a
+# trailing slash, is read as one object: each JSON file is a key named after the
+# file, and each subfolder a key holding an object of its files.
 CONFIG_FILES: dict[str, tuple[str, type[_Model]]] = {
     "versions": ("versions.json", VersionsConfig),
     "secrets_info": ("secrets.json", SecretsConfig),
     "server": ("system/server.json", ServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
-    "telemetry": ("system/telemetry.json", TelemetryConfig),
+    "telemetry": ("telemetry/", TelemetryConfig),
 }
 
 
@@ -404,6 +444,17 @@ def _read_json(path: Path) -> Any:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+
+
+def _read(path: Path) -> Any:
+    """A JSON file, or a folder of them read as one object."""
+    if not path.is_dir():
+        return _read_json(path)
+    return {
+        child.stem if child.is_file() else child.name: _read(child)
+        for child in sorted(path.iterdir())
+        if child.is_dir() or child.suffix == ".json"
+    }
 
 
 def _load_secrets(info: SecretsConfig, env_file: Path | None) -> Secrets:
@@ -431,7 +482,13 @@ def load_config(
     on_disk = {
         p.relative_to(configs_dir).as_posix() for p in configs_dir.rglob("*.json")
     }
-    unregistered = on_disk - {name for name, _ in CONFIG_FILES.values()}
+    registered = [name for name, _ in CONFIG_FILES.values()]
+    unregistered = {
+        path
+        for path in on_disk
+        if path not in registered
+        and not any(n.endswith("/") and path.startswith(n) for n in registered)
+    }
     if unregistered:
         raise ConfigError(
             "Config files without a model in app/core/config.py: "
@@ -440,7 +497,7 @@ def load_config(
     sections: dict[str, Any] = {}
     for field, (name, model) in CONFIG_FILES.items():
         try:
-            sections[field] = model.model_validate(_read_json(configs_dir / name))
+            sections[field] = model.model_validate(_read(configs_dir / name))
         except ValidationError as error:
             raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
     secrets = _load_secrets(sections["secrets_info"], env_file)

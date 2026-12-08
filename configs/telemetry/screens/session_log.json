@@ -1,0 +1,6 @@
+{
+  "description": "The list of finished coach sessions.",
+  "fields": {
+    "session_count": {"type": "integer", "description": "Number of sessions in the list."}
+  }
+}

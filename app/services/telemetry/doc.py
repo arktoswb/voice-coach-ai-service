@@ -6,10 +6,10 @@ of date.
 """
 
 from app.core.config import (
-    ANY_SCREEN,
     TelemetryConfig,
+    TelemetryData,
     TelemetryField,
-    TelemetryFields,
+    TelemetryFieldSet,
     TelemetryState,
     load_config,
 )
@@ -22,20 +22,23 @@ def _names(names: list[str]) -> str:
     return ", ".join(f"`{n}`" for n in names) if names else "none"
 
 
-def _part(label: str, part: TelemetryFields | None) -> list[str]:
-    if part is None:
+def _state(label: str, state: TelemetryState | None) -> list[str]:
+    if state is None:
         return [f"- {label}: none"]
-    lines = [f"- {label}:"]
-    screens = part.screens if isinstance(part, TelemetryState) else None
-    if screens == ANY_SCREEN:
-        lines.append("  - `screen`: any screen")
-    elif isinstance(screens, list):
-        lines.append(f"  - `screen`: {_names(screens)}")
-    if screens:
-        lines.append("  - `client_screen`: optional")
-    lines.append(f"  - Required: {_names(part.required)}")
-    lines.append(f"  - Optional: {_names(part.optional)}")
-    return lines
+    screens = _names(state.screens) if isinstance(state.screens, list) else "any screen"
+    return [
+        f"- {label}:",
+        f"  - `screen`: {screens}",
+        f"  - Required screen fields: {_names(state.required)}",
+    ]
+
+
+def _data(data: TelemetryData) -> list[str]:
+    return [
+        "- Data:",
+        f"  - Required: {_names(data.required)}",
+        f"  - Optional: {_names(data.optional)}",
+    ]
 
 
 def _field(name: str, field: TelemetryField) -> str:
@@ -47,22 +50,30 @@ def _field(name: str, field: TelemetryField) -> str:
     return f"- `{name}` ({kind}). {field.description}"
 
 
+def _fields(field_set: TelemetryFieldSet) -> list[str]:
+    if not field_set.fields:
+        return ["No fields."]
+    return [_field(n, f) for n, f in field_set.fields.items()]
+
+
 def render_catalog(telemetry: TelemetryConfig) -> str:
+    contract = telemetry.contract
+    limit = contract.max_string_length
     lines = ["## Rules", ""]
-    lines += [f"- {rule}" for rule in telemetry.rules]
+    lines += [f"- {rule}" for rule in contract.rules]
 
     lines += ["", "## Emitters", ""]
-    lines += [f"- `{e.name}`: {e.description}" for e in telemetry.emitters]
+    lines += [f"- `{e.name}`: {e.description}" for e in contract.emitters]
 
     lines += ["", "## Envelope", ""]
-    for f in telemetry.envelope:
+    for f in contract.envelope:
         nullable = ", nullable" if f.nullable else ""
         lines.append(
             f"- `{f.name}` ({f.type}{nullable}; from client: {f.from_client}). "
             f"{f.description}"
         )
 
-    headers = telemetry.request_headers
+    headers = contract.request_headers
     lines += [
         "",
         "## Request headers",
@@ -77,6 +88,20 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
 
     lines += [
         "",
+        "## Field types",
+        "",
+        f"Strings are at most {limit} characters unless the field says "
+        "otherwise. Integers are 0 or more.",
+        "",
+        "## Client system fields",
+        "",
+        telemetry.client_system.description,
+        "",
+    ]
+    lines += _fields(telemetry.client_system)
+
+    lines += [
+        "",
         "## Screens",
         "",
         "Logical screens: steps in the product's flow, shared by all clients. "
@@ -84,40 +109,27 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         "for example two views that both count as one screen, or one view that "
         "shows two screens, the client also sends `client_screen`: its own name "
         "for the view, from its own config. The service checks only that it is a "
-        f"string of at most {telemetry.max_string_length} characters.",
+        f"string of at most {limit} characters.",
         "",
+        "A state holds `screen`, optionally `client_screen`, and any of the "
+        "screen's fields below. Each event says which of them it requires.",
     ]
-    lines += [f"- `{name}`: {text}" for name, text in telemetry.screens.items()]
+    for name, screen in telemetry.screens.items():
+        lines += ["", f"### Screen `{name}`", "", screen.description, ""]
+        lines += _fields(screen)
 
-    lines += [
-        "",
-        "## Fields",
-        "",
-        f"Strings are at most {telemetry.max_string_length} characters unless "
-        "the field says otherwise. Integers are 0 or more.",
-        "",
-    ]
-    lines += [_field(n, f) for n, f in telemetry.fields.items()]
-
-    lines += [
-        "",
-        "## Client system fields",
-        "",
-        "Optional keys of `client_system`, next to the required `client`. "
-        "Each client's own config picks which of them it collects.",
-        "",
-    ]
-    lines += [_field(n, f) for n, f in telemetry.client_system_fields.items()]
+    lines += ["", "## Data fields", "", telemetry.data_fields.description, ""]
+    lines += _fields(telemetry.data_fields)
 
     lines += ["", "## Events", ""]
-    for event in telemetry.events:
+    for event in telemetry.events.events:
         lines += [f"### `{event.name}`", "", event.description, ""]
         lines.append(f"- Emitted by: {_names(event.emitted_by)}")
         needs = "required" if event.requires_user else "may be null"
         lines.append(f"- `user_id`: {needs}")
-        lines += _part("State before", event.state_before)
-        lines += _part("State after", event.state_after)
-        lines += _part("Data", event.data)
+        lines += _state("State before", event.state_before)
+        lines += _state("State after", event.state_after)
+        lines += _data(event.data)
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -134,7 +146,7 @@ def splice(doc: str, catalog: str) -> str:
 def main() -> None:
     """Entry point of `uv run telemetry-doc`."""
     telemetry = load_config(env_file=None).telemetry
-    path = telemetry.doc_path
+    path = telemetry.contract.doc_path
     path.write_text(
         splice(path.read_text(encoding="utf-8"), render_catalog(telemetry)),
         encoding="utf-8",

@@ -1,0 +1,239 @@
+{
+  "description": "The closed list of events. State parts name the screens they may happen on and the screen fields they require; a state may also hold any other field of its screen. data lists fields from data_fields.json.",
+  "events": [
+    {
+      "name": "app_opened",
+      "description": "The client started, or a web client's page loaded or was refreshed.",
+      "emitted_by": ["website"],
+      "requires_user": false,
+      "state_before": null,
+      "state_after": {"screens": "any", "required": []},
+      "data": {"required": ["restored"], "optional": []}
+    },
+    {
+      "name": "screen_viewed",
+      "description": "The user moved from one screen to another.",
+      "emitted_by": ["website"],
+      "requires_user": false,
+      "state_before": {"screens": "any", "required": []},
+      "state_after": {"screens": "any", "required": []},
+      "data": {"required": [], "optional": []}
+    },
+    {
+      "name": "client_error",
+      "description": "The client hit an error it showed to the user or recovered from.",
+      "emitted_by": ["website"],
+      "requires_user": false,
+      "state_before": {"screens": "any", "required": []},
+      "state_after": null,
+      "data": {"required": ["error_code"], "optional": ["error_message"]}
+    },
+    {
+      "name": "user_registered",
+      "description": "A new user was created by typing a name. Also counts as a login.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": [], "optional": []}
+    },
+    {
+      "name": "user_logged_in",
+      "description": "An existing user logged in.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": [], "optional": []}
+    },
+    {
+      "name": "user_logged_out",
+      "description": "The user logged out.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": [], "optional": []}
+    },
+    {
+      "name": "settings_changed",
+      "description": "The user saved new settings. data holds the values before and after.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["theme_before", "theme_after", "voice_id_before", "voice_id_after"], "optional": []}
+    },
+    {
+      "name": "voice_previewed",
+      "description": "The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["settings"], "required": ["voice_id"]},
+      "state_after": null,
+      "data": {"required": ["voice_id"], "optional": []}
+    },
+    {
+      "name": "example_prompt_picked",
+      "description": "The user picked an example prompt, which opens the create box filled with it.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["artifact_list"], "required": []},
+      "state_after": {"screens": ["create"], "required": []},
+      "data": {"required": ["example_prompt_id"], "optional": []}
+    },
+    {
+      "name": "create_requested",
+      "description": "The user asked AI to create an artifact. The task starts.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["task_id", "prompt", "context_artifact_count"], "optional": []}
+    },
+    {
+      "name": "create_finished",
+      "description": "A create task ended. On success, artifact_id is the new artifact.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["task_id", "task_status", "duration_ms"], "optional": ["artifact_id", "error_code", "error_message"]}
+    },
+    {
+      "name": "remake_requested",
+      "description": "The user asked AI to remake an open artifact. The task starts.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["task_id", "artifact_id", "prompt", "context_artifact_count"], "optional": []}
+    },
+    {
+      "name": "remake_finished",
+      "description": "A remake task ended.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["task_id", "artifact_id", "task_status", "duration_ms"], "optional": ["error_code", "error_message"]}
+    },
+    {
+      "name": "artifact_created",
+      "description": "An artifact was saved for the first time, by hand or by a create task.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["artifact_id", "origin", "step_count"], "optional": ["task_id"]}
+    },
+    {
+      "name": "artifact_updated",
+      "description": "An artifact was changed, by a manual edit or by a remake task.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["artifact_id", "origin", "step_count_before", "step_count_after"], "optional": ["task_id"]}
+    },
+    {
+      "name": "artifact_deleted",
+      "description": "The user deleted an artifact.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["artifact_id"], "optional": []}
+    },
+    {
+      "name": "artifact_ai_access_changed",
+      "description": "The user turned the AI permission of an artifact on or off. ai_can_read is the new value.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["artifact_id", "ai_can_read"], "optional": []}
+    },
+    {
+      "name": "player_started",
+      "description": "The user started the coach player on an artifact. state_before holds the playlist settings it starts with.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["artifact"], "required": ["shuffle", "random", "repeat"]},
+      "state_after": {"screens": ["player"], "required": []},
+      "data": {"required": ["artifact_id", "step_count"], "optional": []}
+    },
+    {
+      "name": "player_command",
+      "description": "The player took a command, from a button or by voice. heard_text is what was heard for a voice command.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["player"], "required": ["player_state", "step_index"]},
+      "state_after": {"screens": ["player"], "required": ["player_state", "step_index"]},
+      "data": {"required": ["artifact_id", "command", "input"], "optional": ["heard_text"]}
+    },
+    {
+      "name": "voice_command_unmatched",
+      "description": "Speech recognition heard something in the player that matched no command.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["player"], "required": ["player_state", "step_index"]},
+      "state_after": null,
+      "data": {"required": ["artifact_id", "heard_text"], "optional": []}
+    },
+    {
+      "name": "player_issue",
+      "description": "Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["player"], "required": []},
+      "state_after": null,
+      "data": {"required": ["artifact_id", "issue"], "optional": []}
+    },
+    {
+      "name": "player_finished",
+      "description": "A coach session ended, at the last step or because the user left the player.",
+      "emitted_by": ["website"],
+      "requires_user": true,
+      "state_before": {"screens": ["player"], "required": ["step_index"]},
+      "state_after": {"screens": "any", "required": []},
+      "data": {"required": ["artifact_id", "finish_reason", "duration_ms", "steps_done", "step_count"], "optional": []}
+    },
+    {
+      "name": "session_logged",
+      "description": "A finished coach session was saved to the Session Log.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["session_log_id", "artifact_id", "duration_ms", "steps_done"], "optional": []}
+    },
+    {
+      "name": "session_log_deleted",
+      "description": "The user deleted a Session Log row.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["session_log_id"], "optional": []}
+    },
+    {
+      "name": "feature_request_submitted",
+      "description": "The user sent a feature request.",
+      "emitted_by": ["server"],
+      "requires_user": true,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["message"], "optional": []}
+    },
+    {
+      "name": "contact_message_submitted",
+      "description": "The user sent a contact message. Also allowed before login.",
+      "emitted_by": ["server"],
+      "requires_user": false,
+      "state_before": null,
+      "state_after": null,
+      "data": {"required": ["message"], "optional": []}
+    }
+  ]
+}

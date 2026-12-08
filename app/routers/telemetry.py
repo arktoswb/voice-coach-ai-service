@@ -51,7 +51,7 @@ def ingest(
     """Store the events that match the telemetry config and reject the rest.
     Answers 200 when all were accepted, 422 when any was rejected."""
     telemetry = config.telemetry
-    ingest_config = telemetry.ingest
+    ingest_config = telemetry.contract.ingest
     if len(body.events) > ingest_config.max_events_per_request:
         answer = ingest_config.too_many_events
         return JSONResponse(

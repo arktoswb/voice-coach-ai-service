@@ -22,7 +22,7 @@ def create_app(
     app = FastAPI(title=config.server.title, version=config.versions.current.version)
     app.state.config = config
     app.state.telemetry_store = telemetry_store or TelemetryStore(
-        config.telemetry.ingest.store_path
+        config.telemetry.contract.ingest.store_path
     )
 
     # Starlette runs the last added middleware first: CORS answers preflight

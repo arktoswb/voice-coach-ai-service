@@ -1,0 +1,7 @@
+{
+  "description": "Theme picker and coach voice picker.",
+  "fields": {
+    "theme": {"type": "string", "description": "A color theme's id."},
+    "voice_id": {"type": "string", "description": "A coach voice's id from the voice catalog."}
+  }
+}

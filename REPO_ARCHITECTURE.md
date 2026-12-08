@@ -18,11 +18,16 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 - `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them.
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Released versions stay compatible. Unreleased features need no compatibility. The client passes its version in every API call, and the service answers by the rules at the top of this file.
   - `secrets.json`. Describes each secret. Values live in `.env`.
-  - `system/`. Server, DB, API, session, telemetry, etc.
+  - `system/`. Server, DB, API, session, etc.
     - `server.json`. Host, port, log format, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
-    - `telemetry.json`. The telemetry contract: closed list of events, envelope, request headers, where accepted events are stored. `integration_docs/TELEMETRY.md` is generated from it.
+  - `telemetry/`. The telemetry contract, read as one config. `integration_docs/TELEMETRY.md` is generated from it.
+    - `contract.json`. Rules, emitters, envelope, request headers, where accepted events are stored.
+    - `client_system.json`. Optional fields describing the client's device, OS and browser.
+    - `screens/`. One file per logical screen: its description and the fields that describe its state.
+    - `data_fields.json`. Fields an event's data may hold.
+    - `events.json`. The closed list of events.
   - `providers/`
     - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.
@@ -33,11 +38,11 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
   - `COACH_ARTIFACT_SCHEMA.md`
-  - `TELEMETRY.md`. Hand-written intro and a catalog generated from `configs/system/telemetry.json` with `uv run telemetry-doc`. A test fails when they disagree.
+  - `TELEMETRY.md`. Hand-written intro and a catalog generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
 - `scripts/`
   - `integration_tests/`
-  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/system/telemetry.json` changes. The analytics repo needs a matching script for its copy.
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
   - `reports/`
   - `call_agent/`. Run any agent by name.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts.

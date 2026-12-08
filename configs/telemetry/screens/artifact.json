@@ -1,0 +1,11 @@
+{
+  "description": "One open artifact: its steps, the remake box and the AI permission switch.",
+  "fields": {
+    "artifact_id": {"type": "string", "description": "An artifact's id."},
+    "step_count": {"type": "integer", "description": "Number of steps in the artifact."},
+    "ai_can_read": {"type": "boolean", "description": "Whether AI may read the artifact when it creates or remakes another one."},
+    "shuffle": {"type": "boolean", "description": "Playlist setting: play the steps in shuffled order."},
+    "random": {"type": "boolean", "description": "Playlist setting: pick each next step at random."},
+    "repeat": {"type": "boolean", "description": "Playlist setting: start again after the last step."}
+  }
+}

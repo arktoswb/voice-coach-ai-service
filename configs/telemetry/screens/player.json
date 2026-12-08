@@ -1,0 +1,12 @@
+{
+  "description": "The coach player.",
+  "fields": {
+    "artifact_id": {"type": "string", "description": "An artifact's id."},
+    "step_count": {"type": "integer", "description": "Number of steps in the artifact."},
+    "step_index": {"type": "integer", "description": "Index of the current step, from 0."},
+    "player_state": {"type": "enum", "values": ["playing", "paused"], "description": "Whether the coach player is playing or paused."},
+    "shuffle": {"type": "boolean", "description": "Playlist setting: play the steps in shuffled order."},
+    "random": {"type": "boolean", "description": "Playlist setting: pick each next step at random."},
+    "repeat": {"type": "boolean", "description": "Playlist setting: start again after the last step."}
+  }
+}

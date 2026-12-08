@@ -1,16 +1,16 @@
 # Telemetry
 
-One telemetry contract for every repo: the service and its clients emit only the events listed here, in one envelope. The source of truth is `configs/system/telemetry.json`. The catalog below is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
+One telemetry contract for every repo: the service and its clients emit only the events listed here, in one envelope. The source of truth is the `configs/telemetry/` folder of the service: the contract, one file per screen, the data fields and the events. The catalog below is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
 
 ## How an event looks
 
 Every event has three parts next to the envelope:
 
-- `state_before`: the state when the event happened, such as the open screen and the player's settings. `screen` names the logical screen when the event lists screens, and the optional `client_screen` the client's own name for its view.
-- `state_after`: the state the event led to, such as the screen it opened or the player state after a command. Absent when the event does not change state.
+- `state_before`: the screen the user was on when the event happened, and the fields that describe it, such as the player's state and settings. Only client events have state.
+- `state_after`: the screen the event led to and its fields, such as the player state after a command. Absent when the event does not change state.
 - `data`: what the event is about, such as the artifact id or the command given.
 
-Each part may hold only the fields the event lists. Required fields must be there. Anything else is rejected.
+A state holds `screen`, the logical screen, and optionally `client_screen`, the client's own name for its view. It may hold any field of its screen, and must hold the ones the event requires. `data` may hold only the data fields the event lists. Anything else is rejected.
 
 The stored record, as the service keeps it:
 
@@ -27,7 +27,7 @@ The stored record, as the service keeps it:
   "client_version": "0.1.0",
   "api_version": "0.1.0",
   "state_before": {"screen": "player", "client_screen": "player_fullscreen", "player_state": "playing", "step_index": 3},
-  "state_after": {"player_state": "paused", "step_index": 3},
+  "state_after": {"screen": "player", "player_state": "paused", "step_index": 3},
   "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
 }
 ```
@@ -52,7 +52,7 @@ Content-Type: application/json
       "session_id": "s_8d2f",
       "user_id": "u_42",
       "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
-      "state_after": {"player_state": "paused", "step_index": 3},
+      "state_after": {"screen": "player", "player_state": "paused", "step_index": 3},
       "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
     },
     {
@@ -114,7 +114,7 @@ The analytics in this project is built for small data. A real product would also
 - `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
 - `screen_viewed` can also be sent as the tool's own screen or page view event.
 - Properties stay within the usual tool limits: no event has more than a few fields. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
-- Forward from one place, the service's store, which holds both server and client events. The closed list means the tool's tracking plan can be generated from `configs/system/telemetry.json` the same way as this doc.
+- Forward from one place, the service's store, which holds both server and client events. The closed list means the tool's tracking plan can be generated from `configs/telemetry/` the same way as this doc.
 
 <!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit by hand. -->
 
@@ -153,57 +153,13 @@ Clients send these on every API call, next to `X-API-Version` and `X-Client-Vers
 - `X-Session-Id`: `session_id`
 - `X-Client-Time`: `time_user`
 
-## Screens
-
-Logical screens: steps in the product's flow, shared by all clients. Each client maps its own views to them. Where its views do not line up, for example two views that both count as one screen, or one view that shows two screens, the client also sends `client_screen`: its own name for the view, from its own config. The service checks only that it is a string of at most 200 characters.
-
-- `login`: Pick an existing user or type a name to register.
-- `artifact_list`: The user's artifacts. When empty, it shows the example prompts.
-- `create`: The box where the user describes a new artifact for AI to create.
-- `artifact`: One open artifact: its steps, the remake box and the AI permission switch.
-- `artifact_edit`: Manual edit of an artifact's title, steps and settings.
-- `player`: The coach player.
-- `session_log`: The list of finished coach sessions.
-- `settings`: Theme picker and coach voice picker.
-- `feature_request`: The feature request form.
-- `contact_message`: The contact message form.
-
-## Fields
+## Field types
 
 Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
 
-- `artifact_id` (string). An artifact's id.
-- `session_log_id` (string). A Session Log row's id.
-- `task_id` (string). A create or remake task's id.
-- `example_prompt_id` (string). An example prompt's id from the content config.
-- `voice_id` (string). A coach voice's id from the voice catalog.
-- `theme` (string). A color theme's id.
-- `step_count` (integer). Number of steps in the artifact.
-- `step_index` (integer). Index of the current step, from 0.
-- `steps_done` (integer). Number of steps finished in a coach session.
-- `duration_ms` (integer). Duration in milliseconds.
-- `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact.
-- `message` (string, at most 10000 characters). The text of a feature request or contact message.
-- `heard_text` (string, at most 500 characters). What speech recognition heard.
-- `error_message` (string, at most 1000 characters). A human-readable error message.
-- `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given.
-- `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one.
-- `shuffle` (boolean). Playlist setting: play the steps in shuffled order.
-- `random` (boolean). Playlist setting: pick each next step at random.
-- `repeat` (boolean). Playlist setting: start again after the last step.
-- `restored` (boolean). Whether the client returned to the screen the user was on before.
-- `error_code` (string). A short machine-readable error code.
-- `player_state` (enum: `playing`, `paused`). Whether the coach player is playing or paused.
-- `command` (enum: `pause`, `resume`, `repeat`, `next`, `done`, `extra`, `exit`). A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.
-- `input` (enum: `button`, `voice`). How the user gave a command.
-- `origin` (enum: `manual`, `ai`). Whether the user wrote the change by hand or AI made it.
-- `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended.
-- `finish_reason` (enum: `completed`, `exited`). Whether the coach session reached the end or the user left it.
-- `issue` (enum: `microphone_denied`, `speech_recognition_unsupported`, `audio_autoplay_blocked`, `speech_audio_failed`). A problem that stops voice from working in the player. The buttons keep working.
-
 ## Client system fields
 
-Optional keys of `client_system`, next to the required `client`. Each client's own config picks which of them it collects.
+Optional keys of client_system, next to the required client. Each client's own config picks which of them it collects.
 
 - `device_type` (enum: `desktop`, `phone`, `tablet`). The kind of device.
 - `device_model` (string). The device model, where the client can read it.
@@ -214,6 +170,117 @@ Optional keys of `client_system`, next to the required `client`. Each client's o
 - `language` (string). The user's preferred language as a BCP 47 tag, such as en-US.
 - `screen_width` (integer). Screen width in CSS pixels or points.
 - `screen_height` (integer). Screen height in CSS pixels or points.
+
+## Screens
+
+Logical screens: steps in the product's flow, shared by all clients. Each client maps its own views to them. Where its views do not line up, for example two views that both count as one screen, or one view that shows two screens, the client also sends `client_screen`: its own name for the view, from its own config. The service checks only that it is a string of at most 200 characters.
+
+A state holds `screen`, optionally `client_screen`, and any of the screen's fields below. Each event says which of them it requires.
+
+### Screen `artifact`
+
+One open artifact: its steps, the remake box and the AI permission switch.
+
+- `artifact_id` (string). An artifact's id.
+- `step_count` (integer). Number of steps in the artifact.
+- `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one.
+- `shuffle` (boolean). Playlist setting: play the steps in shuffled order.
+- `random` (boolean). Playlist setting: pick each next step at random.
+- `repeat` (boolean). Playlist setting: start again after the last step.
+
+### Screen `artifact_edit`
+
+Manual edit of an artifact's title, steps and settings.
+
+- `artifact_id` (string). An artifact's id.
+
+### Screen `artifact_list`
+
+The user's artifacts. When empty, it shows the example prompts.
+
+- `artifact_count` (integer). Number of artifacts in the list.
+
+### Screen `contact_message`
+
+The contact message form.
+
+No fields.
+
+### Screen `create`
+
+The box where the user describes a new artifact for AI to create.
+
+No fields.
+
+### Screen `feature_request`
+
+The feature request form.
+
+No fields.
+
+### Screen `login`
+
+Pick an existing user or type a name to register.
+
+No fields.
+
+### Screen `player`
+
+The coach player.
+
+- `artifact_id` (string). An artifact's id.
+- `step_count` (integer). Number of steps in the artifact.
+- `step_index` (integer). Index of the current step, from 0.
+- `player_state` (enum: `playing`, `paused`). Whether the coach player is playing or paused.
+- `shuffle` (boolean). Playlist setting: play the steps in shuffled order.
+- `random` (boolean). Playlist setting: pick each next step at random.
+- `repeat` (boolean). Playlist setting: start again after the last step.
+
+### Screen `session_log`
+
+The list of finished coach sessions.
+
+- `session_count` (integer). Number of sessions in the list.
+
+### Screen `settings`
+
+Theme picker and coach voice picker.
+
+- `theme` (string). A color theme's id.
+- `voice_id` (string). A coach voice's id from the voice catalog.
+
+## Data fields
+
+Fields an event's data may hold. Each event lists which it requires.
+
+- `artifact_id` (string). An artifact's id.
+- `session_log_id` (string). A Session Log row's id.
+- `task_id` (string). A create or remake task's id.
+- `example_prompt_id` (string). An example prompt's id from the content config.
+- `voice_id` (string). A coach voice's id from the voice catalog.
+- `step_count` (integer). Number of steps in the artifact.
+- `steps_done` (integer). Number of steps finished in a coach session.
+- `duration_ms` (integer). Duration in milliseconds.
+- `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact.
+- `message` (string, at most 10000 characters). The text of a feature request or contact message.
+- `heard_text` (string, at most 500 characters). What speech recognition heard.
+- `error_message` (string, at most 1000 characters). A human-readable error message.
+- `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given.
+- `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value.
+- `restored` (boolean). Whether the client returned to the screen the user was on before.
+- `error_code` (string). A short machine-readable error code.
+- `command` (enum: `pause`, `resume`, `repeat`, `next`, `done`, `extra`, `exit`). A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.
+- `input` (enum: `button`, `voice`). How the user gave a command.
+- `origin` (enum: `manual`, `ai`). Whether the user wrote the change by hand or AI made it.
+- `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended.
+- `finish_reason` (enum: `completed`, `exited`). Whether the coach session reached the end or the user left it.
+- `issue` (enum: `microphone_denied`, `speech_recognition_unsupported`, `audio_autoplay_blocked`, `speech_audio_failed`). A problem that stops voice from working in the player. The buttons keep working.
+- `theme_before` (string). A color theme's id, before the change.
+- `theme_after` (string). A color theme's id, after the change.
+- `voice_id_before` (string). A coach voice's id, before the change.
+- `voice_id_after` (string). A coach voice's id, after the change.
+- `step_count_before` (integer). Number of steps in the artifact, before the change.
+- `step_count_after` (integer). Number of steps in the artifact, after the change.
 
 ## Events
 
@@ -226,9 +293,7 @@ The client started, or a web client's page loaded or was refreshed.
 - State before: none
 - State after:
   - `screen`: any screen
-  - `client_screen`: optional
-  - Required: none
-  - Optional: `artifact_id`
+  - Required screen fields: none
 - Data:
   - Required: `restored`
   - Optional: none
@@ -241,14 +306,10 @@ The user moved from one screen to another.
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
-  - `client_screen`: optional
-  - Required: none
-  - Optional: `artifact_id`
+  - Required screen fields: none
 - State after:
   - `screen`: any screen
-  - `client_screen`: optional
-  - Required: none
-  - Optional: `artifact_id`
+  - Required screen fields: none
 - Data:
   - Required: none
   - Optional: none
@@ -261,9 +322,7 @@ The client hit an error it showed to the user or recovered from.
 - `user_id`: may be null
 - State before:
   - `screen`: any screen
-  - `client_screen`: optional
-  - Required: none
-  - Optional: `artifact_id`
+  - Required screen fields: none
 - State after: none
 - Data:
   - Required: `error_code`
@@ -307,18 +366,14 @@ The user logged out.
 
 ### `settings_changed`
 
-The user saved new settings.
+The user saved new settings. data holds the values before and after.
 
 - Emitted by: `server`
 - `user_id`: required
-- State before:
-  - Required: `theme`, `voice_id`
-  - Optional: none
-- State after:
-  - Required: `theme`, `voice_id`
-  - Optional: none
+- State before: none
+- State after: none
 - Data:
-  - Required: none
+  - Required: `theme_before`, `theme_after`, `voice_id_before`, `voice_id_after`
   - Optional: none
 
 ### `voice_previewed`
@@ -329,9 +384,7 @@ The user played a sample of a coach voice. state_before holds the voice in use, 
 - `user_id`: required
 - State before:
   - `screen`: `settings`
-  - `client_screen`: optional
-  - Required: `voice_id`
-  - Optional: none
+  - Required screen fields: `voice_id`
 - State after: none
 - Data:
   - Required: `voice_id`
@@ -345,14 +398,10 @@ The user picked an example prompt, which opens the create box filled with it.
 - `user_id`: required
 - State before:
   - `screen`: `artifact_list`
-  - `client_screen`: optional
-  - Required: none
-  - Optional: none
+  - Required screen fields: none
 - State after:
   - `screen`: `create`
-  - `client_screen`: optional
-  - Required: none
-  - Optional: none
+  - Required screen fields: none
 - Data:
   - Required: `example_prompt_id`
   - Optional: none
@@ -423,14 +472,10 @@ An artifact was changed, by a manual edit or by a remake task.
 
 - Emitted by: `server`
 - `user_id`: required
-- State before:
-  - Required: `step_count`
-  - Optional: none
-- State after:
-  - Required: `step_count`
-  - Optional: none
+- State before: none
+- State after: none
 - Data:
-  - Required: `artifact_id`, `origin`
+  - Required: `artifact_id`, `origin`, `step_count_before`, `step_count_after`
   - Optional: `task_id`
 
 ### `artifact_deleted`
@@ -447,18 +492,14 @@ The user deleted an artifact.
 
 ### `artifact_ai_access_changed`
 
-The user turned the AI permission of an artifact on or off.
+The user turned the AI permission of an artifact on or off. ai_can_read is the new value.
 
 - Emitted by: `server`
 - `user_id`: required
-- State before:
-  - Required: `ai_can_read`
-  - Optional: none
-- State after:
-  - Required: `ai_can_read`
-  - Optional: none
+- State before: none
+- State after: none
 - Data:
-  - Required: `artifact_id`
+  - Required: `artifact_id`, `ai_can_read`
   - Optional: none
 
 ### `player_started`
@@ -469,14 +510,10 @@ The user started the coach player on an artifact. state_before holds the playlis
 - `user_id`: required
 - State before:
   - `screen`: `artifact`
-  - `client_screen`: optional
-  - Required: `shuffle`, `random`, `repeat`
-  - Optional: none
+  - Required screen fields: `shuffle`, `random`, `repeat`
 - State after:
   - `screen`: `player`
-  - `client_screen`: optional
-  - Required: none
-  - Optional: none
+  - Required screen fields: none
 - Data:
   - Required: `artifact_id`, `step_count`
   - Optional: none
@@ -489,12 +526,10 @@ The player took a command, from a button or by voice. heard_text is what was hea
 - `user_id`: required
 - State before:
   - `screen`: `player`
-  - `client_screen`: optional
-  - Required: `player_state`, `step_index`
-  - Optional: none
+  - Required screen fields: `player_state`, `step_index`
 - State after:
-  - Required: `player_state`, `step_index`
-  - Optional: none
+  - `screen`: `player`
+  - Required screen fields: `player_state`, `step_index`
 - Data:
   - Required: `artifact_id`, `command`, `input`
   - Optional: `heard_text`
@@ -507,9 +542,7 @@ Speech recognition heard something in the player that matched no command.
 - `user_id`: required
 - State before:
   - `screen`: `player`
-  - `client_screen`: optional
-  - Required: `player_state`, `step_index`
-  - Optional: none
+  - Required screen fields: `player_state`, `step_index`
 - State after: none
 - Data:
   - Required: `artifact_id`, `heard_text`
@@ -523,9 +556,7 @@ Voice stopped working in the player: no microphone permission, no speech recogni
 - `user_id`: required
 - State before:
   - `screen`: `player`
-  - `client_screen`: optional
-  - Required: none
-  - Optional: none
+  - Required screen fields: none
 - State after: none
 - Data:
   - Required: `artifact_id`, `issue`
@@ -539,14 +570,10 @@ A coach session ended, at the last step or because the user left the player.
 - `user_id`: required
 - State before:
   - `screen`: `player`
-  - `client_screen`: optional
-  - Required: `step_index`
-  - Optional: none
+  - Required screen fields: `step_index`
 - State after:
   - `screen`: any screen
-  - `client_screen`: optional
-  - Required: none
-  - Optional: none
+  - Required screen fields: none
 - Data:
   - Required: `artifact_id`, `finish_reason`, `duration_ms`, `steps_done`, `step_count`
   - Optional: none
