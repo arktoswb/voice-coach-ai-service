@@ -11,7 +11,7 @@ Start:
 
 End:
 
-1. Add what changed to the version in development in `configs/versions.json`: `changes`, and `compatibility` if it changes. Never edit a released version's entry.
+1. Add what changed to the version in development in `configs/versions.json`: `changes`, and `compatibility` if it changes. One short line per change; details belong in docs. Shorten or merge the version's other entries when that keeps the list small. Never edit a released version's entry.
 2. Update every file in `integration_docs/` the change touches (endpoints, schemas, telemetry).
 3. Run all checks (below) and make them pass.
 
@@ -20,6 +20,7 @@ End:
 ```bash
 uv sync                      # install (also the dev tools)
 uv run serve                 # run at http://127.0.0.1:8000, reloads on change
+uv run telemetry-doc         # regenerate integration_docs/TELEMETRY.md from configs/telemetry/
 
 # All CI checks
 uv run codespell && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
@@ -33,8 +34,9 @@ uv run pytest tests/test_health.py::test_health -v   # one test
 
 - Business logic lives in `configs/`. Code is boilerplate that implements configs. No loose constants in code: a value that could change goes in a config.
 - Code reads configs, `.env` and the environment only through `app/core/config.py`. Routers get the loaded config with the `ConfigDep` dependency from `app/core/deps.py`. A test fails if other code reads them directly.
-- A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`. Startup fails on a JSON file under `configs/` without one.
+- A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`, or a place in a folder registered there, such as `configs/telemetry/`. Startup fails on a JSON file under `configs/` without one.
 - A new secret goes in three places: `configs/secrets.json`, the `Secrets` model, and `.env.example`. Tests check they agree. Read a secret with `config.secrets.require(name)`.
+- Server telemetry events are only those in `configs/telemetry/server_events.json`. A server event is added there, with its own data fields, together with the code that emits it, then `uv run telemetry-doc`. `strategy_docs/server_telemetry_draft.json` has drafts. Client screens and events belong to each client's own config; the service checks only their format. Server code emits with `emit()` from `app/services/telemetry/store.py`.
 - Every API call carries `X-API-Version`, the API version the client was built against, checked against `configs/versions.json`, and `X-Client-Version`, the client's own version, only recorded. Released versions stay compatible: a change that would break a released client needs a new endpoint or a version-aware answer, not an edit.
 - No names, logos, texts, bundle ids or namespaces of the source product anywhere. Do not mention source features that were left out.
 - Port code from the source repos by reading it and rewriting it into this architecture. Never copy a file and trim it.

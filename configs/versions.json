@@ -17,9 +17,11 @@
       "status": "development",
       "released_on": null,
       "changes": [
-        "Repo scaffold: FastAPI service, typed config loader validated at startup, configs/secrets.json, CI with spellcheck, lint, format, type check and tests.",
-        "API version check: clients send X-API-Version, the API version they were built against, which the service checks by the rules in this file, and X-Client-Version, their own version, which is only recorded. Responses carry X-Service-API-Version.",
-        "GET /health."
+        "Repo scaffold: FastAPI service, typed config loader, CI.",
+        "API version check: X-API-Version is checked, X-Client-Version is recorded.",
+        "GET /health.",
+        "Telemetry format in configs/telemetry/, documented in integration_docs/TELEMETRY.md. Clients define their own events; the service defines its own.",
+        "POST /telemetry/events: stores events that follow the format, rejects and logs the rest."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

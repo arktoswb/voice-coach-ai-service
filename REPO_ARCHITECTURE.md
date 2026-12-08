@@ -18,10 +18,14 @@ This repo is the DB and API service. It has no frontend: the website and the ana
 - `configs/`. JSON files that configure the project. All business logic lives here. No loose constants in code. A new feature that can use a config gets one. Every file has a typed model in `app/core/config.py`, which is the only code that reads them.
   - `versions.json`. Log of released versions and the version in development, with a description of changes and backwards compatibility rules for each. Released versions stay compatible. Unreleased features need no compatibility. The client passes its version in every API call, and the service answers by the rules at the top of this file.
   - `secrets.json`. Describes each secret. Values live in `.env`.
-  - `system/`. Server, DB, API, session, telemetry, etc.
-    - `server.json`. Host, port, CORS.
+  - `system/`. Server, DB, API, session, etc.
+    - `server.json`. Host, port, log format, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
+  - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
+    - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, where accepted events are stored.
+    - `client_system.json`. Optional fields describing the client's device, OS and browser.
+    - `server_events.json`. The closed list of server events, each with its own data fields. An event is added with the server code that emits it.
   - `providers/`
     - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.
@@ -32,11 +36,13 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
   - `COACH_ARTIFACT_SCHEMA.md`
-  - `TELEMETRY.md`
+  - `TELEMETRY.md`. An intro kept in the file, and a part generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
+  - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
+  - `server_telemetry_draft.json`. A first list of server events. Each moves into `configs/telemetry/server_events.json` when the code that emits it is written.
 - `scripts/`
   - `integration_tests/`
-  - `user_data_migration/`. Update all users' data instead of keeping old formats readable.
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
   - `reports/`
   - `call_agent/`. Run any agent by name.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts.
@@ -49,7 +55,17 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), DB and session setup.
   - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
+    - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
   - `models/`. DB models.
   - `schemas/`. Request and response models shared by several routers.
 - `migrations/`. DB migrations, starting from one clean initial migration.
 - `tests/`. Unit and API tests (pytest), mirroring `app/`.
+
+## Logging
+
+- Logs go to stderr, in the format from `configs/system/server.json`. These repos only write logs. A real project ships them to an error tracker such as Sentry, with a bot that triages the issues.
+- Pick each log level for its case:
+  - A bug that someone must fix logs at ERROR, or raises and fails the request, which also logs at ERROR. Error trackers turn ERROR logs and unhandled exceptions into issues by default, and WARNING only into context. The level stays in code, with a comment saying why: lowering it would hide bugs from the error tracker. Example: a rejected telemetry event.
+  - An expected problem, such as a provider timeout that is retried, takes its level from the config of the feature that logs it. It can be anything from INFO to ERROR: an occasional timeout is noise, while frequent ones need attention, and the right level depends on how often it happens.
+  - Progress and diagnostics log at INFO or DEBUG.
+- Any other level that someone may want to change also goes in a config under `configs/`.

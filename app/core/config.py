@@ -48,7 +48,7 @@ class VersionStatus(StrEnum):
 
 
 def parse_version(text: str) -> tuple[int, int, int] | None:
-    match = SEMVER.match(text)
+    match = SEMVER.fullmatch(text)
     if match is None:
         return None
     major, minor, patch = (int(part) for part in match.groups())
@@ -149,6 +149,7 @@ class ServerConfig(_Model):
     host: str
     port: int = Field(ge=1, le=65535)
     reload: bool
+    log_format: str
     cors_allow_origins: list[str]
     cors_allow_origin_regex: str | None
 
@@ -190,6 +191,176 @@ class ApiConfig(_Model):
     version_check: VersionCheckConfig
 
 
+# configs/telemetry/
+
+
+def _resolve(path: str) -> Path:
+    """A path from a config, made absolute from the repo root when relative."""
+    resolved = Path(path)
+    return resolved if resolved.is_absolute() else REPO_ROOT / resolved
+
+
+class TelemetryEmitter(_Model):
+    name: str
+    description: str
+    is_client: bool
+
+
+class FromClient(StrEnum):
+    REQUIRED = "required"
+    OPTIONAL = "optional"
+    NEVER = "never"
+
+
+class TelemetryEnvelopeField(_Model):
+    name: str
+    type: str
+    # Whether the stored record may hold null. A field the client must send
+    # may still be null in a server event, when a request header is missing.
+    nullable_in_record: bool
+    from_client: FromClient
+    description: str
+
+
+class TelemetryRequestHeaders(_Model):
+    client_system: str
+    session_id: str
+    time_user: str
+
+
+class TelemetryIngest(_Model):
+    max_events_per_request: int = Field(ge=1)
+    store_file: str
+    too_many_events: VersionAnswer
+
+    @property
+    def store_path(self) -> Path:
+        return _resolve(self.store_file)
+
+
+class TelemetryFieldType(StrEnum):
+    STRING = "string"
+    INTEGER = "integer"
+    BOOLEAN = "boolean"
+    ENUM = "enum"
+
+
+class TelemetryField(_Model):
+    type: TelemetryFieldType
+    values: list[str] | None = None
+    max_length: int | None = Field(default=None, ge=1)
+    description: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.max_length is not None and self.type is not TelemetryFieldType.STRING:
+            raise ValueError("only a string field has max_length")
+        is_enum = self.type is TelemetryFieldType.ENUM
+        if is_enum and not self.values:
+            raise ValueError("an enum field needs values")
+        if not is_enum and self.values is not None:
+            raise ValueError("only an enum field has values")
+        return self
+
+
+class TelemetryFieldSet(_Model):
+    """A described set of typed fields."""
+
+    description: str
+    fields: dict[str, TelemetryField]
+
+
+class TelemetryClientEvents(_Model):
+    """Limits on the format of client events, whose names and fields the
+    service does not know."""
+
+    max_fields: int = Field(ge=1)
+    max_string_length: int = Field(ge=1)
+
+
+class TelemetryContract(_Model):
+    """configs/telemetry/contract.json"""
+
+    description: str
+    rules: list[str]
+    name_pattern: str
+    max_string_length: int = Field(ge=1)
+    client_events: TelemetryClientEvents
+    emitters: list[TelemetryEmitter]
+    envelope: list[TelemetryEnvelopeField]
+    request_headers: TelemetryRequestHeaders
+    ingest: TelemetryIngest
+    doc_file: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if sum(not e.is_client for e in self.emitters) != 1:
+            raise ValueError("exactly one emitter is the server (is_client false)")
+        if not any(e.is_client for e in self.emitters):
+            raise ValueError("at least one emitter is a client (is_client true)")
+        return self
+
+    @property
+    def server_emitter(self) -> str:
+        return next(e.name for e in self.emitters if not e.is_client)
+
+    @property
+    def client_emitters(self) -> list[str]:
+        """Names of the emitters that are clients, the values of
+        client_system.client."""
+        return [e.name for e in self.emitters if e.is_client]
+
+    @property
+    def doc_path(self) -> Path:
+        return _resolve(self.doc_file)
+
+
+class TelemetryEventField(TelemetryField):
+    """A field of one server event's data."""
+
+    required: bool
+
+
+class TelemetryServerEvent(_Model):
+    name: str
+    description: str
+    requires_user: bool
+    fields: dict[str, TelemetryEventField]
+
+
+class TelemetryServerEvents(_Model):
+    """configs/telemetry/server_events.json"""
+
+    description: str
+    events: list[TelemetryServerEvent]
+
+
+class TelemetryConfig(_Model):
+    """configs/telemetry/: one model over the folder's files."""
+
+    contract: TelemetryContract
+    client_system: TelemetryFieldSet
+    server_events: TelemetryServerEvents
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if "client" in self.client_system.fields:
+            raise ValueError("'client' is reserved for the client of client_system")
+        pattern = re.compile(self.contract.name_pattern)
+        server = self.server_events
+        names = [e.name for e in server.events]
+        if len(set(names)) != len(names):
+            raise ValueError("server event names must be unique")
+        field_names = [f for e in server.events for f in e.fields]
+        for name in [*names, *field_names]:
+            if not pattern.fullmatch(name):
+                raise ValueError(f"{name!r} does not match name_pattern")
+        return self
+
+    def find_server_event(self, name: str) -> TelemetryServerEvent | None:
+        return next((e for e in self.server_events.events if e.name == name), None)
+
+
 # The whole config
 
 
@@ -199,17 +370,21 @@ class AppConfig(_Model):
     server: ServerConfig
     database: DatabaseConfig
     api: ApiConfig
+    telemetry: TelemetryConfig
     secrets: Secrets
 
 
-# AppConfig field -> (file under configs/, its model). Every JSON file there
-# must be listed.
+# AppConfig field -> (file or folder under configs/, its model). Every JSON file
+# there must be listed, or be inside a listed folder. A folder, written with a
+# trailing slash, is read as one object: each JSON file is a key named after the
+# file, and each subfolder a key holding an object of its files.
 CONFIG_FILES: dict[str, tuple[str, type[_Model]]] = {
     "versions": ("versions.json", VersionsConfig),
     "secrets_info": ("secrets.json", SecretsConfig),
     "server": ("system/server.json", ServerConfig),
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
+    "telemetry": ("telemetry/", TelemetryConfig),
 }
 
 
@@ -220,6 +395,17 @@ def _read_json(path: Path) -> Any:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+
+
+def _read(path: Path) -> Any:
+    """A JSON file, or a folder of them read as one object."""
+    if not path.is_dir():
+        return _read_json(path)
+    return {
+        child.stem if child.is_file() else child.name: _read(child)
+        for child in sorted(path.iterdir())
+        if child.is_dir() or child.suffix == ".json"
+    }
 
 
 def _load_secrets(info: SecretsConfig, env_file: Path | None) -> Secrets:
@@ -247,7 +433,13 @@ def load_config(
     on_disk = {
         p.relative_to(configs_dir).as_posix() for p in configs_dir.rglob("*.json")
     }
-    unregistered = on_disk - {name for name, _ in CONFIG_FILES.values()}
+    registered = [name for name, _ in CONFIG_FILES.values()]
+    unregistered = {
+        path
+        for path in on_disk
+        if path not in registered
+        and not any(n.endswith("/") and path.startswith(n) for n in registered)
+    }
     if unregistered:
         raise ConfigError(
             "Config files without a model in app/core/config.py: "
@@ -256,7 +448,7 @@ def load_config(
     sections: dict[str, Any] = {}
     for field, (name, model) in CONFIG_FILES.items():
         try:
-            sections[field] = model.model_validate(_read_json(configs_dir / name))
+            sections[field] = model.model_validate(_read(configs_dir / name))
         except ValidationError as error:
             raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
     secrets = _load_secrets(sections["secrets_info"], env_file)

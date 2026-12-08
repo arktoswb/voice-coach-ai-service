@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 serve = "app.main:run"
+telemetry-doc = "app.services.telemetry.doc:main"
 
 [dependency-groups]
 dev = [

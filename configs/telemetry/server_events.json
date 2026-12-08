@@ -1,0 +1,4 @@
+{
+  "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own data fields. Server events have no state: the server has no screen.",
+  "events": []
+}

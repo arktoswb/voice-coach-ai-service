@@ -43,6 +43,7 @@ def versions() -> VersionsConfig:
         (None, "api_version_missing"),
         ("", "api_version_missing"),
         ("1.0", "api_version_invalid"),
+        ("0.1.0\n", "api_version_invalid"),
         ("v0.2.0", "api_version_invalid"),
         ("9.9.9", "api_version_unknown"),
         ("0.1.0", None),

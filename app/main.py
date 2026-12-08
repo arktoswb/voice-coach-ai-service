@@ -1,18 +1,29 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import AppConfig, load_config
 from app.core.versioning import VersionCheckMiddleware
-from app.routers import health
+from app.routers import health, telemetry
+from app.services.telemetry.store import TelemetryStore
 
 
-def create_app(config: AppConfig | None = None) -> FastAPI:
-    """Build the app. Loads and validates every config unless one is given."""
+def create_app(
+    config: AppConfig | None = None, telemetry_store: TelemetryStore | None = None
+) -> FastAPI:
+    """Build the app. Loads and validates every config unless one is given, and
+    stores telemetry where the telemetry config says unless a store is given."""
     config = config or load_config()
+    # Does nothing when logging is already set up, as under pytest.
+    logging.basicConfig(level=logging.INFO, format=config.server.log_format)
     check = config.api.version_check
 
     app = FastAPI(title=config.server.title, version=config.versions.current.version)
     app.state.config = config
+    app.state.telemetry_store = telemetry_store or TelemetryStore(
+        config.telemetry.contract.ingest.store_path
+    )
 
     # Starlette runs the last added middleware first: CORS answers preflight
     # requests before the version check sees them.
@@ -28,6 +39,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     )
 
     app.include_router(health.router, tags=["health"])
+    app.include_router(telemetry.router, tags=["telemetry"])
     return app
 
 

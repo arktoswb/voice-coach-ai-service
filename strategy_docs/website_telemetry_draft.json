@@ -1,0 +1,426 @@
+{
+  "description": "Draft of the website's own telemetry list, written while defining the telemetry format. Screens list the fields that describe their state; each event lists its data fields. The website repo moves it into its own config. Not read by the service.",
+  "screens": {
+    "artifact": {
+      "description": "One open artifact: its steps, the remake box and the AI permission switch.",
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id."
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact."
+        },
+        "ai_can_read": {
+          "type": "boolean",
+          "description": "Whether AI may read the artifact when it creates or remakes another one."
+        },
+        "shuffle": {
+          "type": "boolean",
+          "description": "Playlist setting: play the steps in shuffled order."
+        },
+        "random": {
+          "type": "boolean",
+          "description": "Playlist setting: pick each next step at random."
+        },
+        "repeat": {
+          "type": "boolean",
+          "description": "Playlist setting: start again after the last step."
+        }
+      }
+    },
+    "artifact_edit": {
+      "description": "Manual edit of an artifact's title, steps and settings.",
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id."
+        }
+      }
+    },
+    "artifact_list": {
+      "description": "The user's artifacts. When empty, it shows the example prompts.",
+      "fields": {
+        "artifact_count": {
+          "type": "integer",
+          "description": "Number of artifacts in the list."
+        }
+      }
+    },
+    "contact_message": {
+      "description": "The contact message form.",
+      "fields": {}
+    },
+    "create": {
+      "description": "The box where the user describes a new artifact for AI to create.",
+      "fields": {}
+    },
+    "feature_request": {
+      "description": "The feature request form.",
+      "fields": {}
+    },
+    "login": {
+      "description": "Pick an existing user or type a name to register.",
+      "fields": {}
+    },
+    "player": {
+      "description": "The coach player.",
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id."
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact."
+        },
+        "step_index": {
+          "type": "integer",
+          "description": "Index of the current step, from 0."
+        },
+        "player_state": {
+          "type": "enum",
+          "values": [
+            "playing",
+            "paused"
+          ],
+          "description": "Whether the coach player is playing or paused."
+        },
+        "shuffle": {
+          "type": "boolean",
+          "description": "Playlist setting: play the steps in shuffled order."
+        },
+        "random": {
+          "type": "boolean",
+          "description": "Playlist setting: pick each next step at random."
+        },
+        "repeat": {
+          "type": "boolean",
+          "description": "Playlist setting: start again after the last step."
+        }
+      }
+    },
+    "session_log": {
+      "description": "The list of finished coach sessions.",
+      "fields": {
+        "session_count": {
+          "type": "integer",
+          "description": "Number of sessions in the list."
+        }
+      }
+    },
+    "settings": {
+      "description": "Theme picker and coach voice picker.",
+      "fields": {
+        "theme": {
+          "type": "string",
+          "description": "A color theme's id."
+        },
+        "voice_id": {
+          "type": "string",
+          "description": "A coach voice's id from the voice catalog."
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "name": "app_opened",
+      "description": "The client started, or a web client's page loaded or was refreshed.",
+      "requires_user": false,
+      "state_before": null,
+      "state_after": {
+        "screens": "any",
+        "required": []
+      },
+      "fields": {
+        "restored": {
+          "type": "boolean",
+          "description": "Whether the client returned to the screen the user was on before.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "screen_viewed",
+      "description": "The user moved from one screen to another.",
+      "requires_user": false,
+      "state_before": {
+        "screens": "any",
+        "required": []
+      },
+      "state_after": {
+        "screens": "any",
+        "required": []
+      },
+      "fields": {}
+    },
+    {
+      "name": "client_error",
+      "description": "The client hit an error it showed to the user or recovered from.",
+      "requires_user": false,
+      "state_before": {
+        "screens": "any",
+        "required": []
+      },
+      "state_after": null,
+      "fields": {
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": true
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "voice_previewed",
+      "description": "The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "settings"
+        ],
+        "required": [
+          "voice_id"
+        ]
+      },
+      "state_after": null,
+      "fields": {
+        "voice_id": {
+          "type": "string",
+          "description": "A coach voice's id from the voice catalog.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "example_prompt_picked",
+      "description": "The user picked an example prompt, which opens the create box filled with it.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "artifact_list"
+        ],
+        "required": []
+      },
+      "state_after": {
+        "screens": [
+          "create"
+        ],
+        "required": []
+      },
+      "fields": {
+        "example_prompt_id": {
+          "type": "string",
+          "description": "An example prompt's id from the content config.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "player_started",
+      "description": "The user started the coach player on an artifact. state_before holds the playlist settings it starts with.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "artifact"
+        ],
+        "required": [
+          "shuffle",
+          "random",
+          "repeat"
+        ]
+      },
+      "state_after": {
+        "screens": [
+          "player"
+        ],
+        "required": []
+      },
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "player_command",
+      "description": "The player took a command, from a button or by voice. heard_text is what was heard for a voice command.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "player"
+        ],
+        "required": [
+          "player_state",
+          "step_index"
+        ]
+      },
+      "state_after": {
+        "screens": [
+          "player"
+        ],
+        "required": [
+          "player_state",
+          "step_index"
+        ]
+      },
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "command": {
+          "type": "enum",
+          "values": [
+            "pause",
+            "resume",
+            "repeat",
+            "next",
+            "done",
+            "extra",
+            "exit"
+          ],
+          "description": "A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.",
+          "required": true
+        },
+        "input": {
+          "type": "enum",
+          "values": [
+            "button",
+            "voice"
+          ],
+          "description": "How the user gave a command.",
+          "required": true
+        },
+        "heard_text": {
+          "type": "string",
+          "max_length": 500,
+          "description": "What speech recognition heard.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "voice_command_unmatched",
+      "description": "Speech recognition heard something in the player that matched no command.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "player"
+        ],
+        "required": [
+          "player_state",
+          "step_index"
+        ]
+      },
+      "state_after": null,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "heard_text": {
+          "type": "string",
+          "max_length": 500,
+          "description": "What speech recognition heard.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "player_issue",
+      "description": "Voice stopped working in the player: no microphone permission, no speech recognition, or no coach audio.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "player"
+        ],
+        "required": []
+      },
+      "state_after": null,
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "issue": {
+          "type": "enum",
+          "values": [
+            "microphone_denied",
+            "speech_recognition_unsupported",
+            "audio_autoplay_blocked",
+            "speech_audio_failed"
+          ],
+          "description": "A problem that stops voice from working in the player. The buttons keep working.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "player_finished",
+      "description": "A coach session ended, at the last step or because the user left the player.",
+      "requires_user": true,
+      "state_before": {
+        "screens": [
+          "player"
+        ],
+        "required": [
+          "step_index"
+        ]
+      },
+      "state_after": {
+        "screens": "any",
+        "required": []
+      },
+      "fields": {
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "finish_reason": {
+          "type": "enum",
+          "values": [
+            "completed",
+            "exited"
+          ],
+          "description": "Whether the coach session reached the end or the user left it.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "steps_done": {
+          "type": "integer",
+          "description": "Number of steps finished in a coach session.",
+          "required": true
+        },
+        "step_count": {
+          "type": "integer",
+          "description": "Number of steps in the artifact.",
+          "required": true
+        }
+      }
+    }
+  ]
+}
