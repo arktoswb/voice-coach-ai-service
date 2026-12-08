@@ -61,7 +61,12 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
     body = tool.get("/api/agents").json()
     agent = body["agents"]["provider_check"]
     assert agent["effort"] == "low"
-    assert "provider_check_effort:high_effort" in agent["variants"]
+    [experiment] = agent["experiments"]
+    assert experiment == {
+        "id": "provider_check_effort",
+        "enabled": False,
+        "variants": ["high_effort"],
+    }
     assert "question" in agent["input_schema"]["properties"]
     assert body["examples"]["provider_check"]["question"]
     [provider] = body["providers"]
@@ -70,17 +75,19 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
 
 
 def test_call_succeeds_and_is_logged(tool: TestClient, config: AppConfig) -> None:
-    response = _call(tool, input=QUESTION, variant="provider_check_effort:high_effort")
+    response = _call(tool, input=QUESTION, experiment="provider_check_effort")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "succeeded"
     assert body["output"] == {"answer": "Because."}
-    assert body["variant"] == "high_effort"
+    assert body["variant"] == "control"
+    assert [v["variant"] for v in body["variants"]] == ["high_effort"]
     assert body["model_input"]["user"] == "Why?"
     assert body["model_input"]["settings"]["max_output_tokens"] > 0
-    [call] = _calls(config)
-    assert call.id == body["call_id"]
-    assert call.source == AgentCallSource.SCRIPT
+    control, variant = _calls(config)
+    assert control.id == body["call_id"]
+    assert variant.control_call_id == control.id
+    assert {control.source, variant.source} == {AgentCallSource.SCRIPT}
 
 
 def test_typed_key_is_used_for_the_call(
@@ -106,12 +113,11 @@ def test_failed_call_answers_with_the_logged_error(
     [
         ({"agent": "nobody", "input": {}}, 404),
         ({"input": {"q": 1}}, 422),
-        ({"input": QUESTION, "variant": "no-colon"}, 422),
-        ({"input": QUESTION, "variant": "provider_check_effort:nope"}, 404),
+        ({"input": QUESTION, "experiment": "nope"}, 404),
         ({"input": QUESTION, "api_keys": {"anthropic": "k"}}, 422),
         ({"input": QUESTION, "user_id": 999}, 422),
     ],
-    ids=["agent", "input", "variant-format", "variant", "provider-key", "user"],
+    ids=["agent", "input", "experiment", "provider-key", "user"],
 )
 def test_bad_requests(tool: TestClient, body: dict[str, Any], status: int) -> None:
     assert _call(tool, **body).status_code == status

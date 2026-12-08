@@ -26,6 +26,7 @@ def upgrade() -> None:
         sa.Column("agent", sa.String(), nullable=False),
         sa.Column("experiment", sa.String(), nullable=True),
         sa.Column("variant", sa.String(), nullable=True),
+        sa.Column("control_call_id", sa.Integer(), nullable=True),
         sa.Column("prompt_variant", sa.String(), nullable=True),
         sa.Column("route", sa.String(), nullable=False),
         sa.Column("provider", sa.String(), nullable=False),
@@ -40,11 +41,15 @@ def upgrade() -> None:
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("source", sa.String(), nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["control_call_id"], ["agent_calls.id"], ondelete="CASCADE"
+        ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     with op.batch_alter_table("agent_calls") as batch_op:
         batch_op.create_index("ix_agent_calls_agent", ["agent"])
+        batch_op.create_index("ix_agent_calls_control_call_id", ["control_call_id"])
         batch_op.create_index("ix_agent_calls_experiment", ["experiment"])
         batch_op.create_index("ix_agent_calls_status", ["status"])
         batch_op.create_index("ix_agent_calls_user_id", ["user_id"])

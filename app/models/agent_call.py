@@ -39,13 +39,21 @@ class AgentCall(Base):
     # The agent's name, as in the registry and its agent config.
     agent: Mapped[str] = mapped_column(String, index=True)
 
-    # Experiment fields: all null when the agent had no enabled experiment.
-    # The experiment's id in the experiments config. A call is in at most one,
+    # Experiment fields: all null when no experiment ran. With an experiment,
+    # one run of the agent is a control call, whose answer the caller got, and
+    # one call per variant on the same input, made after the control and only
+    # logged. A/B Agent Logs compares each variant call with its control call.
+    # The experiment's id in the experiments config. A run is in at most one,
     # since an agent has at most one enabled experiment.
     experiment: Mapped[str | None] = mapped_column(String, index=True)
-    # The id of the variant of that experiment the call was assigned, from the
-    # experiments config. A/B Agent Logs compares the variants of an experiment.
+    # "control" for the control call, else the variant's id in the experiments
+    # config.
     variant: Mapped[str | None] = mapped_column(String)
+    # For a variant call, the control call it was compared with. Null for the
+    # control call and for calls without an experiment.
+    control_call_id: Mapped[int | None] = mapped_column(
+        ForeignKey("agent_calls.id", ondelete="CASCADE"), index=True
+    )
     # Which prompt templates built model_input: the name of one of the agent
     # config's prompt_variants, as the variant chose it. Null when the agent's
     # own system_prompt and user_prompt were used: no experiment, the control,

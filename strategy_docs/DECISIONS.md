@@ -29,7 +29,8 @@ The app migrates the DB to the latest schema when it starts, so a new install an
 
 - An agent declares an effort (low, medium, high) in its config, and `configs/providers/routes.json` names the route for each. A route is picked by name: changing a model is a config edit, and an experiment shows whether it was better.
 - Every route spells out the settings sent with each call: reasoning effort, output token limit and temperature, null when the model does not take one. No provider default applies unseen, and each logged call copies the route's model and settings, so the log stays true after the config changes.
-- An experiment variant changes the route, the prompt, or both. A call made for a user always gets the same variant, from a hash of the experiment id and user id, so a user does not switch variants between calls.
+- An experiment does not split traffic. Every call of the agent runs the control, the agent as configured, and the caller gets its answer. Then each variant, which changes the route, the prompt or both, runs on the same input and is only logged, linked to the control call. Comparing answers to the same input needs fewer calls than comparing two groups of users, and users never get an untested variant.
+- Variants run after the control has finished, one at a time, so they do not compete with it for the provider's rate limits. The service runs them in a background thread so the user does not wait; scripts and the web tool wait to show them. A server stopped mid-run loses the variant calls not yet made.
 - Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
 - One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.
 - The provider returns text and the core validates it, so tests with a fake provider check the same path as real calls.

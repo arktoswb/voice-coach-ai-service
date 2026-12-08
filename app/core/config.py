@@ -517,15 +517,26 @@ class RoutesConfig(_Model):
         return route
 
 
-SHARES_TOTAL = 100
+# The variant name logged for the control call: the agent as configured.
+CONTROL_VARIANT = "control"
 
 
 class Variant(_Model):
+    """Runs after the control on the same input, changing the route, the
+    prompt, or both."""
+
     id: str
     description: str
-    share: int = Field(ge=0, le=SHARES_TOTAL)
     route: str | None
     prompt_variant: str | None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.id == CONTROL_VARIANT:
+            raise ValueError(f"variant id {CONTROL_VARIANT!r} is reserved")
+        if self.route is None and self.prompt_variant is None:
+            raise ValueError(f"variant {self.id} changes nothing: same as control")
+        return self
 
 
 class Experiment(_Model):
@@ -533,19 +544,14 @@ class Experiment(_Model):
     description: str
     agent: str
     enabled: bool
-    variants: list[Variant] = Field(min_length=2)
+    variants: list[Variant] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         ids = [v.id for v in self.variants]
         if len(set(ids)) != len(ids):
             raise ValueError(f"experiment {self.id}: variant ids must be unique")
-        if sum(v.share for v in self.variants) != SHARES_TOTAL:
-            raise ValueError(f"experiment {self.id}: shares must add up to 100")
         return self
-
-    def find_variant(self, variant_id: str) -> Variant | None:
-        return next((v for v in self.variants if v.id == variant_id), None)
 
 
 class ExperimentsConfig(_Model):

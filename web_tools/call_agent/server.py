@@ -1,5 +1,6 @@
 """A local page to run any registered agent: pick it, give its input as JSON,
-optionally a variant, a user id and a provider key, and read the logged call.
+optionally an experiment, a user id and a provider key, and read the logged
+control call with its experiment variant calls.
 
     uv run python web_tools/call_agent/server.py
 
@@ -27,7 +28,6 @@ from app.services.agents.manual_calls import (
     call_and_describe,
     describe_agents,
     describe_providers,
-    parse_variant,
     with_api_key,
 )
 from app.services.agents.providers import Providers, make_providers
@@ -40,7 +40,8 @@ EXAMPLES = REPO_ROOT / "scripts" / "call_agent" / "examples"
 class CallBody(BaseModel):
     agent: str
     input: dict[str, Any]
-    variant: str | None = None
+    # An experiment to run, even when disabled. None runs the enabled one.
+    experiment: str | None = None
     user_id: int | None = None
     # Provider name to key. An empty key falls back to the one in .env.
     api_keys: dict[str, str] = Field(default_factory=dict)
@@ -101,7 +102,7 @@ def create_tool_app(
                     body.agent,
                     body.input,
                     user_id=body.user_id,
-                    forced_variant=parse_variant(body.variant),
+                    experiment_id=body.experiment,
                 )
         except AgentNotFoundError as error:
             raise HTTPException(404, str(error)) from error

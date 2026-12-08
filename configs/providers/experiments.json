@@ -1,10 +1,10 @@
 {
-  "description": "A/B tests of agents. A variant changes the route, the prompt, or both. Every call of an agent with an enabled experiment is assigned one variant, and the agent call log records the experiment and variant.",
+  "description": "A/B tests of agents. Every call of an agent with an enabled experiment runs the control, the agent as configured, and the caller gets its answer. Then each variant runs on the same input, only to be logged for comparison: the agent call log links each variant call to its control call.",
   "rules": [
     "agent names a config in configs/agents/. At most one enabled experiment per agent.",
-    "A variant may name a route from routes.json, a prompt_variant from the agent's config, both, or neither (the control: the agent as configured).",
-    "share is the percent of calls the variant gets. Shares of an experiment add up to 100.",
-    "A call made for a user always gets the same variant of an experiment. A call without a user gets a random one.",
+    "A variant names a route from routes.json, a prompt_variant from the agent's config, or both. A variant that changes nothing is refused. The id control is reserved for the control call.",
+    "Variants run after the control has finished, one at a time, so they do not compete with it for the provider's rate limits.",
+    "Every variant multiplies the cost of each call of the agent. Disable an experiment once it has enough calls.",
     "Ids are never reused: a changed test gets a new id, so its logs do not mix with the old one."
   ],
   "experiments": [
@@ -15,16 +15,8 @@
       "enabled": false,
       "variants": [
         {
-          "id": "control",
-          "description": "The agent as configured.",
-          "share": 50,
-          "route": null,
-          "prompt_variant": null
-        },
-        {
           "id": "high_effort",
           "description": "The high effort route.",
-          "share": 50,
           "route": "openai_high",
           "prompt_variant": null
         }

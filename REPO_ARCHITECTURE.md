@@ -49,7 +49,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `reports/`
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
-  - `call_agent/`. Pick an agent, give its input, a variant, a user id and a provider key, and read the logged call.
+  - `call_agent/`. Pick an agent, give its input, an experiment, a user id and a provider key, and read the logged control call and variant calls.
 - `danger_zone/`
   - `DB_SQL_GUIDE.md`
   - `CURL_GUIDE.md`

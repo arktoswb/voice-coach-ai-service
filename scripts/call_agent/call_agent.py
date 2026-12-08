@@ -6,12 +6,14 @@
         @scripts/call_agent/examples/provider_check.json
     uv run python scripts/call_agent/call_agent.py provider_check \\
         @scripts/call_agent/examples/provider_check.json \\
-        --variant provider_check_effort:high_effort
+        --experiment provider_check_effort
 
 The call goes through the agent core like any other: it uses the routes and
 experiments configs and is logged in the agent_calls table with source "script".
---variant runs one experiment variant, even of a disabled experiment. Prints the
-logged call. Exits 1 when the call fails, 2 on a bad agent name or input.
+If the agent has an enabled experiment, its variants run after the control, and
+the script waits for them. --experiment runs that experiment instead, even when
+it is disabled. Prints the logged control call with its variant calls. Exits 1
+when the control call fails, 2 on a bad agent name, experiment or input.
 web_tools/call_agent/ does the same from a page.
 """
 
@@ -31,7 +33,6 @@ from app.services.agents.core import AgentNotFoundError
 from app.services.agents.manual_calls import (
     call_and_describe,
     describe_agents,
-    parse_variant,
 )
 from app.services.agents.providers import Providers, make_providers
 
@@ -55,7 +56,9 @@ def main(
     parser.add_argument("agent", nargs="?", help="registered agent name")
     parser.add_argument("input", nargs="?", help="JSON input, or @path to a file")
     parser.add_argument("--list", action="store_true", help="list the agents")
-    parser.add_argument("--variant", help="EXPERIMENT:VARIANT to run")
+    parser.add_argument(
+        "--experiment", help="experiment id to run, even when it is disabled"
+    )
     parser.add_argument("--user-id", type=int, help="log the call for this user")
     args = parser.parse_args(argv)
 
@@ -76,7 +79,7 @@ def main(
                 args.agent,
                 _parse_input(args.input),
                 user_id=args.user_id,
-                forced_variant=parse_variant(args.variant),
+                experiment_id=args.experiment,
             )
     except (AgentNotFoundError, ValidationError, ValueError) as error:
         # json.JSONDecodeError and UnknownUserError are ValueErrors too.

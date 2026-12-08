@@ -1,5 +1,4 @@
 import json
-from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -22,9 +21,8 @@ from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
 from app.services.agents.core import (
     AgentCallError,
     AgentNotFoundError,
-    ForcedVariant,
     UnknownUserError,
-    assign_variant,
+    VariantRuns,
     run_agent,
 )
 from app.services.agents.providers import (
@@ -92,14 +90,10 @@ def _add_prompt_variant(configs_copy: Path, config: AppConfig) -> AppConfig:
     )
 
     def add_variant(data: Any) -> None:
-        variants = _experiment(data)["variants"]
-        variants[0]["share"] = 50
-        variants[1]["share"] = 25
-        variants.append(
+        _experiment(data)["variants"].append(
             {
                 "id": "test_prompt",
                 "description": "Uses test_prompt.",
-                "share": 25,
                 "route": None,
                 "prompt_variant": "test_prompt",
             }
@@ -146,16 +140,24 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
 @pytest.mark.parametrize(
     ("file", "change"),
     [
-        ("experiments.json", lambda d: _experiment(d)["variants"][0].update(share=0)),
         (
             "experiments.json",
-            lambda d: _experiment(d)["variants"][1].update(route="anthropic_low"),
+            lambda d: _experiment(d)["variants"][0].update(route=None),
         ),
-        ("experiments.json", lambda d: _experiment(d)["variants"][1].update(route="x")),
         (
             "experiments.json",
-            lambda d: _experiment(d)["variants"][1].update(prompt_variant="x"),
+            lambda d: _experiment(d)["variants"][0].update(route="anthropic_low"),
         ),
+        ("experiments.json", lambda d: _experiment(d)["variants"][0].update(route="x")),
+        (
+            "experiments.json",
+            lambda d: _experiment(d)["variants"][0].update(prompt_variant="x"),
+        ),
+        (
+            "experiments.json",
+            lambda d: _experiment(d)["variants"][0].update(id="control"),
+        ),
+        ("experiments.json", lambda d: _experiment(d).update(variants=[])),
         ("experiments.json", lambda d: _experiment(d).update(agent="nobody")),
         (
             "experiments.json",
@@ -183,10 +185,12 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
         ),
     ],
     ids=[
-        "shares",
+        "variant-changes-nothing",
         "placeholder-route",
         "unknown-route",
         "unknown-prompt-variant",
+        "control-id",
+        "no-variants",
         "unknown-agent",
         "duplicate-id",
         "two-enabled",
@@ -344,44 +348,109 @@ def test_unknown_user_is_rejected_before_the_provider_call(
 # Experiments
 
 
-def test_variant_route_and_prompt_are_used(
+def test_no_experiment_makes_one_call(
+    db: Session, config: AppConfig, fake: FakeProvider
+) -> None:
+    result = run_agent(db, config, {"openai": fake}, "provider_check", QUESTION)
+    assert (result.experiment, result.variants_thread) == (None, None)
+    [call] = _calls(db)
+    assert (call.experiment, call.variant, call.control_call_id) == (None, None, None)
+
+
+def test_variants_run_after_the_control_and_are_linked(
     db: Session, config: AppConfig, configs_copy: Path, fake: FakeProvider
 ) -> None:
-    edited = _add_prompt_variant(configs_copy, config)
-    providers = {"openai": fake}
-    high = run_agent(
+    edited = _config_with(configs_copy, config, _enable)
+    edited = _add_prompt_variant(configs_copy, edited)
+    result = run_agent(
         db,
         edited,
-        providers,
+        {"openai": fake},
         "provider_check",
         QUESTION,
-        forced_variant=ForcedVariant("provider_check_effort", "high_effort"),
+        variant_runs=VariantRuns.WAIT,
     )
-    prompted = run_agent(
-        db,
-        edited,
-        providers,
-        "provider_check",
-        QUESTION,
-        forced_variant=ForcedVariant("provider_check_effort", "test_prompt"),
+
+    routes = edited.providers.routes.routes
+    control_req, high_req, prompt_req = fake.requests
+    assert control_req.reasoning_effort == routes["openai_low"].reasoning_effort
+    assert (
+        control_req.system_prompt == edited.agents.root["provider_check"].system_prompt
     )
-    agent = edited.agents.root["provider_check"]
-    assert high.variant == "high_effort"
-    high_route = edited.providers.routes.routes["openai_high"]
-    assert fake.requests[0].reasoning_effort == high_route.reasoning_effort
-    assert fake.requests[0].max_output_tokens == high_route.max_output_tokens
-    assert fake.requests[0].system_prompt == agent.system_prompt
-    assert prompted.variant == "test_prompt"
-    assert fake.requests[1].system_prompt == TEST_PROMPT["system_prompt"]
-    assert fake.requests[1].user_prompt == "Why?"
-    calls = _calls(db)
-    assert [(c.experiment, c.variant, c.route, c.prompt_variant) for c in calls] == [
-        ("provider_check_effort", "high_effort", "openai_high", None),
-        ("provider_check_effort", "test_prompt", "openai_low", "test_prompt"),
+    assert high_req.reasoning_effort == routes["openai_high"].reasoning_effort
+    assert high_req.max_output_tokens == routes["openai_high"].max_output_tokens
+    assert prompt_req.system_prompt == TEST_PROMPT["system_prompt"]
+    assert prompt_req.user_prompt == "Why?"
+
+    control, high, prompted = _calls(db)
+    assert result.call_id == control.id
+    assert result.experiment == "provider_check_effort"
+    rows = [
+        (c.experiment, c.variant, c.control_call_id, c.route, c.prompt_variant)
+        for c in (control, high, prompted)
     ]
+    assert rows == [
+        ("provider_check_effort", "control", None, "openai_low", None),
+        ("provider_check_effort", "high_effort", control.id, "openai_high", None),
+        (
+            "provider_check_effort",
+            "test_prompt",
+            control.id,
+            "openai_low",
+            "test_prompt",
+        ),
+    ]
+    assert {c.input for c in (control, high, prompted)} == {control.input}
 
 
-def test_unknown_forced_variant_fails(
+def test_variants_run_in_the_background_by_default(
+    db: Session, config: AppConfig, configs_copy: Path, fake: FakeProvider
+) -> None:
+    edited = _config_with(configs_copy, config, _enable)
+    result = run_agent(db, edited, {"openai": fake}, "provider_check", QUESTION)
+    assert result.variants_thread is not None
+    result.variants_thread.join(timeout=10)
+    control, high = _calls(db)
+    assert (high.variant, high.control_call_id) == ("high_effort", control.id)
+
+
+def test_variants_run_when_the_control_fails(
+    db: Session, config: AppConfig, configs_copy: Path
+) -> None:
+    edited = _config_with(configs_copy, config, _enable)
+    failing = FakeProvider()
+    failing.error = ProviderError("down")
+    with pytest.raises(AgentCallError) as caught:
+        run_agent(
+            db,
+            edited,
+            {"openai": failing},
+            "provider_check",
+            QUESTION,
+            variant_runs=VariantRuns.WAIT,
+        )
+    control, high = _calls(db)
+    assert caught.value.call_id == control.id
+    assert high.control_call_id == control.id
+    assert len(failing.requests) == 2
+
+
+def test_a_disabled_experiment_runs_when_named(
+    db: Session, config: AppConfig, fake: FakeProvider
+) -> None:
+    run_agent(
+        db,
+        config,
+        {"openai": fake},
+        "provider_check",
+        QUESTION,
+        experiment_id="provider_check_effort",
+        variant_runs=VariantRuns.WAIT,
+    )
+    assert [c.variant for c in _calls(db)] == ["control", "high_effort"]
+
+
+def test_unknown_experiment_fails_before_any_call(
     db: Session, config: AppConfig, fake: FakeProvider
 ) -> None:
     with pytest.raises(AgentNotFoundError):
@@ -391,30 +460,9 @@ def test_unknown_forced_variant_fails(
             {"openai": fake},
             "provider_check",
             QUESTION,
-            forced_variant=ForcedVariant("provider_check_effort", "nope"),
+            experiment_id="nope",
         )
-
-
-def test_disabled_experiment_assigns_nothing(config: AppConfig) -> None:
-    experiments = config.providers.experiments
-    assert assign_variant(experiments, "provider_check", "1") is None
-
-
-def test_assignment_follows_shares_and_sticks_per_user(
-    configs_copy: Path, config: AppConfig
-) -> None:
-    experiments = _config_with(configs_copy, config, _enable).providers.experiments
-    picks = {}
-    for user in range(2000):
-        assigned = assign_variant(experiments, "provider_check", str(user))
-        assert assigned is not None
-        picks[user] = assigned[1].id
-    counts = Counter(picks.values())
-    assert 850 < counts["control"] < 1150
-    assert 850 < counts["high_effort"] < 1150
-    for user in range(50):
-        again = assign_variant(experiments, "provider_check", str(user))
-        assert again is not None and again[1].id == picks[user]
+    assert fake.requests == []
 
 
 # scripts/call_agent
@@ -432,8 +480,8 @@ def test_call_agent_script(
         [
             "provider_check",
             f"@{example}",
-            "--variant",
-            "provider_check_effort:high_effort",
+            "--experiment",
+            "provider_check_effort",
         ],
         config,
         {"openai": fake},
@@ -441,15 +489,18 @@ def test_call_agent_script(
     assert code == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["output"] == {"answer": "Because."}
-    assert printed["variant"] == "high_effort"
-    [call] = _calls(db)
-    assert call.source == AgentCallSource.SCRIPT
+    assert printed["variant"] == "control"
+    assert [v["variant"] for v in printed["variants"]] == ["high_effort"]
+    assert printed["variants"][0]["output"] == {"answer": "Because."}
+    assert {c.source for c in _calls(db)} == {AgentCallSource.SCRIPT}
 
     fake.error = ProviderError("down")
     assert script.main(["provider_check", '{"question": "x"}'], config, {}) == 1
     assert script.main(["nobody", "{}"], config, {"openai": fake}) == 2
     unknown_user = ["provider_check", '{"question": "x"}', "--user-id", "999"]
     assert script.main(unknown_user, config, {"openai": fake}) == 2
+    no_experiment = ["provider_check", '{"question": "x"}', "--experiment", "nope"]
+    assert script.main(no_experiment, config, {"openai": fake}) == 2
 
 
 def test_every_agent_has_a_call_agent_example() -> None:

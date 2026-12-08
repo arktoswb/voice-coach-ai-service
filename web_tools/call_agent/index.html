@@ -69,8 +69,8 @@
       </div>
       <div class="msg" id="input-msg"></div>
 
-      <label for="variant">Variant <span class="hint">runs one experiment variant, even of a disabled experiment</span></label>
-      <select id="variant"></select>
+      <label for="experiment">Experiment <span class="hint">variants run after the control, on the same input</span></label>
+      <select id="experiment"></select>
 
       <label for="user">User id <span class="hint">optional; logs the call for this user</span></label>
       <input id="user" type="number" min="1" step="1">
@@ -122,8 +122,12 @@ function selectAgent() {
     .map(([name, value]) => `${name} ${value === null ? "not sent" : value}`).join(", ");
   $("agent-desc").textContent =
     `${agent.description} Effort ${agent.effort}, route ${agent.route}: ${agent.model}, ${settings}.`;
-  $("variant").innerHTML = '<option value="">None: the agent as configured, or its enabled experiment</option>' +
-    agent.variants.map((v) => `<option>${escapeHtml(v)}</option>`).join("");
+  const enabled = agent.experiments.find((e) => e.enabled);
+  const describe = (e) => `${e.id}${e.enabled ? " (enabled)" : ""}: ${e.variants.join(", ")}`;
+  $("experiment").innerHTML =
+    `<option value="">${enabled ? `The enabled one, ${escapeHtml(enabled.id)}` : "None: no experiment is enabled"}</option>` +
+    agent.experiments.filter((e) => !e.enabled)
+      .map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(describe(e))}</option>`).join("");
   loadExample();
 }
 
@@ -154,23 +158,32 @@ function renderKeys() {
   }
 }
 
-function renderResult(call) {
+function renderCall(call, title) {
   const ok = call.status === "succeeded";
   const field = (name, value) => value === null || value === undefined ? "" : `<span><b>${name}</b> ${escapeHtml(String(value))}</span>`;
   const tokens = call.tokens_input === null ? null : `${call.tokens_input} in, ${call.tokens_output} out`;
-  $("result").innerHTML = `
+  return `
+    <h1 style="margin-top:8px">${escapeHtml(title)}</h1>
     <div class="summary">
       <span class="badge ${ok ? "ok" : "fail"}">${escapeHtml(call.status)}</span>
       ${field("call", call.call_id)} ${field("model", call.model)} ${field("route", call.route)}
-      ${field("variant", call.experiment && `${call.experiment}:${call.variant}`)}
+      ${field("prompt variant", call.prompt_variant)}
       ${field("latency", `${call.latency_ms} ms`)} ${field("tokens", tokens)}
     </div>
     ${ok ? block("Output", call.output) : block("Error", call.error || "")}
     ${!ok && call.raw_output ? block("Raw output", call.raw_output) : ""}
     ${block("Model input: system", call.model_input.system)}
     ${block("Model input: user", call.model_input.user)}
-    ${block("Model input: settings", call.model_input.settings)}
-    ${block("Whole call", call)}`;
+    ${block("Model input: settings", call.model_input.settings)}`;
+}
+
+function renderResult(result) {
+  const { variants, ...control } = result;
+  const title = control.experiment ? `Control, experiment ${control.experiment}` : "Call";
+  $("result").innerHTML = renderCall(control, title) +
+    variants.map((v) => `<hr style="border:0;border-top:1px solid var(--border);margin:20px 0">` +
+      renderCall(v, `Variant ${v.variant}`)).join("") +
+    block("Whole result", result);
 }
 
 async function run(event) {
@@ -188,7 +201,7 @@ async function run(event) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        agent: $("agent").value, input, variant: $("variant").value || null,
+        agent: $("agent").value, input, experiment: $("experiment").value || null,
         user_id: user ? Number(user) : null, api_keys: apiKeys,
       }),
     });
