@@ -141,8 +141,11 @@ def run_agent(
         route=route_name,
         provider=route.provider,
         model=route.model,
+        reasoning_effort=route.reasoning_effort,
+        max_output_tokens=route.max_output_tokens,
+        temperature=route.temperature,
         input=parsed_input.model_dump_json(),
-        prompt=json.dumps({"system": prompt.system, "user": prompt.user}),
+        model_input=json.dumps({"system": prompt.system, "user": prompt.user}),
         source=source,
         user_id=user_id,
     )
@@ -156,6 +159,8 @@ def run_agent(
             ProviderRequest(
                 model=route.model,
                 reasoning_effort=route.reasoning_effort,
+                max_output_tokens=route.max_output_tokens,
+                temperature=route.temperature,
                 system_prompt=prompt.system,
                 user_prompt=prompt.user,
                 output_schema=spec.output_model,

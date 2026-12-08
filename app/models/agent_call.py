@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
@@ -46,19 +46,24 @@ class AgentCall(Base):
     # The id of the variant of that experiment the call was assigned, such as
     # "control" or "terse". Compared against each other in A/B Agent Logs.
     variant: Mapped[str | None] = mapped_column(String)
-    # The prompt variant the variant used, from the agent config's
-    # prompt_variants. Null when the agent's own prompts were used, including
-    # in a variant that changes only the route.
+    # Which prompt templates built model_input: the name of one of the agent
+    # config's prompt_variants, as the variant chose it. Null when the agent's
+    # own system_prompt and user_prompt were used: no experiment, the control,
+    # or a variant that changes only the route.
     prompt_variant: Mapped[str | None] = mapped_column(String)
 
-    # Where the call went. route is the name of the entry in the routes config
-    # that was used: the variant's route if it names one, otherwise the route
-    # for the agent's effort, such as "openai_low". provider and model copy that
-    # route's values at call time, so the log stays true after the config
-    # changes which model a route uses.
+    # Where the call went and with which settings. route is the name of the
+    # entry in the routes config that was used: the variant's route if it names
+    # one, otherwise the route for the agent's effort, such as "openai_low".
+    # The other columns copy that route's values at call time, so the log stays
+    # true after the config changes a route.
     route: Mapped[str] = mapped_column(String)
     provider: Mapped[str] = mapped_column(String)
     model: Mapped[str] = mapped_column(String)
+    # Null means the setting was not sent: the model does not take it.
+    reasoning_effort: Mapped[str | None] = mapped_column(String)
+    max_output_tokens: Mapped[int] = mapped_column(Integer)
+    temperature: Mapped[float | None] = mapped_column(Float)
 
     # How it went.
     # An AgentCallStatus value.
@@ -69,11 +74,16 @@ class AgentCall(Base):
     tokens_input: Mapped[int | None] = mapped_column(Integer)
     tokens_output: Mapped[int | None] = mapped_column(Integer)
 
-    # What went in and came out.
-    # The agent's input as JSON, after validation against its input model.
+    # What went in and came out. The agent turns input into model_input; the
+    # model answers with output.
+    # The agent's input as JSON, as the caller gave it and after validation
+    # against the agent's input model. The model never sees it as is.
     input: Mapped[str] = mapped_column(Text)
-    # The prompts sent, as JSON: {"system": ..., "user": ...}.
-    prompt: Mapped[str] = mapped_column(Text)
+    # The messages sent to the model, as JSON: {"system": ..., "user": ...}.
+    # Made by filling the prompt templates (the agent's own, or prompt_variant's)
+    # with the fields of input. The model's settings are in the route columns
+    # above. Agents are single-turn: one system and one user message, no history.
+    model_input: Mapped[str] = mapped_column(Text)
     # The provider's raw answer, kept even when it does not fit the schema.
     # Null when the provider did not answer.
     output: Mapped[str | None] = mapped_column(Text)

@@ -25,6 +25,8 @@ class ProviderError(Exception):
 class ProviderRequest:
     model: str
     reasoning_effort: str | None
+    max_output_tokens: int
+    temperature: float | None
     system_prompt: str
     user_prompt: str
     output_schema: type[BaseModel]
@@ -71,12 +73,15 @@ class OpenAIProvider:
         params: dict[str, Any] = {}
         if request.reasoning_effort is not None:
             params["reasoning"] = {"effort": request.reasoning_effort}
+        if request.temperature is not None:
+            params["temperature"] = request.temperature
         schema = request.output_schema
         try:
             response = self._get_client().responses.create(
                 model=request.model,
                 instructions=request.system_prompt,
                 input=request.user_prompt,
+                max_output_tokens=request.max_output_tokens,
                 text={
                     "format": {
                         "type": "json_schema",

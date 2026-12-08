@@ -464,9 +464,14 @@ class ProviderInfo(_Model):
 
 
 class Route(_Model):
+    """A provider, a model and the settings sent with every call. None of the
+    settings has a default: each route in the config spells them out."""
+
     provider: str
     model: str
     reasoning_effort: str | None
+    max_output_tokens: int = Field(ge=1)
+    temperature: float | None = Field(ge=0)
 
 
 class ProviderCalls(_Model):

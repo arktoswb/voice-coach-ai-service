@@ -28,6 +28,7 @@ The app migrates the DB to the latest schema when it starts, so a new install an
 ## Agents: routes by effort, A/B tests by config
 
 - An agent declares an effort (low, medium, high) in its config, and `configs/providers/routes.json` names the route for each. A route is picked by name: changing a model is a config edit, and an experiment shows whether it was better.
+- Every route spells out the settings sent with each call: reasoning effort, output token limit and temperature, null when the model does not take one. No provider default applies unseen, and each logged call copies the route's model and settings, so the log stays true after the config changes.
 - An experiment variant changes the route, the prompt, or both. A call made for a user always gets the same variant, from a hash of the experiment id and user id, so a user does not switch variants between calls.
 - Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
 - One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.

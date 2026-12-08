@@ -76,7 +76,7 @@ def test_call_succeeds_and_is_logged(tool: TestClient, config: AppConfig) -> Non
     assert body["status"] == "succeeded"
     assert body["output"] == {"answer": "Because."}
     assert body["variant"] == "terse"
-    assert body["prompt"]["user"] == "Why?"
+    assert body["model_input"]["user"] == "Why?"
     [call] = _calls(config)
     assert call.id == body["call_id"]
     assert call.source == AgentCallSource.SCRIPT

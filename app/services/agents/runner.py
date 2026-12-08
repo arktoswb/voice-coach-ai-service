@@ -31,6 +31,9 @@ def describe_agents(config: AppConfig) -> dict[str, Any]:
             "description": agent.description,
             "effort": agent.effort,
             "route": routes.by_effort[agent.effort],
+            "route_settings": routes.routes[
+                routes.by_effort[agent.effort]
+            ].model_dump(),
             "input_schema": spec.input_model.model_json_schema(),
             "variants": [
                 f"{e.id}:{v.id}"
@@ -82,10 +85,13 @@ def _describe_call(call: AgentCall, output: BaseModel | None) -> dict[str, Any]:
         "variant": call.variant,
         "route": call.route,
         "model": call.model,
+        "reasoning_effort": call.reasoning_effort,
+        "max_output_tokens": call.max_output_tokens,
+        "temperature": call.temperature,
         "latency_ms": call.latency_ms,
         "tokens_input": call.tokens_input,
         "tokens_output": call.tokens_output,
-        "prompt": json.loads(call.prompt),
+        "model_input": json.loads(call.model_input),
     }
     if output is not None:
         described["output"] = output.model_dump(mode="json")

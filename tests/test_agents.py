@@ -135,6 +135,8 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
         ("routes.json", lambda d: d["by_effort"].update(low="anthropic_low")),
         ("routes.json", lambda d: d["by_effort"].pop("high")),
         ("routes.json", lambda d: d["routes"]["openai_low"].update(provider="x")),
+        ("routes.json", lambda d: d["routes"]["openai_low"].pop("temperature")),
+        ("routes.json", lambda d: d["routes"]["openai_low"].pop("max_output_tokens")),
         (
             "routes.json",
             lambda d: d["providers"]["openai"].update(api_key_secret="NO_SUCH"),
@@ -151,6 +153,8 @@ def _break_providers(configs_copy: Path, file: str, change: Any) -> None:
         "placeholder-effort",
         "missing-effort",
         "unknown-provider",
+        "unset-temperature",
+        "unset-token-limit",
         "unknown-secret",
     ],
 )
@@ -186,6 +190,8 @@ def test_call_succeeds_and_is_logged(
     [request] = fake.requests
     assert request.model == route.model
     assert request.reasoning_effort == route.reasoning_effort
+    assert request.max_output_tokens == route.max_output_tokens
+    assert request.temperature == route.temperature
     assert request.user_prompt == "Why?"
     [call] = _calls(db)
     assert call.id == result.call_id
@@ -195,9 +201,14 @@ def test_call_succeeds_and_is_logged(
         "openai_low",
         route.model,
     )
+    assert (call.reasoning_effort, call.max_output_tokens, call.temperature) == (
+        route.reasoning_effort,
+        route.max_output_tokens,
+        route.temperature,
+    )
     assert (call.tokens_input, call.tokens_output) == (11, 3)
     assert json.loads(call.input) == QUESTION
-    assert json.loads(call.prompt)["user"] == "Why?"
+    assert json.loads(call.model_input)["user"] == "Why?"
     assert call.output == '{"answer": "Because."}'
     assert call.error is None
     assert call.source == AgentCallSource.SERVICE
@@ -279,7 +290,9 @@ def test_variant_route_and_prompt_are_used(
     )
     agent = edited.agents.root["provider_check"]
     assert high.variant == "high_effort"
-    assert fake.requests[0].reasoning_effort == "high"
+    high_route = edited.providers.routes.routes["openai_high"]
+    assert fake.requests[0].reasoning_effort == high_route.reasoning_effort
+    assert fake.requests[0].max_output_tokens == high_route.max_output_tokens
     assert fake.requests[0].system_prompt == agent.system_prompt
     assert terse.variant == "terse"
     assert fake.requests[1].system_prompt == (

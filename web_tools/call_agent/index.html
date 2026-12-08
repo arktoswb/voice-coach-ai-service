@@ -118,7 +118,10 @@ function loadExample() {
 function selectAgent() {
   const name = $("agent").value;
   const agent = catalog.agents[name];
-  $("agent-desc").textContent = `${agent.description} Effort ${agent.effort}, route ${agent.route}.`;
+  const s = agent.route_settings;
+  const unset = (v) => v === null ? "not sent" : v;
+  $("agent-desc").textContent = `${agent.description} Effort ${agent.effort}, route ${agent.route}: ` +
+    `${s.model}, reasoning ${unset(s.reasoning_effort)}, max output tokens ${s.max_output_tokens}, temperature ${unset(s.temperature)}.`;
   $("variant").innerHTML = '<option value="">None: the agent as configured, or its enabled experiment</option>' +
     agent.variants.map((v) => `<option>${escapeHtml(v)}</option>`).join("");
   loadExample();
@@ -159,13 +162,15 @@ function renderResult(call) {
     <div class="summary">
       <span class="badge ${ok ? "ok" : "fail"}">${escapeHtml(call.status)}</span>
       ${field("call", call.call_id)} ${field("model", call.model)} ${field("route", call.route)}
+      ${field("reasoning", call.reasoning_effort ?? "not sent")} ${field("max output tokens", call.max_output_tokens)}
+      ${field("temperature", call.temperature ?? "not sent")}
       ${field("variant", call.experiment && `${call.experiment}:${call.variant}`)}
       ${field("latency", `${call.latency_ms} ms`)} ${field("tokens", tokens)}
     </div>
     ${ok ? block("Output", call.output) : block("Error", call.error || "")}
     ${!ok && call.raw_output ? block("Raw output", call.raw_output) : ""}
-    ${block("System prompt", call.prompt.system)}
-    ${block("User prompt", call.prompt.user)}
+    ${block("Model input: system", call.model_input.system)}
+    ${block("Model input: user", call.model_input.user)}
     ${block("Whole call", call)}`;
 }
 
