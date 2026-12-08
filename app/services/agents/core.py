@@ -141,11 +141,10 @@ def run_agent(
         route=route_name,
         provider=route.provider,
         model=route.model,
-        reasoning_effort=route.reasoning_effort,
-        max_output_tokens=route.max_output_tokens,
-        temperature=route.temperature,
         input=parsed_input.model_dump_json(),
-        model_input=json.dumps({"system": prompt.system, "user": prompt.user}),
+        model_input=json.dumps(
+            {"system": prompt.system, "user": prompt.user, "settings": route.settings}
+        ),
         source=source,
         user_id=user_id,
     )

@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Float, ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
@@ -52,18 +52,14 @@ class AgentCall(Base):
     # or a variant that changes only the route.
     prompt_variant: Mapped[str | None] = mapped_column(String)
 
-    # Where the call went and with which settings. route is the name of the
-    # entry in the routes config that was used: the variant's route if it names
-    # one, otherwise the route for the agent's effort, such as "openai_low".
-    # The other columns copy that route's values at call time, so the log stays
-    # true after the config changes a route.
+    # Where the call went. route is the name of the entry in the routes config
+    # that was used: the variant's route if it names one, otherwise the route
+    # for the agent's effort, such as "openai_low". provider and model copy that
+    # route's values at call time, so the log stays true after the config
+    # changes a route. The route's other settings are in model_input.
     route: Mapped[str] = mapped_column(String)
     provider: Mapped[str] = mapped_column(String)
     model: Mapped[str] = mapped_column(String)
-    # Null means the setting was not sent: the model does not take it.
-    reasoning_effort: Mapped[str | None] = mapped_column(String)
-    max_output_tokens: Mapped[int] = mapped_column(Integer)
-    temperature: Mapped[float | None] = mapped_column(Float)
 
     # How it went.
     # An AgentCallStatus value.
@@ -79,10 +75,14 @@ class AgentCall(Base):
     # The agent's input as JSON, as the caller gave it and after validation
     # against the agent's input model. The model never sees it as is.
     input: Mapped[str] = mapped_column(Text)
-    # The messages sent to the model, as JSON: {"system": ..., "user": ...}.
-    # Made by filling the prompt templates (the agent's own, or prompt_variant's)
-    # with the fields of input. The model's settings are in the route columns
-    # above. Agents are single-turn: one system and one user message, no history.
+    # Everything sent to the model but the model's name, as JSON:
+    # {"system": ..., "user": ..., "settings": {...}}.
+    # system and user are the messages, made by filling the prompt templates
+    # (the agent's own, or prompt_variant's) with the fields of input. Agents
+    # are single-turn: one system and one user message, no history.
+    # settings are the route's settings at call time, such as reasoning_effort,
+    # max_output_tokens and temperature. Every one is listed; null means it was
+    # not sent because the model does not take it.
     model_input: Mapped[str] = mapped_column(Text)
     # The provider's raw answer, kept even when it does not fit the schema.
     # Null when the provider did not answer.

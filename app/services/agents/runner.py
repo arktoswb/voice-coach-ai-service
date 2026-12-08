@@ -27,13 +27,13 @@ def describe_agents(config: AppConfig) -> dict[str, Any]:
     described: dict[str, Any] = {}
     for name, spec in AGENTS.items():
         agent = config.agents.root[name]
+        route = routes.routes[routes.by_effort[agent.effort]]
         described[name] = {
             "description": agent.description,
             "effort": agent.effort,
             "route": routes.by_effort[agent.effort],
-            "route_settings": routes.routes[
-                routes.by_effort[agent.effort]
-            ].model_dump(),
+            "model": route.model,
+            "route_settings": route.settings,
             "input_schema": spec.input_model.model_json_schema(),
             "variants": [
                 f"{e.id}:{v.id}"
@@ -85,9 +85,6 @@ def _describe_call(call: AgentCall, output: BaseModel | None) -> dict[str, Any]:
         "variant": call.variant,
         "route": call.route,
         "model": call.model,
-        "reasoning_effort": call.reasoning_effort,
-        "max_output_tokens": call.max_output_tokens,
-        "temperature": call.temperature,
         "latency_ms": call.latency_ms,
         "tokens_input": call.tokens_input,
         "tokens_output": call.tokens_output,

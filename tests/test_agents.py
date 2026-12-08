@@ -201,14 +201,17 @@ def test_call_succeeds_and_is_logged(
         "openai_low",
         route.model,
     )
-    assert (call.reasoning_effort, call.max_output_tokens, call.temperature) == (
-        route.reasoning_effort,
-        route.max_output_tokens,
-        route.temperature,
-    )
     assert (call.tokens_input, call.tokens_output) == (11, 3)
     assert json.loads(call.input) == QUESTION
-    assert json.loads(call.model_input)["user"] == "Why?"
+    assert json.loads(call.model_input) == {
+        "system": config.agents.root["provider_check"].system_prompt,
+        "user": "Why?",
+        "settings": {
+            "reasoning_effort": route.reasoning_effort,
+            "max_output_tokens": route.max_output_tokens,
+            "temperature": route.temperature,
+        },
+    }
     assert call.output == '{"answer": "Because."}'
     assert call.error is None
     assert call.source == AgentCallSource.SERVICE

@@ -473,6 +473,12 @@ class Route(_Model):
     max_output_tokens: int = Field(ge=1)
     temperature: float | None = Field(ge=0)
 
+    @property
+    def settings(self) -> dict[str, Any]:
+        """Every field but provider and model: what is sent with each call.
+        A null value is kept, meaning the setting is not sent."""
+        return self.model_dump(exclude={"provider", "model"})
+
 
 class ProviderCalls(_Model):
     timeout_seconds: float = Field(gt=0)
