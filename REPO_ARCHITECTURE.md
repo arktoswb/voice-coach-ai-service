@@ -22,12 +22,10 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `server.json`. Host, port, log format, CORS.
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
-  - `telemetry/`. The telemetry contract, read as one config. `integration_docs/TELEMETRY.md` is generated from it.
-    - `contract.json`. Rules, emitters, envelope, request headers, where accepted events are stored.
+  - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
+    - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, where accepted events are stored.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
-    - `screens/`. One file per logical screen: its description and the fields that describe its state.
-    - `data_fields.json`. Fields an event's data may hold.
-    - `events.json`. The closed list of events.
+    - `server_events.json`. The closed list of server events and their data fields.
   - `providers/`
     - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.
@@ -40,6 +38,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `COACH_ARTIFACT_SCHEMA.md`
   - `TELEMETRY.md`. Hand-written intro and a catalog generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
+  - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
 - `scripts/`
   - `integration_tests/`
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.

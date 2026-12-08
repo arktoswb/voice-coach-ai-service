@@ -1,15 +1,20 @@
 {
-  "description": "The telemetry contract every repo follows: emitters, the envelope, request headers and ingest. The rest of this folder lists what events may hold: client_system.json, screens/ (one file per screen, with the fields that describe its state), data_fields.json and events.json. The service rejects any event that does not match. integration_docs/TELEMETRY.md is generated from this folder (uv run telemetry-doc) and a test checks they agree.",
+  "description": "The telemetry format every repo follows: emitters, the envelope, request headers, what a client event may hold, and ingest. client_system.json lists the optional client system fields and server_events.json the closed list of server events. Clients keep their own screens and events in their own config, in this format. integration_docs/TELEMETRY.md is generated from this folder (uv run telemetry-doc) and a test checks they agree.",
   "rules": [
     "Each fact is emitted once. What passes through the service (users, settings, artifacts, AI tasks, Session Log, feedback) is emitted by the server; clients do not repeat it.",
     "Clients emit what only they see: screens, clicks, the coach player, voice commands, client errors.",
-    "New events, fields, screens and enum values may be added at any time.",
-    "A change to the catalog that existing events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy.",
-    "Released clients keep sending the events they were built with. A change that would reject them needs a version-aware answer: accept the old form and convert it on ingest, or deprecate it by the rules in configs/versions.json.",
+    "Each client keeps the closed list of its own screens and events in its own config, and checks its events against it. The service checks only that a client event follows the format, and that it does not use the name of a server event.",
+    "Clients with the same screens or events should use the same names, so analytics can compare them.",
+    "A change to the server events that stored events no longer match, such as a rename, a removal or a new required field, comes with a script in scripts/user_data_migration/ that updates the stored events, and a matching script in the analytics repo that updates its copy. A client that changes its own events does the same.",
+    "Released clients keep sending the events they were built with. A change to the format that would reject them needs a version-aware answer: accept the old form and convert it on ingest, or deprecate it by the rules in configs/versions.json.",
     "Agent calls are not telemetry events. The agent call log records them."
   ],
-  "event_name_pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+  "name_pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
   "max_string_length": 200,
+  "client_events": {
+    "max_fields": 30,
+    "max_string_length": 10000
+  },
   "emitters": [
     {
       "name": "server",

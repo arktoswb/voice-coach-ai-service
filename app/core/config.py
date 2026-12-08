@@ -12,7 +12,7 @@ import re
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Self
 
 from pydantic import (
     BaseModel,
@@ -262,11 +262,18 @@ class TelemetryField(_Model):
 
 
 class TelemetryFieldSet(_Model):
-    """A described set of typed fields: a screen, the data fields, the client
-    system fields."""
+    """A described set of typed fields."""
 
     description: str
     fields: dict[str, TelemetryField]
+
+
+class TelemetryClientEvents(_Model):
+    """Limits on the format of client events, whose names and fields the
+    service does not know."""
+
+    max_fields: int = Field(ge=1)
+    max_string_length: int = Field(ge=1)
 
 
 class TelemetryContract(_Model):
@@ -274,8 +281,9 @@ class TelemetryContract(_Model):
 
     description: str
     rules: list[str]
-    event_name_pattern: str
+    name_pattern: str
     max_string_length: int = Field(ge=1)
+    client_events: TelemetryClientEvents
     emitters: list[TelemetryEmitter]
     envelope: list[TelemetryEnvelopeField]
     request_headers: TelemetryRequestHeaders
@@ -305,21 +313,8 @@ class TelemetryContract(_Model):
         return _resolve(self.doc_file)
 
 
-# Keys every state may hold next to its screen's fields.
-STATE_KEYS = ("screen", "client_screen")
-
-
-class TelemetryState(_Model):
-    """State before or after an event: the screens it may be on and the screen
-    fields it must hold. It may also hold any other field of its screen."""
-
-    # A list of screen names, or "any" for any screen.
-    screens: list[str] | Literal["any"]
-    required: list[str]
-
-
 class TelemetryData(_Model):
-    """An event's data: which data fields must be sent, which may be."""
+    """A server event's data: which fields must be sent, which may be."""
 
     required: list[str]
     optional: list[str]
@@ -329,25 +324,19 @@ class TelemetryData(_Model):
         return [*self.required, *self.optional]
 
 
-class TelemetryEventSpec(_Model):
+class TelemetryServerEvent(_Model):
     name: str
     description: str
-    emitted_by: list[str] = Field(min_length=1)
     requires_user: bool
-    state_before: TelemetryState | None
-    state_after: TelemetryState | None
     data: TelemetryData
 
-    @property
-    def states(self) -> dict[str, TelemetryState | None]:
-        return {"state_before": self.state_before, "state_after": self.state_after}
 
-
-class TelemetryEvents(_Model):
-    """configs/telemetry/events.json"""
+class TelemetryServerEvents(_Model):
+    """configs/telemetry/server_events.json"""
 
     description: str
-    events: list[TelemetryEventSpec]
+    fields: dict[str, TelemetryField]
+    events: list[TelemetryServerEvent]
 
 
 class TelemetryConfig(_Model):
@@ -355,59 +344,31 @@ class TelemetryConfig(_Model):
 
     contract: TelemetryContract
     client_system: TelemetryFieldSet
-    screens: dict[str, TelemetryFieldSet]
-    data_fields: TelemetryFieldSet
-    events: TelemetryEvents
-
-    def screen_names(self, state: TelemetryState) -> list[str]:
-        if isinstance(state.screens, list):
-            return state.screens
-        return list(self.screens)
+    server_events: TelemetryServerEvents
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if "client" in self.client_system.fields:
             raise ValueError("'client' is reserved for the client of client_system")
-        for name, screen in self.screens.items():
-            if reserved := set(STATE_KEYS) & set(screen.fields):
-                raise ValueError(f"screen {name}: {sorted(reserved)} are reserved")
-        contract = self.contract
-        pattern = re.compile(contract.event_name_pattern)
-        names = [e.name for e in self.events.events]
+        pattern = re.compile(self.contract.name_pattern)
+        server = self.server_events
+        names = [e.name for e in server.events]
         if len(set(names)) != len(names):
-            raise ValueError("event names must be unique")
-        emitters = {e.name for e in contract.emitters}
-        for event in self.events.events:
-            where = f"event {event.name}"
-            if not pattern.match(event.name):
-                raise ValueError(f"{where}: name does not match event_name_pattern")
-            if unknown := set(event.emitted_by) - emitters:
-                raise ValueError(f"{where}: unknown emitters {sorted(unknown)}")
+            raise ValueError("server event names must be unique")
+        for name in [*names, *server.fields]:
+            if not pattern.match(name):
+                raise ValueError(f"{name!r} does not match name_pattern")
+        for event in server.events:
+            where = f"server event {event.name}"
             data = event.data
             if set(data.required) & set(data.optional):
                 raise ValueError(f"{where}: data lists a field twice")
-            if unknown := set(data.names) - set(self.data_fields.fields):
+            if unknown := set(data.names) - set(server.fields):
                 raise ValueError(f"{where}: data uses unknown fields {sorted(unknown)}")
-            for label, state in event.states.items():
-                if state is None:
-                    continue
-                if contract.server_emitter in event.emitted_by:
-                    raise ValueError(f"{where}: the server has no screen, so no state")
-                if isinstance(state.screens, list) and (
-                    unknown := set(state.screens) - set(self.screens)
-                ):
-                    raise ValueError(f"{where}: {label} uses unknown screens {unknown}")
-                for screen_name in self.screen_names(state):
-                    have = self.screens[screen_name].fields
-                    if missing := set(state.required) - set(have):
-                        raise ValueError(
-                            f"{where}: {label} requires {sorted(missing)}, "
-                            f"which screen {screen_name} does not have"
-                        )
         return self
 
-    def find(self, name: str) -> TelemetryEventSpec | None:
-        return next((e for e in self.events.events if e.name == name), None)
+    def find_server_event(self, name: str) -> TelemetryServerEvent | None:
+        return next((e for e in self.server_events.events if e.name == name), None)
 
 
 # The whole config

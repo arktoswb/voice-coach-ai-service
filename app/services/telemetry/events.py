@@ -11,6 +11,8 @@ server event raises TelemetryError, which fails the request and logs a
 traceback.
 """
 
+import math
+import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -26,17 +28,14 @@ from pydantic import (
 from starlette.requests import Request
 
 from app.core.config import (
-    STATE_KEYS,
     TelemetryConfig,
     TelemetryData,
     TelemetryField,
     TelemetryFieldType,
-    TelemetryState,
 )
 
-# The key of a state that names its screen, and the optional key with the
-# client's own name for its view.
-SCREEN, CLIENT_SCREEN = STATE_KEYS
+# The key of a client event's state that names its screen.
+SCREEN = "screen"
 # The key of client_system that names the client emitter.
 CLIENT = "client"
 
@@ -127,37 +126,45 @@ def _check_fields(
     return errors
 
 
-def _check_state(
-    telemetry: TelemetryConfig, label: str, spec: TelemetryState | None, value: Part
+def _check_client_part(
+    telemetry: TelemetryConfig, label: str, value: Part, *, state: bool
 ) -> list[str]:
-    if spec is None:
-        return [] if not value else [f"{label} is not allowed for this event"]
+    """Format errors of a client event's state or data. The service does not
+    know the client's fields, only what any field may look like."""
+    if value is None:
+        return []
     if not isinstance(value, dict):
-        return [f"{label} is required, with {SCREEN}"]
-    choices = telemetry.screen_names(spec)
-    screen = value.get(SCREEN)
-    if screen not in choices:
-        return [f"{label}.{SCREEN} must be one of {choices}"]
+        return [f"{label} must be an object"]
+    rules = telemetry.contract.client_events
+    pattern = re.compile(telemetry.contract.name_pattern)
     errors = []
-    client_screen = value.get(CLIENT_SCREEN)
-    limit = telemetry.contract.max_string_length
-    if client_screen is not None and (
-        not isinstance(client_screen, str) or len(client_screen) > limit
-    ):
-        errors.append(f"{label}.{CLIENT_SCREEN} must be a string of at most {limit}")
-    errors += [f"{label}.{k} is required" for k in spec.required if k not in value]
-    fields = telemetry.screens[screen].fields
-    return errors + _check_fields(telemetry, label, fields, value, STATE_KEYS)
+    if state and not isinstance(value.get(SCREEN), str):
+        errors.append(f"{label}.{SCREEN} is required")
+    if len(value) > rules.max_fields:
+        errors.append(f"{label} has more than {rules.max_fields} fields")
+    for key, item in value.items():
+        where = f"{label}.{key}"
+        if not pattern.match(key):
+            errors.append(f"{where}: the name does not match {pattern.pattern}")
+        elif isinstance(item, str):
+            if len(item) > rules.max_string_length:
+                errors.append(f"{where} is longer than {rules.max_string_length}")
+            elif key == SCREEN and state and not pattern.match(item):
+                errors.append(f"{where}: the name does not match {pattern.pattern}")
+        elif isinstance(item, float) and not math.isfinite(item):
+            errors.append(f"{where} must be a finite number")
+        elif not isinstance(item, bool | int | float):
+            errors.append(f"{where} must be a string, number or boolean")
+    return errors
 
 
-def _check_data(
+def _check_server_data(
     telemetry: TelemetryConfig, spec: TelemetryData, value: Part
 ) -> list[str]:
     label = "data"
     value = value or {}
-    if not isinstance(value, dict):
-        return [f"{label} must be an object"]
-    allowed = {k: telemetry.data_fields.fields[k] for k in spec.names}
+    fields = telemetry.server_events.fields
+    allowed = {k: fields[k] for k in spec.names}
     errors = [f"{label}.{k} is required" for k in spec.required if k not in value]
     return errors + _check_fields(telemetry, label, allowed, value)
 
@@ -172,19 +179,29 @@ def check_event(
     state_after: Part,
     data: Part,
 ) -> list[str]:
-    """Why the event does not match the config. Empty when it does."""
-    spec = telemetry.find(event)
-    if spec is None:
-        return [f"unknown event {event!r}"]
+    """Why the event does not match the config. Empty when it does.
+
+    A server event must be one of the server events, with their data fields.
+    A client event must follow the format; its names belong to the client."""
+    spec = telemetry.find_server_event(event)
+    if emitter == telemetry.contract.server_emitter:
+        if spec is None:
+            return [f"unknown server event {event!r}"]
+        errors = []
+        if spec.requires_user and user_id is None:
+            errors.append(f"{event} needs user_id")
+        if state_before or state_after:
+            errors.append("server events have no state")
+        return errors + _check_server_data(telemetry, spec.data, data)
+    if spec is not None:
+        return [f"{event} is a server event; clients may not emit it"]
+    pattern = re.compile(telemetry.contract.name_pattern)
     errors = []
-    if emitter not in spec.emitted_by:
-        errors.append(f"{event} is emitted by {spec.emitted_by}, not {emitter}")
-    if spec.requires_user and user_id is None:
-        errors.append(f"{event} needs user_id")
-    errors += _check_state(telemetry, "state_before", spec.state_before, state_before)
-    errors += _check_state(telemetry, "state_after", spec.state_after, state_after)
-    errors += _check_data(telemetry, spec.data, data)
-    return errors
+    if not pattern.match(event):
+        errors.append(f"event name {event!r} does not match {pattern.pattern}")
+    errors += _check_client_part(telemetry, "state_before", state_before, state=True)
+    errors += _check_client_part(telemetry, "state_after", state_after, state=True)
+    return errors + _check_client_part(telemetry, "data", data, state=False)
 
 
 def check_client_system(telemetry: TelemetryConfig, value: Any) -> list[str]:

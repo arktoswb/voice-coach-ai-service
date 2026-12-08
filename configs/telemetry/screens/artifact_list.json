@@ -1,6 +1,0 @@
-{
-  "description": "The user's artifacts. When empty, it shows the example prompts.",
-  "fields": {
-    "artifact_count": {"type": "integer", "description": "Number of artifacts in the list."}
-  }
-}

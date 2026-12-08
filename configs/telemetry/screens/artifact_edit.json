@@ -1,6 +1,0 @@
-{
-  "description": "Manual edit of an artifact's title, steps and settings.",
-  "fields": {
-    "artifact_id": {"type": "string", "description": "An artifact's id."}
-  }
-}

@@ -9,8 +9,6 @@ from app.core.config import (
     TelemetryConfig,
     TelemetryData,
     TelemetryField,
-    TelemetryFieldSet,
-    TelemetryState,
     load_config,
 )
 
@@ -22,22 +20,10 @@ def _names(names: list[str]) -> str:
     return ", ".join(f"`{n}`" for n in names) if names else "none"
 
 
-def _state(label: str, state: TelemetryState | None) -> list[str]:
-    if state is None:
-        return [f"- {label}: none"]
-    screens = _names(state.screens) if isinstance(state.screens, list) else "any screen"
-    return [
-        f"- {label}:",
-        f"  - `screen`: {screens}",
-        f"  - Required screen fields: {_names(state.required)}",
-    ]
-
-
 def _data(data: TelemetryData) -> list[str]:
     return [
-        "- Data:",
-        f"  - Required: {_names(data.required)}",
-        f"  - Optional: {_names(data.optional)}",
+        f"- Data required: {_names(data.required)}",
+        f"- Data optional: {_names(data.optional)}",
     ]
 
 
@@ -50,10 +36,8 @@ def _field(name: str, field: TelemetryField) -> str:
     return f"- `{name}` ({kind}). {field.description}"
 
 
-def _fields(field_set: TelemetryFieldSet) -> list[str]:
-    if not field_set.fields:
-        return ["No fields."]
-    return [_field(n, f) for n, f in field_set.fields.items()]
+def _fields(fields: dict[str, TelemetryField]) -> list[str]:
+    return [_field(n, f) for n, f in fields.items()] or ["No fields."]
 
 
 def render_catalog(telemetry: TelemetryConfig) -> str:
@@ -86,49 +70,47 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         f"- `{headers.time_user}`: `time_user`",
     ]
 
+    client = contract.client_events
     lines += [
-        "",
-        "## Field types",
-        "",
-        f"Strings are at most {limit} characters unless the field says "
-        "otherwise. Integers are 0 or more.",
         "",
         "## Client system fields",
         "",
         telemetry.client_system.description,
         "",
     ]
-    lines += _fields(telemetry.client_system)
+    lines += _fields(telemetry.client_system.fields)
 
     lines += [
         "",
-        "## Screens",
+        "## Client events",
         "",
-        "Logical screens: steps in the product's flow, shared by all clients. "
-        "Each client maps its own views to them. Where its views do not line up, "
-        "for example two views that both count as one screen, or one view that "
-        "shows two screens, the client also sends `client_screen`: its own name "
-        "for the view, from its own config. The service checks only that it is a "
-        f"string of at most {limit} characters.",
+        "Each client keeps the closed list of its own screens and events in its "
+        "own config. The service checks only the format:",
         "",
-        "A state holds `screen`, optionally `client_screen`, and any of the "
-        "screen's fields below. Each event says which of them it requires.",
+        f"- `event`, field names and screen names match `{contract.name_pattern}`.",
+        "- The name is not one of the server events below.",
+        "- `state_before` and `state_after` are absent or objects with `screen`, "
+        "the name of the client's screen.",
+        "- `state_before`, `state_after` and `data` are flat objects, at most "
+        f"{client.max_fields} fields each. A value is a string of at most "
+        f"{client.max_string_length} characters, a number or a boolean.",
+        "",
+        "## Server events",
+        "",
+        telemetry.server_events.description,
+        "",
+        f"Strings are at most {limit} characters unless the field says otherwise. "
+        "Integers are 0 or more.",
+        "",
+        "### Server event fields",
+        "",
     ]
-    for name, screen in telemetry.screens.items():
-        lines += ["", f"### Screen `{name}`", "", screen.description, ""]
-        lines += _fields(screen)
-
-    lines += ["", "## Data fields", "", telemetry.data_fields.description, ""]
-    lines += _fields(telemetry.data_fields)
-
-    lines += ["", "## Events", ""]
-    for event in telemetry.events.events:
+    lines += _fields(telemetry.server_events.fields)
+    lines.append("")
+    for event in telemetry.server_events.events:
         lines += [f"### `{event.name}`", "", event.description, ""]
-        lines.append(f"- Emitted by: {_names(event.emitted_by)}")
         needs = "required" if event.requires_user else "may be null"
         lines.append(f"- `user_id`: {needs}")
-        lines += _state("State before", event.state_before)
-        lines += _state("State after", event.state_after)
         lines += _data(event.data)
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

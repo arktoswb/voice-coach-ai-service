@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,6 +32,7 @@ def headers(config: AppConfig, current_version: str) -> dict[str, str]:
 
 
 def _event(**changes: Any) -> dict[str, Any]:
+    """A client event. Its name, screens and fields are the client's own."""
     event: dict[str, Any] = {
         "event_id": str(uuid4()),
         "event": "player_command",
@@ -38,20 +40,19 @@ def _event(**changes: Any) -> dict[str, Any]:
         "time_user": "2026-12-07T10:15:02+01:00",
         "session_id": "s1",
         "user_id": "u1",
-        "state_before": {
-            "screen": "player",
-            "player_state": "playing",
-            "step_index": 3,
-        },
-        "state_after": {"screen": "player", "player_state": "paused", "step_index": 3},
+        "state_before": {"screen": "player", "player_state": "playing", "step": 3},
+        "state_after": {"screen": "player", "player_state": "paused", "step": 3},
         "data": {"artifact_id": "a1", "command": "pause", "input": "voice"},
     }
     event.update(changes)
     return event
 
 
-def _send(client: TestClient, headers: dict[str, str], *events: dict[str, Any]) -> Any:
+def _send(client: TestClient, headers: dict[str, str], *events: Any) -> Any:
     return client.post("/telemetry/events", headers=headers, json={"events": events})
+
+
+# Client events: the service checks the format, not the names.
 
 
 def test_valid_event_is_stored_with_server_fields(
@@ -73,19 +74,48 @@ def test_valid_event_is_stored_with_server_fields(
     assert record.data == event["data"]
 
 
+def test_client_defines_its_own_events_and_screens(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    event = _event(
+        event="widget_pinned",
+        state_before={"screen": "home_widget", "size": 2.5, "dark": True},
+        state_after=None,
+        data={"note": "x" * 10000},
+    )
+    assert _send(client, headers, event).status_code == 200
+
+
+def test_event_without_state_or_data_is_valid(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    event = _event(event="app_opened", user_id=None)
+    for part in PARTS:
+        del event[part]
+    assert _send(client, headers, event).status_code == 200
+
+
 @pytest.mark.parametrize(
     ("changes", "error"),
     [
-        ({"event": "button_clicked"}, "unknown event"),
+        ({"event": "artifact_created"}, "is a server event"),
+        ({"event": "Bad-Name"}, "event name 'Bad-Name' does not match"),
         (
-            {
-                "event": "user_registered",
-                "state_before": None,
-                "state_after": None,
-                "data": {},
-            },
-            "emitted by",
+            {"state_before": {"player_state": "playing"}},
+            "state_before.screen is required",
         ),
+        ({"state_after": {"screen": 3}}, "state_after.screen is required"),
+        ({"state_after": {"screen": "Player View"}}, "state_after.screen: the name"),
+        (
+            {"state_before": "player"},
+            "state_before: Input should be a valid dictionary",
+        ),
+        ({"data": {"Artifact Id": "a1"}}, "data.Artifact Id: the name does not match"),
+        ({"data": {"steps": [1, 2]}}, "data.steps must be a string, number or boolean"),
+        ({"data": {"nested": {"a": 1}}}, "must be a string, number or boolean"),
+        ({"data": {"note": None}}, "data.note must be a string, number or boolean"),
+        ({"data": {"note": "x" * 10001}}, "data.note is longer than 10000"),
+        ({"data": {f"f{i}": i for i in range(31)}}, "data has more than 30 fields"),
         ({"client_system": {"client": "server"}}, "client_system.client must be"),
         ({"client_system": {"device_type": "phone"}}, "client_system.client must be"),
         (
@@ -96,88 +126,36 @@ def test_valid_event_is_stored_with_server_fields(
             {"client_system": {**SYSTEM, "device_type": "car"}},
             "client_system.device_type must be one of",
         ),
+        ({"client_system": {**SYSTEM, "os": "iOS"}}, "client_system.os must be one of"),
+        (
+            {"client_system": {**SYSTEM, "browser": "Safari"}},
+            "client_system.browser must be one of",
+        ),
         ({"client_system": "website"}, "client_system"),
-        ({"user_id": None}, "needs user_id"),
-        ({"data": {"artifact_id": "a1", "command": "pause"}}, "data.input is required"),
-        (
-            {
-                "data": {
-                    "artifact_id": "a1",
-                    "command": "pause",
-                    "input": "voice",
-                    "text": "hi",
-                }
-            },
-            "data.text is not a field",
-        ),
-        (
-            {"data": {"artifact_id": "a1", "command": "fly", "input": "voice"}},
-            "data.command must be one of",
-        ),
-        (
-            {"data": {"artifact_id": 7, "command": "pause", "input": "voice"}},
-            "data.artifact_id must be a string",
-        ),
-        (
-            {"data": {"artifact_id": "a" * 201, "command": "pause", "input": "voice"}},
-            "longer than",
-        ),
-        (
-            {
-                "state_before": {
-                    "screen": "player",
-                    "player_state": "playing",
-                    "step_index": -1,
-                }
-            },
-            "0 or more",
-        ),
-        (
-            {
-                "state_before": {
-                    "screen": "player",
-                    "player_state": "playing",
-                    "step_index": True,
-                }
-            },
-            "must be an integer",
-        ),
-        (
-            {
-                "state_before": {
-                    "screen": "settings",
-                    "player_state": "playing",
-                    "step_index": 0,
-                }
-            },
-            "state_before.screen must be one of",
-        ),
-        (
-            {"state_before": {"player_state": "playing", "step_index": 0}},
-            "state_before.screen must be one of",
-        ),
         ({"time_server": "2026-12-07T09:15:02Z"}, "time_server"),
         ({"time_user": "2026-12-07T10:15:02"}, "time_user"),
         ({"event_id": "not-a-uuid"}, "event_id"),
     ],
     ids=[
-        "unknown-event",
-        "server-only-event",
-        "server-kind",
+        "server-event-name",
+        "bad-event-name",
+        "state-without-screen",
+        "screen-not-string",
+        "bad-screen-name",
+        "state-not-object",
+        "bad-field-name",
+        "list-value",
+        "object-value",
+        "null-value",
+        "string-too-long",
+        "too-many-fields",
+        "server-client",
         "no-client",
         "unknown-system-field",
         "bad-device-type",
+        "free-text-os",
+        "free-text-browser",
         "system-not-object",
-        "no-user",
-        "missing-field",
-        "unknown-field",
-        "bad-enum",
-        "bad-type",
-        "too-long",
-        "negative",
-        "bool-as-int",
-        "wrong-screen",
-        "no-screen",
         "server-field-sent",
         "naive-time",
         "bad-id",
@@ -200,28 +178,30 @@ def test_invalid_event_rejected(
     assert telemetry_store.read() == []
 
 
-def test_state_not_allowed_on_event_without_state(
-    client: TestClient, headers: dict[str, str]
-) -> None:
-    event = _event(
-        event="app_opened",
-        user_id=None,
-        state_before={"screen": "login"},
-        state_after={"screen": "login"},
-        data={"restored": False},
-    )
-    response = _send(client, headers, event)
-    assert response.status_code == 422
-    assert "state_before is not allowed" in response.json()["rejected"][0]["errors"][0]
-
-
 def test_valid_events_kept_when_others_rejected(
     client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
 ) -> None:
     good = _event()
-    response = _send(client, headers, good, _event(event="nope"))
+    response = _send(client, headers, good, _event(event="user_registered"))
     assert response.status_code == 422
     assert response.json()["accepted"] == [good["event_id"]]
+    assert [str(r.event_id) for r in telemetry_store.read()] == [good["event_id"]]
+
+
+@pytest.mark.parametrize("entry", [None, "text", 7, ["list"]])
+def test_non_object_entry_rejects_only_itself(
+    client: TestClient,
+    headers: dict[str, str],
+    telemetry_store: TelemetryStore,
+    entry: Any,
+) -> None:
+    good = _event()
+    response = _send(client, headers, good, entry)
+    assert response.status_code == 422
+    body = response.json()
+    assert body["accepted"] == [good["event_id"]]
+    assert body["rejected"][0]["index"] == 1
+    assert body["rejected"][0]["event_id"] is None
     assert [str(r.event_id) for r in telemetry_store.read()] == [good["event_id"]]
 
 
@@ -240,14 +220,61 @@ def test_ingest_needs_api_version(client: TestClient) -> None:
     assert response.status_code == 400
 
 
+def test_rejected_event_is_logged_as_error(
+    client: TestClient, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    bad = _event(event="artifact_created")
+    with caplog.at_level(logging.ERROR, logger="app.routers.telemetry"):
+        _send(client, headers, _event(), bad)
+    [log] = caplog.records
+    assert log.levelno == logging.ERROR
+    message = log.getMessage()
+    assert "artifact_created" in message
+    assert bad["event_id"] in message
+    assert "is a server event" in message
+    assert "web 1.2.3" in message
+
+
+def test_accepted_events_are_not_logged(
+    client: TestClient, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.ERROR, logger="app.routers.telemetry"):
+        _send(client, headers, _event())
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize("separator", [" ", " ", "\x85", "\r", "\n"])
+def test_store_reads_text_with_line_separators(
+    client: TestClient,
+    headers: dict[str, str],
+    telemetry_store: TelemetryStore,
+    separator: str,
+) -> None:
+    heard = f"next{separator}step"
+    event = _event(data={"heard_text": heard})
+    assert _send(client, headers, event, _event()).status_code == 200
+    records = telemetry_store.read()
+    assert len(records) == 2
+    assert records[0].data["heard_text"] == heard
+
+
+# Server events: a closed list with typed data fields.
+
+
 @pytest.fixture
 def server_client(config: AppConfig, telemetry_store: TelemetryStore) -> TestClient:
     app = create_app(config, telemetry_store)
     router = APIRouter()
 
-    @router.post("/emit/{event}")
-    def emit_event(event: str, request: Request) -> dict[str, str]:
-        record = emit(request, event, user_id="u1")
+    @router.post("/emit")
+    def emit_event(body: dict[str, Any], request: Request) -> dict[str, str]:
+        record = emit(
+            request,
+            body["event"],
+            user_id=body.get("user_id", "u1"),
+            state_before=body.get("state_before"),
+            data=body.get("data"),
+        )
         return {"event_id": str(record.event_id)}
 
     app.include_router(router)
@@ -262,7 +289,8 @@ def test_server_event_takes_envelope_from_headers(
 ) -> None:
     names = config.telemetry.contract.request_headers
     response = server_client.post(
-        "/emit/user_logged_in",
+        "/emit",
+        json={"event": "user_logged_in"},
         headers={
             **headers,
             names.client_system: json.dumps(SYSTEM),
@@ -283,7 +311,7 @@ def test_server_event_takes_envelope_from_headers(
 def test_server_event_without_headers_has_null_envelope(
     server_client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
 ) -> None:
-    server_client.post("/emit/user_logged_out", headers=headers)
+    server_client.post("/emit", json={"event": "user_logged_out"}, headers=headers)
     [record] = telemetry_store.read()
     assert (record.client_system, record.session_id, record.time_user) == (
         None,
@@ -292,12 +320,108 @@ def test_server_event_without_headers_has_null_envelope(
     )
 
 
-@pytest.mark.parametrize("event", ["not_an_event", "player_command"])
-def test_invalid_server_event_raises(
-    server_client: TestClient, headers: dict[str, str], event: str
+@pytest.mark.parametrize(
+    "header",
+    ["not json", "[1]", '{"client": "server"}', '{"client": "website", "gpu": 1}'],
+)
+def test_server_event_ignores_bad_client_system_header(
+    server_client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    telemetry_store: TelemetryStore,
+    header: str,
 ) -> None:
-    with pytest.raises(TelemetryError):
-        server_client.post(f"/emit/{event}", headers=headers)
+    names = config.telemetry.contract.request_headers
+    response = server_client.post(
+        "/emit",
+        json={"event": "user_logged_out"},
+        headers={**headers, names.client_system: header},
+    )
+    assert response.status_code == 200
+    [record] = telemetry_store.read()
+    assert record.client_system is None
+
+
+def test_server_event_with_data_is_stored(
+    server_client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
+) -> None:
+    data = {"artifact_id": "a1", "origin": "ai", "step_count": 4, "task_id": "t1"}
+    body = {"event": "artifact_created", "data": data}
+    assert server_client.post("/emit", json=body, headers=headers).status_code == 200
+    [record] = telemetry_store.read()
+    assert record.data == data
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ({"event": "player_command"}, "unknown server event"),
+        ({"event": "user_logged_in", "user_id": None}, "needs user_id"),
+        (
+            {"event": "user_logged_in", "state_before": {"screen": "login"}},
+            "server events have no state",
+        ),
+        ({"event": "artifact_deleted", "data": {}}, "data.artifact_id is required"),
+        (
+            {"event": "artifact_deleted", "data": {"artifact_id": "a1", "x": 1}},
+            "data.x is not a field here",
+        ),
+        (
+            {
+                "event": "artifact_created",
+                "data": {"artifact_id": "a1", "origin": "x", "step_count": 1},
+            },
+            "data.origin must be one of",
+        ),
+        (
+            {
+                "event": "artifact_created",
+                "data": {"artifact_id": "a1", "origin": "ai", "step_count": -1},
+            },
+            "0 or more",
+        ),
+        (
+            {"event": "artifact_deleted", "data": {"artifact_id": "a" * 201}},
+            "longer than 200",
+        ),
+    ],
+    ids=[
+        "unknown",
+        "no-user",
+        "with-state",
+        "missing-field",
+        "unknown-field",
+        "bad-enum",
+        "negative",
+        "too-long",
+    ],
+)
+def test_invalid_server_event_raises(
+    server_client: TestClient,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    error: str,
+) -> None:
+    with pytest.raises(TelemetryError, match=error):
+        server_client.post("/emit", json=body, headers=headers)
+
+
+def test_server_text_field_has_its_own_limit(
+    server_client: TestClient, headers: dict[str, str], config: AppConfig
+) -> None:
+    limit = config.telemetry.server_events.fields["message"].max_length
+    assert limit is not None and limit > config.telemetry.contract.max_string_length
+    ok = {"event": "feature_request_submitted", "data": {"message": "x" * limit}}
+    assert server_client.post("/emit", json=ok, headers=headers).status_code == 200
+    too_long = {
+        "event": "feature_request_submitted",
+        "data": {"message": "x" * (limit + 1)},
+    }
+    with pytest.raises(TelemetryError, match="longer than"):
+        server_client.post("/emit", json=too_long, headers=headers)
+
+
+# The config and its doc.
 
 
 def test_doc_matches_config(config: AppConfig) -> None:
@@ -332,82 +456,44 @@ def _first_event(data: dict[str, Any]) -> dict[str, Any]:
     return event
 
 
-def _event_named(name: str) -> Any:
-    def find(data: dict[str, Any]) -> dict[str, Any]:
-        event: dict[str, Any] = next(e for e in data["events"] if e["name"] == name)
-        return event
-
-    return find
-
-
-_player_command = _event_named("player_command")
-_login_viewed = _event_named("user_logged_in")
 _reserved = {"type": "string", "description": ""}
+SERVER = "server_events.json"
 
 
 @pytest.mark.parametrize(
     ("name", "change"),
     [
-        ("events.json", lambda d: d["events"].append(d["events"][0])),
-        ("events.json", lambda d: _first_event(d).update(name="Bad-Name")),
-        ("events.json", lambda d: _first_event(d).update(emitted_by=["fridge"])),
+        (SERVER, lambda d: d["events"].append(d["events"][0])),
+        (SERVER, lambda d: _first_event(d).update(name="Bad-Name")),
+        (SERVER, lambda d: d["fields"].update({"Bad Field": _reserved})),
+        (SERVER, lambda d: _first_event(d)["data"]["required"].append("nope")),
         (
-            "events.json",
-            lambda d: _first_event(d)["data"]["required"].append("no_such_field"),
-        ),
-        (
-            "events.json",
-            lambda d: _first_event(d)["state_after"].update(screens=["nowhere"]),
-        ),
-        (
-            "events.json",
-            lambda d: _first_event(d)["data"].update(optional=["restored"]),
-        ),
-        (
-            "events.json",
-            lambda d: _player_command(d)["state_before"]["required"].append("theme"),
-        ),
-        (
-            "events.json",
-            lambda d: _first_event(d)["state_after"]["required"].append("artifact_id"),
-        ),
-        (
-            "events.json",
-            lambda d: _login_viewed(d).update(
-                state_before={"screens": ["login"], "required": []}
+            SERVER,
+            lambda d: _first_event(d)["data"].update(
+                optional=["task_id"], required=["task_id"]
             ),
         ),
+        (SERVER, lambda d: _first_event(d).update(state_before=None)),
+        (SERVER, lambda d: d["fields"].update(x={"type": "enum", "description": ""})),
+        (SERVER, lambda d: d["fields"]["step_count"].update(max_length=5)),
         ("contract.json", lambda d: d["emitters"][1].update(is_client=False)),
         ("contract.json", lambda d: d["emitters"][0].update(is_client=True)),
-        ("screens/player.json", lambda d: d["fields"].update(screen=_reserved)),
-        ("screens/player.json", lambda d: d["fields"].update(client_screen=_reserved)),
+        ("contract.json", lambda d: d["client_events"].update(max_fields=0)),
         ("client_system.json", lambda d: d["fields"].update(client=_reserved)),
-        (
-            "data_fields.json",
-            lambda d: d["fields"].update(x={"type": "enum", "description": ""}),
-        ),
-        (
-            "data_fields.json",
-            lambda d: d["fields"]["step_count"].update(max_length=5),
-        ),
     ],
     ids=[
         "duplicate-event",
-        "bad-name",
-        "unknown-emitter",
+        "bad-event-name",
+        "bad-field-name",
         "unknown-data-field",
-        "unknown-screen",
         "data-field-twice",
-        "required-field-not-on-screen",
-        "required-field-not-on-every-screen",
         "state-on-server-event",
-        "two-servers",
-        "no-server",
-        "screen-reserved",
-        "client-screen-reserved",
-        "client-reserved",
         "enum-without-values",
         "max-length-on-integer",
+        "two-servers",
+        "no-server",
+        "no-client-fields",
+        "client-reserved",
     ],
 )
 def test_telemetry_config_rules_enforced(
@@ -418,98 +504,7 @@ def test_telemetry_config_rules_enforced(
         load_config(configs_copy, env_file=None)
 
 
-def test_stray_file_in_telemetry_folder_is_read(configs_copy: Path) -> None:
-    (configs_copy / "telemetry" / "screens" / "broken.json").write_text("{}")
+def test_stray_file_in_telemetry_folder_fails(configs_copy: Path) -> None:
+    (configs_copy / "telemetry" / "stray.json").write_text("{}")
     with pytest.raises(ConfigError, match="configs/telemetry/"):
         load_config(configs_copy, env_file=None)
-
-
-def test_screens_are_read_from_one_file_each(config: AppConfig) -> None:
-    folder = config.telemetry.contract.doc_path.parents[1] / "configs" / "telemetry"
-    on_disk = {p.stem for p in (folder / "screens").glob("*.json")}
-    assert set(config.telemetry.screens) == on_disk
-
-
-@pytest.mark.parametrize("field", ["os", "browser"])
-def test_free_text_os_or_browser_rejected(
-    client: TestClient, headers: dict[str, str], field: str
-) -> None:
-    response = _send(client, headers, _event(client_system={**SYSTEM, field: "iOS"}))
-    assert response.status_code == 422
-    assert f"client_system.{field} must be one of" in str(response.json())
-
-
-def _player_state(**extra: Any) -> dict[str, Any]:
-    return {"screen": "player", "player_state": "playing", "step_index": 0, **extra}
-
-
-def test_client_screen_is_accepted_next_to_screen(
-    client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
-) -> None:
-    state = _player_state(client_screen="player_fullscreen")
-    response = _send(client, headers, _event(state_before=state))
-    assert response.status_code == 200
-    [record] = telemetry_store.read()
-    assert record.state_before == state
-
-
-@pytest.mark.parametrize(
-    ("changes", "error"),
-    [
-        ({"state_before": _player_state(client_screen=7)}, "client_screen must be"),
-        (
-            {"state_before": _player_state(client_screen="x" * 201)},
-            "client_screen must be",
-        ),
-        (
-            {
-                "state_after": {
-                    "player_state": "paused",
-                    "step_index": 0,
-                    "client_screen": "x",
-                }
-            },
-            "state_after.screen must be one of",
-        ),
-    ],
-    ids=["not-string", "too-long", "no-screen"],
-)
-def test_bad_client_screen_rejected(
-    client: TestClient, headers: dict[str, str], changes: dict[str, Any], error: str
-) -> None:
-    response = _send(client, headers, _event(**changes))
-    assert response.status_code == 422
-    assert error in str(response.json())
-
-
-def test_state_may_hold_any_field_of_its_screen(
-    client: TestClient, headers: dict[str, str]
-) -> None:
-    state = _player_state(shuffle=True, artifact_id="a1")
-    assert _send(client, headers, _event(state_before=state)).status_code == 200
-
-
-def test_state_rejects_field_of_another_screen(
-    client: TestClient, headers: dict[str, str]
-) -> None:
-    response = _send(client, headers, _event(state_before=_player_state(theme="x")))
-    assert response.status_code == 422
-    assert "state_before.theme is not a field here" in str(response.json())
-
-
-def test_any_screen_state_is_checked_against_the_screen_sent(
-    client: TestClient, headers: dict[str, str]
-) -> None:
-    def viewed(after: dict[str, Any]) -> dict[str, Any]:
-        return _event(
-            event="screen_viewed",
-            state_before={"screen": "artifact_list", "artifact_count": 2},
-            state_after=after,
-            data={},
-        )
-
-    ok = viewed({"screen": "artifact", "artifact_id": "a1", "ai_can_read": True})
-    bad = viewed({"screen": "settings", "artifact_id": "a1"})
-    body = _send(client, headers, ok, bad).json()
-    assert body["accepted"] == [ok["event_id"]]
-    assert "state_after.artifact_id is not a field here" in str(body["rejected"])
