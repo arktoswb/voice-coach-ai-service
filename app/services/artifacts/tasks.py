@@ -7,8 +7,8 @@ as they were when the user asked: the user's artifacts with ai_can_read on and,
 for a remake, the artifact itself. A worker thread then runs the agent through
 run_agent(), which logs the call and runs any enabled experiment, repairs the
 answer with build_document() and saves it. A remake replaces the artifact, or
-saves a new one when the agent says the request no longer fits it; either is
-recorded so it can be undone. A replacing remake is saved only if the
+saves a new one when the agent says the request no longer fits it; either can
+be undone (see service.py). A replacing remake is saved only if the
 artifact's content has not changed since it was asked for (service.remake()).
 
 Tasks live in memory, in the ArtifactTasks the app keeps: a restart forgets
@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig, ErrorAnswer
 from app.core.errors import ApiError
-from app.models import RemakeSavedAs, User
+from app.models import User
 from app.services.agents.core import AgentCallError, run_agent
 from app.services.agents.create_artifact import CreateArtifactInput
 from app.services.agents.providers import Providers
@@ -44,7 +44,7 @@ from app.services.artifacts.document import (
     ArtifactDraft,
     ArtifactRules,
 )
-from app.services.artifacts.service import Saved
+from app.services.artifacts.service import RemakeSavedAs, Saved
 
 logger = logging.getLogger(__name__)
 

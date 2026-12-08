@@ -7,10 +7,10 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.core.deps import ArtifactTasksDep, CurrentUserDep, DbDep
-from app.models import Artifact, RemakeSavedAs, User
+from app.models import Artifact, User
 from app.schemas.artifacts import ArtifactResponse, artifact_response
 from app.services.artifacts import service
-from app.services.artifacts.service import Saved
+from app.services.artifacts.service import RemakeSavedAs, Saved
 from app.services.artifacts.tasks import (
     ArtifactTask,
     OnFinish,
@@ -67,7 +67,7 @@ def _response(db: Session, user: User, task: ArtifactTask) -> TaskResponse:
     if task.status is TaskStatus.SUCCEEDED and task.saved_artifact_id is not None:
         stored = db.get(Artifact, task.saved_artifact_id)
         if stored is not None and stored.user_id == user.id:
-            artifact = artifact_response(db, stored, service.document_of(stored))
+            artifact = artifact_response(stored, service.document_of(stored))
     error = task.error
     return TaskResponse(
         task_id=task.id,

@@ -5,19 +5,26 @@ documents that went through build_document(), so every stored artifact plays.
 A user starts with no artifacts. Errors are raised as ApiError with the answers
 of the artifacts config.
 
-A remake replaces an artifact or saves a new one, and is recorded so it can
-be undone, newest first, while the content is still what it saved.
+A remake replaces an artifact or saves a new one. Either can be undone,
+newest first, from the artifact's previous_versions: a stack with one entry
+per remake, {"task_id", "document"}. A replacing remake pushes the document it
+replaced; a remake saved as new starts the new artifact with an entry whose
+document is null, and undoing that entry deletes the artifact. A content edit
+by hand clears the stack, so undo never throws an edit away. A change of
+ai_can_read keeps it.
 
 ai_can_read is set only by the user, with set_ai_can_read(). An agent that
 creates or remakes an artifact may be shown only ai_readable(): the user's
 other artifacts with it on.
 """
 
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
@@ -25,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
-from app.models import Artifact, ArtifactRemake, RemakeSavedAs, User
+from app.models import Artifact, User
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
@@ -34,6 +41,19 @@ from app.services.artifacts.document import (
 )
 
 logger = logging.getLogger(__name__)
+
+# An entry of previous_versions: {"task_id": str, "document": dict | None}.
+Versions = list[dict[str, Any]]
+
+
+class RemakeSavedAs(StrEnum):
+    """How a remake was saved."""
+
+    # The artifact's content was replaced.
+    REPLACED = "replaced"
+    # The request no longer fit the artifact, so a new one was saved and the
+    # remade one kept unchanged.
+    NEW = "new"
 
 
 @dataclass(frozen=True)
@@ -46,8 +66,22 @@ class Saved:
     repairs: list[str]
 
 
+# What a change of a stored artifact returns: the new document, the repairs,
+# and the new previous_versions, or None to keep them.
+Change = tuple[ArtifactDocument, list[str], Versions | None]
+
+
 def document_of(artifact: Artifact) -> ArtifactDocument:
     return read_document(artifact.document)
+
+
+def versions_of(artifact: Artifact) -> Versions:
+    versions: Versions = json.loads(artifact.previous_versions)
+    return versions
+
+
+def can_undo_remake(artifact: Artifact) -> bool:
+    return bool(versions_of(artifact))
 
 
 def list_artifacts(db: Session, user: User) -> list[Artifact]:
@@ -74,13 +108,7 @@ def create(
 ) -> Saved:
     """Save a new artifact from content, repaired, with ai_can_read at its
     default."""
-    built = build_document(
-        config.artifacts, content, config.artifacts.ai_can_read_default
-    )
-    artifact = Artifact(user_id=user.id, document=built.document.to_json())
-    db.add(artifact)
-    db.commit()
-    return Saved(artifact, built.document, None, built.repairs)
+    return _create(db, config, user, content, [])
 
 
 def update(
@@ -90,18 +118,15 @@ def update(
     artifact_id: int,
     content: ArtifactContent,
 ) -> Saved:
-    """Replace the artifact's content, repaired. Keeps ai_can_read."""
+    """Replace the artifact's content, repaired. Keeps ai_can_read. A change
+    clears the remakes to undo."""
 
-    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
+    def change(before: ArtifactDocument, versions: Versions) -> Change:
         built = build_document(config.artifacts, content, before.ai_can_read)
-        return built.document, built.repairs
+        changed = built.document != before
+        return built.document, built.repairs, [] if changed else None
 
     return _change(db, config, user, artifact_id, change)
-
-
-def same_content(a: ArtifactDocument, b: ArtifactDocument) -> bool:
-    """Whether two documents differ at most in ai_can_read."""
-    return a.model_copy(update={"ai_can_read": b.ai_can_read}) == b
 
 
 def remake(
@@ -114,21 +139,20 @@ def remake(
     task_id: str,
 ) -> Saved:
     """Replace the artifact's content with a remake of based_on, the document
-    the agent was given, and record it for undo. Keeps ai_can_read. Raises
-    ApiError when the content changed since, so a remake never undoes an edit
-    the user saved while the agent ran; a change of ai_can_read alone does not
-    count."""
+    the agent was given, keeping the replaced one to undo. Keeps ai_can_read.
+    Raises ApiError when the content changed since, so a remake never undoes
+    an edit the user saved while the agent ran; a change of ai_can_read alone
+    does not count."""
 
-    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
-        if not same_content(before, based_on):
+    def change(before: ArtifactDocument, versions: Versions) -> Change:
+        unchanged = before.model_copy(update={"ai_can_read": based_on.ai_can_read})
+        if unchanged != based_on:
             raise ApiError(config.artifact_tasks.answers.changed_while_remaking)
         built = build_document(config.artifacts, content, before.ai_can_read)
-        return built.document, built.repairs
+        entry = {"task_id": task_id, "document": before.model_dump(mode="json")}
+        return built.document, built.repairs, _push(config, versions, entry)
 
-    def record(before: ArtifactDocument, after: ArtifactDocument) -> None:
-        _record(db, config, artifact_id, task_id, RemakeSavedAs.REPLACED, before, after)
-
-    return _change(db, config, user, artifact_id, change, record)
+    return _change(db, config, user, artifact_id, change)
 
 
 def remake_as_new(
@@ -139,55 +163,39 @@ def remake_as_new(
     task_id: str,
 ) -> Saved:
     """Save a remake as a new artifact, when the request no longer fits the
-    remade one, and record it for undo. Like create()."""
+    remade one. Like create(), and undoing it deletes the artifact."""
+    versions = _push(config, [], {"task_id": task_id, "document": None})
+    return _create(db, config, user, content, versions)
+
+
+def _create(
+    db: Session,
+    config: AppConfig,
+    user: User,
+    content: ArtifactContent,
+    versions: Versions,
+) -> Saved:
     built = build_document(
         config.artifacts, content, config.artifacts.ai_can_read_default
     )
-    artifact = Artifact(user_id=user.id, document=built.document.to_json())
+    artifact = Artifact(
+        user_id=user.id,
+        document=built.document.to_json(),
+        previous_versions=json.dumps(versions),
+    )
     db.add(artifact)
-    db.flush()
-    _record(db, config, artifact.id, task_id, RemakeSavedAs.NEW, None, built.document)
     db.commit()
     return Saved(artifact, built.document, None, built.repairs)
 
 
-def _record(
-    db: Session,
-    config: AppConfig,
-    artifact_id: int,
-    task_id: str,
-    saved_as: RemakeSavedAs,
-    before: ArtifactDocument | None,
-    after: ArtifactDocument,
-) -> None:
-    """Add a saved remake for undo, and drop the artifact's oldest ones past
-    the limit. The caller commits, with the save."""
+def _push(config: AppConfig, versions: Versions, entry: dict[str, Any]) -> Versions:
+    """versions with entry on top, the oldest dropped past the limit."""
     keep = config.artifact_tasks.undo_steps_per_artifact
-    if keep == 0:
-        return
-    db.add(
-        ArtifactRemake(
-            artifact_id=artifact_id,
-            task_id=task_id,
-            saved_as=saved_as,
-            document_before=before.to_json() if before is not None else None,
-            document_after=after.to_json(),
-        )
-    )
-    db.flush()
-    old = db.scalars(
-        select(ArtifactRemake.id)
-        .where(ArtifactRemake.artifact_id == artifact_id)
-        .order_by(ArtifactRemake.id.desc())
-        .offset(keep)
-    ).all()
-    if old:
-        db.execute(sa_delete(ArtifactRemake).where(ArtifactRemake.id.in_(old)))
+    return [*versions, entry][-keep:] if keep else []
 
 
 @dataclass(frozen=True)
 class Undone:
-    artifact_id: int
     saved_as: RemakeSavedAs
     # The remake's task.
     task_id: str
@@ -195,65 +203,34 @@ class Undone:
     saved: Saved | None
 
 
-def _newest_remakes(db: Session, artifact_ids: list[int]) -> dict[int, ArtifactRemake]:
-    rows = db.scalars(
-        select(ArtifactRemake)
-        .where(ArtifactRemake.artifact_id.in_(artifact_ids))
-        .order_by(ArtifactRemake.id.desc())
-    )
-    newest: dict[int, ArtifactRemake] = {}
-    for row in rows:
-        newest.setdefault(row.artifact_id, row)
-    return newest
-
-
-def undoable(
-    db: Session, artifacts: list[tuple[Artifact, ArtifactDocument]]
-) -> set[int]:
-    """The ids of the artifacts whose newest remake can be undone: their
-    content is still what it saved."""
-    newest = _newest_remakes(db, [a.id for a, _ in artifacts])
-    return {
-        artifact.id
-        for artifact, document in artifacts
-        if artifact.id in newest
-        and same_content(document, read_document(newest[artifact.id].document_after))
-    }
-
-
 def undo_remake(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone:
-    """Undo the artifact's newest remake: put its content back, or delete the
-    artifact if the remake saved it as new. Keeps ai_can_read. Raises ApiError
-    when there is none, or the content changed since the remake."""
-    answers = config.artifact_tasks.answers
+    """Undo the artifact's newest remake: put the document it replaced back,
+    or delete the artifact if the remake saved it as new. Keeps ai_can_read.
+    Raises ApiError when there is no remake to undo."""
+    nothing = ApiError(config.artifact_tasks.answers.nothing_to_undo)
     artifact = get_artifact(db, config, user, artifact_id)
-    remake_row = _newest_remakes(db, [artifact_id]).get(artifact_id)
-    if remake_row is None:
-        raise ApiError(answers.nothing_to_undo)
-    after = read_document(remake_row.document_after)
-    undone = Undone(
-        artifact_id, RemakeSavedAs(remake_row.saved_as), remake_row.task_id, None
-    )
-    if remake_row.document_before is None:
-        db.refresh(artifact)
-        if not same_content(document_of(artifact), after):
-            raise ApiError(answers.undo_conflict)
-        # The remake row goes with the artifact.
+    db.refresh(artifact)
+    versions = versions_of(artifact)
+    if not versions:
+        raise nothing
+    top = versions[-1]
+    if top["document"] is None:
         db.delete(artifact)
         db.commit()
-        return undone
-    restored = read_document(remake_row.document_before)
+        return Undone(RemakeSavedAs.NEW, top["task_id"], None)
+    undone: list[dict[str, Any]] = []
 
-    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
-        if not same_content(before, after):
-            raise ApiError(answers.undo_conflict)
-        return restored.model_copy(update={"ai_can_read": before.ai_can_read}), []
+    def change(before: ArtifactDocument, current: Versions) -> Change:
+        # Read again on a retry: another request may have changed them.
+        if not current or current[-1]["document"] is None:
+            raise nothing
+        undone[:] = [current[-1]]
+        restored = ArtifactDocument.model_validate(current[-1]["document"])
+        restored = restored.model_copy(update={"ai_can_read": before.ai_can_read})
+        return restored, [], current[:-1]
 
-    def forget(_before: ArtifactDocument, _after: ArtifactDocument) -> None:
-        db.delete(remake_row)
-
-    saved = _change(db, config, user, artifact_id, change, forget)
-    return Undone(undone.artifact_id, undone.saved_as, undone.task_id, saved)
+    saved = _change(db, config, user, artifact_id, change)
+    return Undone(RemakeSavedAs.REPLACED, undone[0]["task_id"], saved)
 
 
 def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None:
@@ -264,8 +241,8 @@ def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None
 def set_ai_can_read(
     db: Session, config: AppConfig, user: User, artifact_id: int, value: bool
 ) -> Saved:
-    def change(before: ArtifactDocument) -> tuple[ArtifactDocument, list[str]]:
-        return before.model_copy(update={"ai_can_read": value}), []
+    def change(before: ArtifactDocument, versions: Versions) -> Change:
+        return before.model_copy(update={"ai_can_read": value}), [], None
 
     return _change(db, config, user, artifact_id, change)
 
@@ -275,23 +252,21 @@ def _change(
     config: AppConfig,
     user: User,
     artifact_id: int,
-    change: Callable[[ArtifactDocument], tuple[ArtifactDocument, list[str]]],
-    with_save: Callable[[ArtifactDocument, ArtifactDocument], None] | None = None,
+    change: Callable[[ArtifactDocument, Versions], Change],
 ) -> Saved:
-    """Apply change to the latest document and save it, unless it changes
-    nothing. The write goes through only if the stored document is still the
-    one change was given, so two requests at once never undo each other, such
-    as a content edit writing back an ai_can_read the user just turned off. On
-    a clash it starts once more from the newer document; a second clash fails
-    the request. with_save, given the documents before and after, adds what
-    is committed with the write, only when it goes through."""
-    saved = _try_change(db, config, user, artifact_id, change, with_save)
+    """Apply change to the latest document and previous_versions and save
+    them, unless they stay the same. The write goes through only if the
+    stored ones are still those change was given, so two requests at once
+    never undo each other, such as a content edit writing back an ai_can_read
+    the user just turned off. On a clash it starts once more from the newer
+    ones; a second clash fails the request."""
+    saved = _try_change(db, config, user, artifact_id, change)
     if saved is not None:
         return saved
     logger.warning(
         "Artifact %s changed while user %s saved it; retrying", artifact_id, user.id
     )
-    saved = _try_change(db, config, user, artifact_id, change, with_save)
+    saved = _try_change(db, config, user, artifact_id, change)
     if saved is not None:
         return saved
     # ERROR, not lower: the user's change was not saved, and two clashes in a
@@ -310,28 +285,32 @@ def _try_change(
     config: AppConfig,
     user: User,
     artifact_id: int,
-    change: Callable[[ArtifactDocument], tuple[ArtifactDocument, list[str]]],
-    with_save: Callable[[ArtifactDocument, ArtifactDocument], None] | None,
+    change: Callable[[ArtifactDocument, Versions], Change],
 ) -> Saved | None:
     """One try of _change(). None when another request saved first."""
     artifact = get_artifact(db, config, user, artifact_id)
     db.refresh(artifact)
-    stored = artifact.document
+    stored, stored_versions = artifact.document, artifact.previous_versions
     before = read_document(stored)
-    after, repairs = change(before)
-    if after == before:
+    after, repairs, versions = change(before, versions_of(artifact))
+    new_versions = stored_versions if versions is None else json.dumps(versions)
+    if after == before and new_versions == stored_versions:
         return Saved(artifact, after, before, repairs)
+    values: dict[str, Any] = {"previous_versions": new_versions}
+    if after != before:
+        values |= {"document": after.to_json(), "updated_at": utc_now()}
     result = db.execute(
         sa_update(Artifact)
-        .where(Artifact.id == artifact_id, Artifact.document == stored)
-        .values(document=after.to_json(), updated_at=utc_now())
+        .where(
+            Artifact.id == artifact_id,
+            Artifact.document == stored,
+            Artifact.previous_versions == stored_versions,
+        )
+        .values(**values)
     )
-    if result.rowcount != 1:  # type: ignore[attr-defined]
-        db.rollback()
-        return None
-    if with_save is not None:
-        with_save(before, after)
     db.commit()
+    if result.rowcount != 1:  # type: ignore[attr-defined]
+        return None
     db.refresh(artifact)
     return Saved(artifact, after, before, repairs)
 

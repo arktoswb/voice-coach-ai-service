@@ -1,17 +1,11 @@
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.orm import Session
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep
-from app.models import RemakeSavedAs
-from app.schemas.artifacts import (
-    ArtifactResponse,
-    artifact_response,
-    artifact_responses,
-)
+from app.schemas.artifacts import ArtifactResponse, artifact_response
 from app.services.artifacts import service
 from app.services.artifacts.document import ArtifactContent
-from app.services.artifacts.service import Saved
+from app.services.artifacts.service import RemakeSavedAs, Saved
 from app.services.telemetry.store import emit
 
 router = APIRouter()
@@ -33,9 +27,9 @@ class SavedArtifactResponse(BaseModel):
     repairs: list[str]
 
 
-def _saved(db: Session, saved: Saved) -> SavedArtifactResponse:
+def _saved(saved: Saved) -> SavedArtifactResponse:
     return SavedArtifactResponse(
-        artifact=artifact_response(db, saved.artifact, saved.document),
+        artifact=artifact_response(saved.artifact, saved.document),
         repairs=saved.repairs,
     )
 
@@ -44,9 +38,10 @@ def _saved(db: Session, saved: Saved) -> SavedArtifactResponse:
 def list_artifacts(user: CurrentUserDep, db: DbDep) -> ArtifactListResponse:
     """The user's artifacts, newest first."""
     return ArtifactListResponse(
-        artifacts=artifact_responses(
-            db, [(a, service.document_of(a)) for a in service.list_artifacts(db, user)]
-        )
+        artifacts=[
+            artifact_response(a, service.document_of(a))
+            for a in service.list_artifacts(db, user)
+        ]
     )
 
 
@@ -55,7 +50,7 @@ def get_artifact(
     artifact_id: int, user: CurrentUserDep, config: ConfigDep, db: DbDep
 ) -> ArtifactResponse:
     artifact = service.get_artifact(db, config, user, artifact_id)
-    return artifact_response(db, artifact, service.document_of(artifact))
+    return artifact_response(artifact, service.document_of(artifact))
 
 
 @router.post("/artifacts", status_code=status.HTTP_201_CREATED)
@@ -78,7 +73,7 @@ def create_artifact(
             "step_count": len(saved.document.steps),
         },
     )
-    return _saved(db, saved)
+    return _saved(saved)
 
 
 @router.put("/artifacts/{artifact_id}")
@@ -105,7 +100,7 @@ def update_artifact(
                 "step_count_after": len(saved.document.steps),
             },
         )
-    return _saved(db, saved)
+    return _saved(saved)
 
 
 @router.delete("/artifacts/{artifact_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -145,7 +140,7 @@ def set_ai_access(
             user_id=str(user.id),
             data={"artifact_id": str(artifact_id), "ai_can_read": body.ai_can_read},
         )
-    return artifact_response(db, saved.artifact, saved.document)
+    return artifact_response(saved.artifact, saved.document)
 
 
 class UndoRemakeResponse(BaseModel):
@@ -201,5 +196,5 @@ def undo_remake(
         )
     return UndoRemakeResponse(
         saved_as=undone.saved_as,
-        artifact=artifact_response(db, saved.artifact, saved.document),
+        artifact=artifact_response(saved.artifact, saved.document),
     )

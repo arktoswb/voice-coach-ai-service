@@ -394,7 +394,7 @@ Emits `artifact_created`.
 
 ### PUT /artifacts/{id}
 
-Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. Answers like create, with `200`.
+Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. A change ends undo of the artifact's remakes. Answers like create, with `200`.
 
 ```http
 PUT /artifacts/7
@@ -610,7 +610,7 @@ Errors: `404`, code `artifact_task_not_found`: no such task for this user, or it
 
 Undo the newest remake that saved this artifact. For a remake that replaced the artifact, the content before it is put back and `ai_can_read` stays as it is now. For a remake saved as a new artifact, call it on the new artifact: it is deleted. Remakes are undone newest first, so calling it again steps back one more remake, up to the 10 newest remakes of each artifact. Answers with how the undone remake was saved, and the artifact, or null when it was deleted.
 
-Undo works only while the artifact's content is still what the remake saved, so it never throws away an edit made by hand after the remake. A change of `ai_can_read` does not count. `can_undo_remake` on the artifact says whether undo would work now.
+A content edit by hand, with `PUT /artifacts/{id}`, ends undo for the artifact, so undo never throws an edit away. A change of `ai_can_read` does not. `can_undo_remake` on the artifact says whether undo would work now.
 
 ```http
 POST /artifacts/7/undo-remake
@@ -655,8 +655,7 @@ Undoing a remake saved as new:
 Errors:
 
 - `404`, code `artifact_not_found`.
-- `404`, code `artifact_nothing_to_undo`: no remake of this artifact is left to undo.
-- `409`, code `artifact_undo_conflict`: the artifact was edited after the remake.
+- `404`, code `artifact_nothing_to_undo`: no remake of this artifact is left to undo, or it was edited by hand since.
 - `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
 Emits `remake_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.

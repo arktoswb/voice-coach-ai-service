@@ -491,7 +491,6 @@ class ArtifactTaskAnswers(_Model):
     changed_while_remaking: ErrorAnswer
     task_crashed: ErrorAnswer
     nothing_to_undo: ErrorAnswer
-    undo_conflict: ErrorAnswer
 
 
 class ArtifactTasksConfig(_Model):

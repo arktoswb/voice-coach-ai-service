@@ -6,7 +6,7 @@ The service saves only documents it has checked and repaired, so every stored ar
 
 ## Schema version
 
-This document describes schema version `1`. Every document carries it in `schema_version`. When the schema changes, the version goes up and the service updates every stored document, so a client sees only the current version.
+This document describes schema version `1`. Every document carries it in `schema_version`. When the schema changes, the version goes up and the service updates every stored document, including the versions kept to undo remakes, so a client sees only the current version.
 
 ## The document
 

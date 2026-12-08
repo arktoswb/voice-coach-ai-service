@@ -1,5 +1,5 @@
 {
-  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends. Tasks live in the service's memory: a restart forgets them, and the client then gets task_not_found. A finished task is kept for keep_finished_seconds. At most one remake runs per artifact: asking again while one runs answers the running task. The agent reads at most max_context_artifacts of the user's artifacts with ai_can_read on, newest first. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile. A saved remake can be undone, newest first, while the artifact's content is still what the remake saved: undo_steps_per_artifact remakes of each artifact are kept for it.",
+  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends. Tasks live in the service's memory: a restart forgets them, and the client then gets task_not_found. A finished task is kept for keep_finished_seconds. At most one remake runs per artifact: asking again while one runs answers the running task. The agent reads at most max_context_artifacts of the user's artifacts with ai_can_read on, newest first. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile. A saved remake can be undone, newest first, until the artifact's content is edited by hand: undo_steps_per_artifact remakes of each artifact are kept for it.",
   "prompt_max_length": 2000,
   "max_context_artifacts": 20,
   "max_parallel_tasks": 4,
@@ -41,11 +41,6 @@
       "status": 404,
       "code": "artifact_nothing_to_undo",
       "message": "No remake of this artifact can be undone."
-    },
-    "undo_conflict": {
-      "status": 409,
-      "code": "artifact_undo_conflict",
-      "message": "The artifact was edited after the remake, so the remake cannot be undone."
     }
   }
 }

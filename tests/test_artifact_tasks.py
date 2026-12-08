@@ -647,18 +647,23 @@ def test_undo_steps_back_one_remake_at_a_time(
     assert _undo(client, auth, artifact_id).status_code == 404
 
 
-def test_undo_is_refused_after_an_edit(
+def test_an_edit_by_hand_ends_undo(
     client: TestClient, headers: dict[str, str], config: AppConfig
 ) -> None:
     auth = _register(client, headers, "Anna")
     artifact_id = _create_by_hand(client, auth, "Yoga")
-    _remake_and_wait(client, auth, artifact_id)
+    remade = _remake_and_wait(client, auth, artifact_id)["artifact"]["document"]
+    same = {
+        k: v for k, v in remade.items() if k not in ("schema_version", "ai_can_read")
+    }
+    response = client.put(f"/artifacts/{artifact_id}", json=same, headers=auth)
+    assert response.json()["artifact"]["can_undo_remake"] is True  # nothing changed
     edit = {"title": "Mine now", "steps": ["Plank. 1 minute"]}
     response = client.put(f"/artifacts/{artifact_id}", json=edit, headers=auth)
     assert response.json()["artifact"]["can_undo_remake"] is False
     response = _undo(client, auth, artifact_id)
-    assert response.status_code == 409
-    code = config.artifact_tasks.answers.undo_conflict.code
+    assert response.status_code == 404
+    code = config.artifact_tasks.answers.nothing_to_undo.code
     assert response.json()["error"]["code"] == code
     assert _artifact(client, auth, artifact_id)["document"]["title"] == "Mine now"
 
