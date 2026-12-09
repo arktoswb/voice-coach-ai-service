@@ -32,8 +32,11 @@ class SpeechCache:
         self.folder.mkdir(parents=True, exist_ok=True)
         path = self._path(key)
         temporary = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
-        temporary.write_bytes(audio)
-        os.replace(temporary, path)
+        try:
+            temporary.write_bytes(audio)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
         self._evict()
 
     def _evict(self) -> None:

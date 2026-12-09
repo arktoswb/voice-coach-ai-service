@@ -614,6 +614,8 @@ class SpeechCacheConfig(_Model):
     enabled: bool
     folder: str
     max_megabytes: float = Field(gt=0)
+    # A read or write of the cache that failed, as on a full disk.
+    failure_log_level: LogLevel
 
     @property
     def path(self) -> Path:

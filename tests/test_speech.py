@@ -192,3 +192,43 @@ def test_google_without_key_is_unavailable(config: AppConfig) -> None:
     with pytest.raises(SpeechProviderError) as raised:
         google.synthesize("Hi", "voice-a")
     assert raised.value.unavailable
+
+
+@pytest.mark.parametrize("broken", ["get", "put"])
+def test_cache_failures_are_logged_and_the_audio_still_served(
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    synthesizer: FakeSynthesizer,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: str,
+) -> None:
+    def fail(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(SpeechCache, broken, fail)
+    auth = _login(client, headers)
+    voice_id = config.coach_voices.default
+    with caplog.at_level(logging.DEBUG):
+        response = client.post(
+            "/speech", json={"text": "Go", "voice_id": voice_id}, headers=auth
+        )
+    assert response.status_code == 200
+    voice_name = config.speech.provider.voice_name(voice_id)
+    assert response.content == f"audio:{voice_name}:Go".encode()
+    assert synthesizer.calls == [("Go", voice_name)]
+    [record] = [r for r in caplog.records if "Speech cache" in r.message]
+    assert record.levelname == config.speech.cache.failure_log_level
+
+
+def test_a_failed_write_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        SpeechCache(tmp_path, max_bytes=10).put("a", b"1234")
+    assert list(tmp_path.iterdir()) == []

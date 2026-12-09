@@ -17,10 +17,11 @@
     "failure_log_level": "WARNING"
   },
   "cache": {
-    "description": "Audio files kept on disk, one per text, voice and provider settings, so a repeated text costs no call. When the files pass max_megabytes, the ones used least recently are deleted.",
+    "description": "Audio files kept on disk, one per text, voice and provider settings, so a repeated text costs no call. When the files pass max_megabytes, the ones used least recently are deleted. The cache is optional: a read or write that fails, as on a full disk, is logged at failure_log_level, and the call is answered as if there were no cache.",
     "enabled": true,
     "folder": "data/speech_cache",
-    "max_megabytes": 200
+    "max_megabytes": 200,
+    "failure_log_level": "ERROR"
   },
   "answers": {
     "text_invalid": {

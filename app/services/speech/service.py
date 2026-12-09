@@ -64,10 +64,9 @@ class SpeechService:
         content_type = speech.provider.audio_content_type
         voice_name = speech.provider.voice_name(voice_id)
         key = self._key(text, voice_name)
-        if self._cache is not None:
-            audio = self._cache.get(key)
-            if audio is not None:
-                return Spoken(audio, content_type, cached=True, text=text)
+        cached = self._cached(key)
+        if cached is not None:
+            return Spoken(cached, content_type, cached=True, text=text)
         try:
             audio = self._synthesizer.synthesize(text, voice_name)
         except SpeechProviderError as error:
@@ -81,9 +80,39 @@ class SpeechService:
                 answers.unavailable if error.unavailable else answers.provider_failed
             )
             raise ApiError(answer) from error
-        if self._cache is not None:
-            self._cache.put(key, audio)
+        self._store(key, audio)
         return Spoken(audio, content_type, cached=False, text=text)
+
+    # The cache is optional: when the disk fails, as when it is full, the
+    # service logs it and goes on as if there were no cache, so playback goes
+    # on and audio already paid for is still served.
+
+    def _cached(self, key: str) -> bytes | None:
+        if self._cache is None:
+            return None
+        try:
+            return self._cache.get(key)
+        except OSError as error:
+            self._log_cache_failure("read", error)
+            return None
+
+    def _store(self, key: str, audio: bytes) -> None:
+        if self._cache is None:
+            return
+        try:
+            self._cache.put(key, audio)
+        except OSError as error:
+            self._log_cache_failure("write", error)
+
+    def _log_cache_failure(self, action: str, error: OSError) -> None:
+        cache = self._config.speech.cache
+        logger.log(
+            cache.failure_log_level.number,
+            "Speech cache %s failed in %s: %s",
+            action,
+            cache.path,
+            error,
+        )
 
     def close(self) -> None:
         self._synthesizer.close()
