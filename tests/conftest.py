@@ -1,7 +1,9 @@
+import copy
 import json
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,11 +13,67 @@ from app.main import create_app
 from app.services.telemetry.store import TelemetryStore
 
 
+def _variant(id: str, route: str | None, settings: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": id,
+        "description": "A test variant.",
+        "route": route,
+        "settings": settings,
+        "prompt_variant": None,
+    }
+
+
+def _experiment(id: str, agent: str, variant: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": id,
+        "description": "A test experiment.",
+        "agent": agent,
+        "enabled": False,
+        "variants": [variant],
+    }
+
+
+# The experiments tests run with, in place of the repo's, so that the repo's
+# experiments.json can change freely. All disabled: a test enables the one it
+# needs.
+TEST_EXPERIMENTS = [
+    _experiment(
+        "provider_check_effort",
+        "provider_check",
+        _variant(
+            "high_effort",
+            None,
+            {"use_default_effort": False, "reasoning_effort": "high"},
+        ),
+    ),
+    *(
+        _experiment(
+            f"{agent}_low_route", agent, _variant("low_route", "openai_low", {})
+        )
+        for agent in ("create_artifact", "remake_artifact")
+    ),
+]
+
+
 @pytest.fixture
-def config(tmp_path: Path) -> AppConfig:
-    """The repo's configs, without reading the developer's .env, and with a DB
-    in a temp folder, so tests never write to data/."""
-    base = load_config(env_file=None)
+def configs_copy(tmp_path: Path) -> Path:
+    """A writable copy of configs/, with TEST_EXPERIMENTS, for tests that change
+    it."""
+    target = tmp_path / "configs"
+    shutil.copytree(CONFIGS_DIR, target)
+    path = target / "providers" / "experiments.json"
+    data = json.loads(path.read_text())
+    data["experiments"] = copy.deepcopy(TEST_EXPERIMENTS)
+    path.write_text(json.dumps(data))
+    return target
+
+
+@pytest.fixture
+def config(tmp_path: Path, configs_copy: Path) -> AppConfig:
+    """The repo's configs with TEST_EXPERIMENTS, without reading the
+    developer's .env, and with a DB in a temp folder, so tests never write to
+    data/."""
+    base = load_config(configs_copy, env_file=None)
     url = f"sqlite:///{tmp_path / 'test.db'}"
     return base.model_copy(
         update={"database": base.database.model_copy(update={"url": url})}
@@ -33,14 +91,6 @@ def client(config: AppConfig, telemetry_store: TelemetryStore) -> Iterator[TestC
     """A client of the app, started: the DB is migrated."""
     with TestClient(create_app(config, telemetry_store)) as client:
         yield client
-
-
-@pytest.fixture
-def configs_copy(tmp_path: Path) -> Path:
-    """A writable copy of configs/ for tests that break it on purpose."""
-    target = tmp_path / "configs"
-    shutil.copytree(CONFIGS_DIR, target)
-    return target
 
 
 @pytest.fixture

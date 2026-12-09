@@ -25,6 +25,54 @@
           "prompt_variant": null
         }
       ]
+    },
+    {
+      "id": "create_artifact_medium_effort",
+      "description": "Example: is a new artifact better from the high effort route than from the agent's medium one.",
+      "agent": "create_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "medium_route",
+          "description": "The medium effort route.",
+          "route": "openai_medium",
+          "settings": {},
+          "prompt_variant": null
+        }
+      ]
+    },
+    {
+      "id": "remake_artifact_medium_effort",
+      "description": "Example: is a remade artifact better from the high effort route than from the agent's medium one.",
+      "agent": "remake_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "medium_route",
+          "description": "The medium effort route.",
+          "route": "openai_medium",
+          "settings": {},
+          "prompt_variant": null
+        }
+      ]
+    },
+    {
+      "id": "create_artifact_low_reasoning",
+      "description": "Is a new artifact as good, and faster, from the agent's route with low reasoning effort instead of the model's default.",
+      "agent": "create_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "low_reasoning",
+          "description": "The control's route with reasoning effort low.",
+          "route": null,
+          "settings": {
+            "use_default_effort": false,
+            "reasoning_effort": "low"
+          },
+          "prompt_variant": null
+        }
+      ]
     }
   ]
 }

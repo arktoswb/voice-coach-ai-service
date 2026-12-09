@@ -1,14 +1,13 @@
-from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep
-from app.models import Artifact
+from app.routers.schemas import ArtifactResponse, artifact_response
 from app.services.artifacts import service
-from app.services.artifacts.document import ArtifactContent, ArtifactDocument
-from app.services.artifacts.service import Saved
+from app.services.artifacts.document import ArtifactContent
+from app.services.artifacts.service import ChangeOrigin, Saved
 from app.services.telemetry.store import emit
 
 router = APIRouter()
@@ -18,14 +17,6 @@ class AiAccessRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ai_can_read: bool
-
-
-class ArtifactResponse(BaseModel):
-    id: int
-    created_at: datetime
-    updated_at: datetime
-    # The document, as in integration_docs/COACH_ARTIFACT_SCHEMA.md.
-    document: dict[str, Any]
 
 
 class ArtifactListResponse(BaseModel):
@@ -38,18 +29,10 @@ class SavedArtifactResponse(BaseModel):
     repairs: list[str]
 
 
-def _response(artifact: Artifact, document: ArtifactDocument) -> ArtifactResponse:
-    return ArtifactResponse(
-        id=artifact.id,
-        created_at=artifact.created_at,
-        updated_at=artifact.updated_at,
-        document=document.public(),
-    )
-
-
 def _saved(saved: Saved) -> SavedArtifactResponse:
     return SavedArtifactResponse(
-        artifact=_response(saved.artifact, saved.document), repairs=saved.repairs
+        artifact=artifact_response(saved.artifact, saved.document),
+        repairs=saved.repairs,
     )
 
 
@@ -58,7 +41,7 @@ def list_artifacts(user: CurrentUserDep, db: DbDep) -> ArtifactListResponse:
     """The user's artifacts, newest first."""
     return ArtifactListResponse(
         artifacts=[
-            _response(a, service.document_of(a))
+            artifact_response(a, service.document_of(a))
             for a in service.list_artifacts(db, user)
         ]
     )
@@ -69,7 +52,7 @@ def get_artifact(
     artifact_id: int, user: CurrentUserDep, config: ConfigDep, db: DbDep
 ) -> ArtifactResponse:
     artifact = service.get_artifact(db, config, user, artifact_id)
-    return _response(artifact, service.document_of(artifact))
+    return artifact_response(artifact, service.document_of(artifact))
 
 
 @router.post("/artifacts", status_code=status.HTTP_201_CREATED)
@@ -159,4 +142,57 @@ def set_ai_access(
             user_id=str(user.id),
             data={"artifact_id": str(artifact_id), "ai_can_read": body.ai_can_read},
         )
-    return _response(saved.artifact, saved.document)
+    return artifact_response(saved.artifact, saved.document)
+
+
+class UndoResponse(BaseModel):
+    # Who made the change undone: manual is an edit by hand, ai a remake.
+    undone_origin: ChangeOrigin
+    # The artifact with its content put back. Null when undo deleted it: the
+    # change undone was a remake that saved it as new.
+    artifact: ArtifactResponse | None
+
+
+@router.post("/artifacts/{artifact_id}/undo")
+def undo(
+    artifact_id: int,
+    request: Request,
+    user: CurrentUserDep,
+    config: ConfigDep,
+    db: DbDep,
+) -> UndoResponse:
+    """Undo the artifact's newest content change, by hand or by AI."""
+    undone = service.undo(db, config, user, artifact_id)
+    user_id = str(user.id)
+    data: dict[str, Any] = {
+        "artifact_id": str(artifact_id),
+        "undone_origin": undone.origin.value,
+    }
+    if undone.task_id is not None:
+        data["task_id"] = undone.task_id
+    emit(request, "change_undone", user_id=user_id, data=data)
+    saved = undone.saved
+    if saved is None:
+        emit(
+            request,
+            "artifact_deleted",
+            user_id=user_id,
+            data={"artifact_id": str(artifact_id)},
+        )
+        return UndoResponse(undone_origin=undone.origin, artifact=None)
+    if saved.before is not None and saved.document != saved.before:
+        emit(
+            request,
+            "artifact_updated",
+            user_id=user_id,
+            data={
+                "artifact_id": str(artifact_id),
+                "origin": "undo",
+                "step_count_before": len(saved.before.steps),
+                "step_count_after": len(saved.document.steps),
+            },
+        )
+    return UndoResponse(
+        undone_origin=undone.origin,
+        artifact=artifact_response(saved.artifact, saved.document),
+    )

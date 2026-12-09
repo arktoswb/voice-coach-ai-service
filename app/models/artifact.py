@@ -12,6 +12,10 @@ class Artifact(Base):
     so nothing outside it can drift apart from it."""
 
     __tablename__ = "artifacts"
+    # Ids are never reused, as with a Postgres sequence. Without it, SQLite
+    # gives a deleted newest artifact's id to the next one, and telemetry,
+    # analytics and running tasks that hold the old id would mix the two.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -21,3 +25,9 @@ class Artifact(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     # The document as JSON, always repaired and valid when saved.
     document: Mapped[str] = mapped_column(Text)
+    # The content changes that can be undone, oldest first, as a JSON list of
+    # {"origin", "task_id", "document"}: who made the change (manual or ai),
+    # the remake task for ai, and the document it replaced, or null when a
+    # remake saved this artifact as new. Undo takes the last. Holds at most as
+    # many as the artifacts config says.
+    previous_versions: Mapped[str] = mapped_column(Text, default="[]")

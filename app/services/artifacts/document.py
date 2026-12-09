@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.config import ArtifactsConfig
+from app.core.config import ArtifactLimits, ArtifactsConfig
 from app.core.errors import ApiError
 
 
@@ -64,13 +64,6 @@ class Playlist(_Stored):
     repeat: bool = False
 
 
-class VoiceCommand(_Stored):
-    # What the user says. Any of them triggers the command.
-    phrases: list[str]
-    # What the coach says back.
-    reply: str
-
-
 class ArtifactDocument(_Stored):
     schema_version: int
     title: str
@@ -78,7 +71,6 @@ class ArtifactDocument(_Stored):
     step_kind: StepKind
     steps: list[Step]
     playlist: Playlist
-    voice_commands: list[VoiceCommand]
     remake_placeholders: list[str]
     ai_can_read: bool
 
@@ -99,11 +91,6 @@ class _Sent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class VoiceCommandContent(_Sent):
-    phrases: list[str]
-    reply: str
-
-
 class ArtifactContent(_Sent):
     """Everything in a document that the user or an agent writes. Not
     schema_version, set by the service, nor ai_can_read, set only by the user
@@ -114,8 +101,65 @@ class ArtifactContent(_Sent):
     step_kind: StepKind | None = None
     steps: list[Any]
     playlist: Playlist = Field(default_factory=Playlist)
-    voice_commands: list[VoiceCommandContent] = Field(default_factory=list)
     remake_placeholders: list[str] = Field(default_factory=list)
+
+
+# What an agent reads and writes: the content in a strict form, every field
+# given, so it works as a strict JSON schema for the provider. An agent's
+# answer goes through to_content() and build_document() like a client's.
+
+
+class DraftStep(_Sent):
+    text: str
+    seconds: int | None
+    reps: int | None
+    answer: str | None
+
+
+class DraftPlaylist(_Sent):
+    shuffle: bool
+    random: bool
+    repeat: bool
+
+
+class ArtifactDraft(_Sent):
+    title: str
+    description: str
+    step_kind: StepKind
+    steps: list[DraftStep]
+    playlist: DraftPlaylist
+    remake_placeholders: list[str]
+
+    @classmethod
+    def of(cls, document: ArtifactDocument) -> "ArtifactDraft":
+        """A stored document as an agent reads it: without schema_version and
+        ai_can_read."""
+        data = document.model_dump(exclude={"schema_version", "ai_can_read"})
+        for step in data["steps"]:
+            for key in ("seconds", "reps", "answer"):
+                step.setdefault(key, None)
+        return cls.model_validate(data)
+
+    def to_content(self) -> ArtifactContent:
+        # Only the draft's own fields: an agent's output may add others.
+        fields = set(ArtifactDraft.model_fields) - {"steps"}
+        return ArtifactContent.model_validate(
+            {
+                **self.model_dump(include=fields),
+                "steps": [s.model_dump(exclude_none=True) for s in self.steps],
+            }
+        )
+
+
+class ArtifactRules(_Sent):
+    """The limits a document must keep, told to an agent so it writes within
+    them. The repair enforces them anyway."""
+
+    limits: ArtifactLimits
+
+    @classmethod
+    def of(cls, config: ArtifactsConfig) -> "ArtifactRules":
+        return cls(limits=config.limits)
 
 
 # The repair.
@@ -290,42 +334,6 @@ class _Repair:
             steps = steps[: limits.max_steps]
         return kind, steps
 
-    def voice_commands(self, commands: list[VoiceCommandContent]) -> list[VoiceCommand]:
-        limits = self.config.limits
-        taken = {_phrase_key(p) for p in self.config.voice_commands.reserved_phrases}
-        kept: list[VoiceCommand] = []
-        for index, command in enumerate(commands):
-            where = f"voice command {index + 1}"
-            # A phrase is taken by a command only once the command is kept, so a
-            # dropped command or a cut phrase leaves it free for later ones.
-            phrases: dict[str, str] = {}
-            for raw in command.phrases:
-                phrase = " ".join(raw.split())
-                key = _phrase_key(phrase)
-                if not phrase:
-                    continue
-                if len(phrase) > limits.phrase_max_length:
-                    self.note(f"{where}: phrase {phrase!r} is too long; dropped")
-                elif key in taken or key in phrases:
-                    self.note(f"{where}: phrase {phrase!r} is taken; dropped")
-                else:
-                    phrases[key] = phrase
-            if len(phrases) > limits.max_phrases_per_command:
-                self.note(
-                    f"{where}: more than {limits.max_phrases_per_command} phrases"
-                )
-                phrases = dict(list(phrases.items())[: limits.max_phrases_per_command])
-            reply = self.line(command.reply, limits.reply_max_length, f"{where} reply")
-            if not phrases or not reply:
-                self.note(f"{where} has no usable phrase or reply; dropped")
-                continue
-            taken.update(phrases)
-            kept.append(VoiceCommand(phrases=list(phrases.values()), reply=reply))
-        if len(kept) > limits.max_voice_commands:
-            self.note(f"more than {limits.max_voice_commands} voice commands")
-            kept = kept[: limits.max_voice_commands]
-        return kept
-
     def placeholders(self, raw: list[str]) -> list[str]:
         limits = self.config.limits
         kept: list[str] = []
@@ -339,10 +347,6 @@ class _Repair:
             self.note(f"more than {limits.max_remake_placeholders} remake placeholders")
             kept = kept[: limits.max_remake_placeholders]
         return kept
-
-
-def _phrase_key(phrase: str) -> str:
-    return " ".join(phrase.split()).casefold()
 
 
 def _most_used_kind(steps: list[_Parsed]) -> StepKind:
@@ -391,7 +395,6 @@ def build_document(
         step_kind=kind,
         steps=steps,
         playlist=playlist,
-        voice_commands=repair.voice_commands(content.voice_commands),
         remake_placeholders=repair.placeholders(content.remake_placeholders),
         ai_can_read=ai_can_read,
     )

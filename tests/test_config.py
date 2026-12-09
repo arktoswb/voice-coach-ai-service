@@ -130,3 +130,50 @@ def test_only_the_loader_reads_configs_and_environment() -> None:
 def test_registry_covers_every_section() -> None:
     sections = set(AppConfig.model_fields) - {"secrets"}
     assert sections == set(CONFIG_FILES)
+
+
+# Text files referenced with $file
+
+
+def _set_description(configs: Path, value: Any) -> None:
+    _edit(
+        configs / "agents" / "provider_check.json",
+        lambda d: d.update(description=value),
+    )
+
+
+def test_a_file_reference_is_the_files_text(configs_copy: Path) -> None:
+    (configs_copy / "agents" / "notes.md").write_text("Line one.\n\nLine two.\n")
+    _set_description(configs_copy, {"$file": "notes.md"})
+    agent = load_config(configs_copy, env_file=None).agents.root["provider_check"]
+    assert agent.description == "Line one.\n\nLine two."
+
+
+def test_a_list_of_file_references_joins_the_files(configs_copy: Path) -> None:
+    (configs_copy / "agents" / "one.md").write_text("Part one.\n")
+    (configs_copy / "agents" / "two.md").write_text("Part two.\n")
+    _set_description(configs_copy, {"$file": ["one.md", "two.md"]})
+    agent = load_config(configs_copy, env_file=None).agents.root["provider_check"]
+    assert agent.description == "Part one.\n\nPart two."
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["missing.md", "../../pyproject.toml"],
+    ids=["missing", "outside-configs"],
+)
+def test_a_bad_file_reference_fails(configs_copy: Path, reference: str) -> None:
+    _set_description(configs_copy, {"$file": reference})
+    with pytest.raises(ConfigError, match=re.escape(reference)):
+        load_config(configs_copy, env_file=None)
+
+
+def test_a_file_no_config_references_fails(configs_copy: Path) -> None:
+    (configs_copy / "agents" / "forgotten.md").write_text("Old prompt")
+    with pytest.raises(ConfigError, match="forgotten.md"):
+        load_config(configs_copy, env_file=None)
+
+
+def test_hidden_files_are_ignored(configs_copy: Path) -> None:
+    (configs_copy / "agents" / ".DS_Store").write_bytes(b"\x00")
+    load_config(configs_copy, env_file=None)

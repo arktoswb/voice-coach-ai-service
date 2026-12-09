@@ -1,0 +1,67 @@
+{
+  "prompt": "Make every pose 30 seconds longer and finish with a short rest.",
+  "artifact": {
+    "title": "Morning yoga",
+    "description": "A gentle 10 minute flow for a beginner.",
+    "step_kind": "timed",
+    "steps": [
+      {
+        "text": "Mountain pose",
+        "seconds": 60,
+        "reps": null,
+        "answer": null
+      },
+      {
+        "text": "Downward dog",
+        "seconds": 45,
+        "reps": null,
+        "answer": null
+      },
+      {
+        "text": "Child's pose",
+        "seconds": 60,
+        "reps": null,
+        "answer": null
+      }
+    ],
+    "playlist": {
+      "shuffle": false,
+      "random": false,
+      "repeat": false
+    },
+    "remake_placeholders": [
+      "Make every pose 30 seconds longer",
+      "Add a short breathing exercise at the end"
+    ]
+  },
+  "context_artifacts": [
+    {
+      "title": "Quick strength",
+      "description": "No equipment.",
+      "step_kind": "counted",
+      "steps": [
+        {
+          "text": "Squats",
+          "seconds": null,
+          "reps": 20,
+          "answer": null
+        },
+        {
+          "text": "Push-ups",
+          "seconds": null,
+          "reps": 10,
+          "answer": null
+        }
+      ],
+      "playlist": {
+        "shuffle": false,
+        "random": false,
+        "repeat": true
+      },
+      "remake_placeholders": [
+        "Make it easier for a beginner",
+        "Add a plank"
+      ]
+    }
+  ]
+}

@@ -42,6 +42,13 @@ class _Model(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+
+
 # configs/versions.json
 
 
@@ -424,10 +431,6 @@ class ArtifactLimits(_Model):
     answer_max_length: int = Field(ge=1)
     step_max_seconds: int = Field(ge=1)
     step_max_reps: int = Field(ge=1)
-    max_voice_commands: int = Field(ge=0)
-    max_phrases_per_command: int = Field(ge=1)
-    phrase_max_length: int = Field(ge=1)
-    reply_max_length: int = Field(ge=1)
     max_remake_placeholders: int = Field(ge=0)
     remake_placeholder_max_length: int = Field(ge=1)
 
@@ -438,13 +441,15 @@ class ArtifactRepair(_Model):
     default_reps: int = Field(ge=1)
 
 
-class ArtifactVoiceCommands(_Model):
+class ArtifactUndo(_Model):
     description: str
-    reserved_phrases: list[str]
+    # Content changes kept per artifact to undo, newest first.
+    steps: int = Field(ge=0)
 
 
 class ArtifactAnswers(_Model):
     not_found: ErrorAnswer
+    nothing_to_undo: ErrorAnswer
     title_invalid: ErrorAnswer
     no_steps: ErrorAnswer
     write_conflict: ErrorAnswer
@@ -456,9 +461,9 @@ class ArtifactsConfig(_Model):
     description: str
     schema_version: int = Field(ge=1)
     ai_can_read_default: bool
+    undo: ArtifactUndo
     limits: ArtifactLimits
     repair: ArtifactRepair
-    voice_commands: ArtifactVoiceCommands
     answers: ArtifactAnswers
 
     @model_validator(mode="after")
@@ -469,6 +474,55 @@ class ArtifactsConfig(_Model):
         if self.repair.default_reps > limits.step_max_reps:
             raise ValueError("repair.default_reps is over limits.step_max_reps")
         return self
+
+
+class ArtifactTaskUserRequest(_Model):
+    description: str
+    max_length: int = Field(ge=1)
+    max_length_reached_log_level: LogLevel
+
+
+class ArtifactTaskContext(_Model):
+    description: str
+    max_artifacts: int = Field(ge=0)
+    max_artifacts_reached_log_level: LogLevel
+
+
+class ArtifactTaskRunning(_Model):
+    description: str
+    max_parallel_tasks: int = Field(ge=1)
+
+
+class ArtifactTaskFinished(_Model):
+    description: str
+    keep_seconds: float = Field(ge=0)
+    failure_log_level: LogLevel
+
+
+class ClientPolling(_Model):
+    description: str
+    interval_seconds: float = Field(gt=0)
+    give_up_after_seconds: float = Field(gt=0)
+
+
+class ArtifactTaskAnswers(_Model):
+    prompt_invalid: ErrorAnswer
+    task_not_found: ErrorAnswer
+    agent_failed: ErrorAnswer
+    changed_while_remaking: ErrorAnswer
+    task_crashed: ErrorAnswer
+
+
+class ArtifactTasksConfig(_Model):
+    """configs/services/artifact_tasks.json"""
+
+    description: str
+    user_request: ArtifactTaskUserRequest
+    context: ArtifactTaskContext
+    running: ArtifactTaskRunning
+    finished: ArtifactTaskFinished
+    client_polling: ClientPolling
+    answers: ArtifactTaskAnswers
 
 
 # configs/content/
@@ -525,13 +579,6 @@ class Effort(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
-
-
-class LogLevel(StrEnum):
-    DEBUG = "DEBUG"
-    INFO = "INFO"
-    WARNING = "WARNING"
-    ERROR = "ERROR"
 
 
 class ProviderInfo(_Model):
@@ -743,19 +790,27 @@ class ProvidersConfig(_Model):
 AGENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+class PromptText(Template):
+    """A prompt template. ${field} is an input field; ${field.key} is a key
+    inside it, at any depth, such as ${rules.limits.max_steps}."""
+
+    idpattern = r"(?a:[_a-z][_a-z0-9]*(?:\.[_a-z][_a-z0-9]*)*)"
+
+
 def _valid_template(text: str) -> str:
-    # Template.get_identifiers() skips what it cannot parse, and substitute()
-    # raises on it when the agent runs: refuse it when the config loads.
-    if not Template(text).is_valid():
+    # get_identifiers() skips what it cannot parse, and substitute() raises
+    # on it when the agent runs: refuse it when the config loads.
+    if not PromptText(text).is_valid():
         raise ValueError(
-            "invalid placeholder: write ${field} for an input field and $$ for a "
-            "literal dollar sign"
+            "invalid placeholder: write ${field} or ${field.key} for an input "
+            "field and $$ for a literal dollar sign"
         )
     return text
 
 
-# A prompt: ${field} is replaced by the agent's input field of that name, and
-# ${input_json} by the whole input. $$ is a literal dollar sign.
+# A prompt: ${field} is replaced by the agent's input field of that name,
+# ${field.key} by a key inside it, and ${input_json} by the whole input. $$ is
+# a literal dollar sign.
 PromptTemplate = Annotated[str, AfterValidator(_valid_template)]
 
 
@@ -771,9 +826,9 @@ class PromptVariant(_Model):
 
 class AgentConfig(_Model):
     """One agent's config. The prompts are templates: ${field} is replaced by
-    the input field of that name, ${input_json} by the whole input, and $$ by a
-    literal dollar sign. An empty system prompt sends no instructions; the user
-    prompt cannot be empty."""
+    the input field of that name, ${field.key} by a key inside it,
+    ${input_json} by the whole input, and $$ by a literal dollar sign. An empty
+    system prompt sends no instructions; the user prompt cannot be empty."""
 
     description: str
     effort: Effort
@@ -812,6 +867,7 @@ class AppConfig(_Model):
     telemetry: TelemetryConfig
     users: UsersConfig
     artifacts: ArtifactsConfig
+    artifact_tasks: ArtifactTasksConfig
     coach_voices: CoachVoicesConfig
     example_prompts: ExamplePromptsConfig
     providers: ProvidersConfig
@@ -863,6 +919,7 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),
+    "artifact_tasks": ("services/artifact_tasks.json", ArtifactTasksConfig),
     "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
     "example_prompts": ("content/example_prompts.json", ExamplePromptsConfig),
     "providers": ("providers/", ProvidersConfig),
@@ -870,21 +927,60 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
 }
 
 
-def _read_json(path: Path) -> Any:
+# A JSON value written as {"$file": "name.md"} is the text of that file,
+# relative to the JSON file's folder, for text too long to read in JSON, such
+# as prompts. One newline at the end of the file is dropped. A list of names,
+# such as {"$file": ["agent.md", "shared.md"]}, is their texts in that order,
+# joined with a blank line, so agents can share part of a prompt.
+FILE_REFERENCE = "$file"
+
+
+def _include_files(value: Any, folder: Path, root: Path, used: set[Path]) -> Any:
+    """value with every file reference replaced by the file's text. Adds each
+    file read to used."""
+    if isinstance(value, list):
+        return [_include_files(v, folder, root, used) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if set(value) != {FILE_REFERENCE}:
+        return {k: _include_files(v, folder, root, used) for k, v in value.items()}
+    names = value[FILE_REFERENCE]
+    if not isinstance(names, list):
+        names = [names]
+    if not names:
+        raise ConfigError(f"{FILE_REFERENCE} in {folder} names no file")
+    return "\n\n".join(_include_file(str(name), folder, root, used) for name in names)
+
+
+def _include_file(name: str, folder: Path, root: Path, used: set[Path]) -> str:
+    path = (folder / name).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ConfigError(f"{FILE_REFERENCE} {name!r} in {folder} is outside configs/")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"{FILE_REFERENCE} {name!r} in {folder}: {error}") from error
+    used.add(path)
+    return text.removesuffix("\n")
+
+
+def _read_json(path: Path, root: Path, used: set[Path]) -> Any:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
         raise ConfigError(f"Missing config file {path}") from error
     except json.JSONDecodeError as error:
         raise ConfigError(f"{path} is not valid JSON: {error}") from error
+    return _include_files(data, path.parent, root, used)
 
 
-def _read(path: Path) -> Any:
-    """A JSON file, or a folder of them read as one object."""
+def _read(path: Path, root: Path, used: set[Path]) -> Any:
+    """A JSON file, or a folder of them read as one object, with the files it
+    references included."""
     if not path.is_dir():
-        return _read_json(path)
+        return _read_json(path, root, used)
     return {
-        child.stem if child.is_file() else child.name: _read(child)
+        child.stem if child.is_file() else child.name: _read(child, root, used)
         for child in sorted(path.iterdir())
         if child.is_dir() or child.suffix == ".json"
     }
@@ -928,11 +1024,27 @@ def load_config(
             f"{sorted(unregistered)}"
         )
     sections: dict[str, Any] = {}
+    used: set[Path] = set()
     for field, (name, model) in CONFIG_FILES.items():
         try:
-            sections[field] = model.model_validate(_read(configs_dir / name))
+            data = _read(configs_dir / name, configs_dir, used)
+            sections[field] = model.model_validate(data)
         except ValidationError as error:
             raise ConfigError(f"configs/{name} is invalid:\n{error}") from error
+    unused = {
+        p.relative_to(configs_dir).as_posix()
+        for p in configs_dir.rglob("*")
+        # Hidden files, such as .DS_Store, are the system's.
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.suffix != ".json"
+        and p.resolve() not in used
+    }
+    if unused:
+        raise ConfigError(
+            f"Files in configs/ that no config references with {FILE_REFERENCE}: "
+            f"{sorted(unused)}"
+        )
     secrets = _load_secrets(sections["secrets_info"], env_file)
     try:
         return AppConfig(**sections, secrets=secrets)

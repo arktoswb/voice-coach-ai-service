@@ -293,10 +293,9 @@
             "repeat",
             "next",
             "done",
-            "extra",
             "exit"
           ],
-          "description": "A player command. done is the trigger that finishes a counted step. extra is one of the artifact's own voice commands.",
+          "description": "A player command. done is the trigger that finishes a counted step.",
           "required": true
         },
         "input": {

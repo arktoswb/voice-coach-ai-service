@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,7 @@ import httpx2
 import openai
 import pytest
 from openai.lib._pydantic import to_strict_json_schema
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -39,6 +40,7 @@ from app.services.agents.providers import (
 )
 from app.services.agents.registry import AGENTS
 from app.services.agents.spec import INPUT_JSON, render_prompt, template_fields
+from app.services.artifacts.document import DraftStep
 from tests.fakes import FakeProvider, load_module
 
 QUESTION = {"question": "Why?"}
@@ -122,15 +124,60 @@ def test_registry_and_agent_configs_agree(config: AppConfig) -> None:
     assert set(AGENTS) == set(config.agents.root)
 
 
+def _prompts(agent: Any) -> list[str]:
+    prompts = [agent.system_prompt, agent.user_prompt]
+    for variant in agent.prompt_variants.values():
+        prompts += [p for p in (variant.system_prompt, variant.user_prompt) if p]
+    return list(prompts)
+
+
 def test_prompt_templates_use_only_input_fields(config: AppConfig) -> None:
     for name, spec in AGENTS.items():
-        agent = config.agents.root[name]
         allowed = set(spec.input_model.model_fields) | {INPUT_JSON}
-        prompts = [agent.system_prompt, agent.user_prompt]
-        for variant in agent.prompt_variants.values():
-            prompts += [p for p in (variant.system_prompt, variant.user_prompt) if p]
-        for prompt in prompts:
-            assert template_fields(prompt) <= allowed, name
+        for prompt in _prompts(config.agents.root[name]):
+            fields = {f.split(".")[0] for f in template_fields(prompt)}
+            assert fields <= allowed, name
+
+
+def _example_input(config: AppConfig, name: str) -> BaseModel:
+    """The agent's call_agent example, with its input defaults filled in, as
+    run_agent fills them."""
+    spec = AGENTS[name]
+    path = REPO_ROOT / "scripts" / "call_agent" / "examples" / f"{name}.json"
+    defaults = spec.input_defaults(config) if spec.input_defaults else {}
+    return spec.input_model.model_validate({**defaults, **json.loads(path.read_text())})
+
+
+def test_prompts_render_with_the_example_input(config: AppConfig) -> None:
+    """Every placeholder, dotted ones included, names a value of the input."""
+    for name in AGENTS:
+        agent = config.agents.root[name]
+        agent_input = _example_input(config, name)
+        for variant in [None, *agent.prompt_variants]:
+            prompt = render_prompt(agent, variant, agent_input)
+            assert "${" not in prompt.system + prompt.user, name
+
+
+def test_json_examples_in_prompts_fit_the_output_schema(config: AppConfig) -> None:
+    """A whole artifact in a prompt fits the agent's output model, and a
+    single step fits a step."""
+    for name, spec in AGENTS.items():
+        for prompt in _prompts(config.agents.root[name]):
+            for block in re.findall(r"```json\n(.*?)```", prompt, re.S):
+                example = json.loads(block)
+                if "title" in example:
+                    spec.output_model.model_validate(example)
+                else:
+                    DraftStep.model_validate(example)
+
+
+def test_dotted_placeholders_reach_inside_fields(config: AppConfig) -> None:
+    agent = config.agents.root["provider_check"].model_copy(
+        update={"user_prompt": "${rules.limits.max_steps} of ${rules.limits}"}
+    )
+    rendered = render_prompt(agent, None, _example_input(config, "create_artifact"))
+    limits = config.artifacts.limits
+    assert rendered.user == f"{limits.max_steps} of {json.dumps(limits.model_dump())}"
 
 
 def test_output_models_make_strict_schemas() -> None:
@@ -816,8 +863,26 @@ def test_call_agent_script(
     assert "Cannot read input file" in capsys.readouterr().err
 
 
-def test_every_agent_has_a_call_agent_example() -> None:
-    examples = REPO_ROOT / "scripts" / "call_agent" / "examples"
-    for name, spec in AGENTS.items():
-        data = json.loads((examples / f"{name}.json").read_text())
-        spec.input_model.model_validate(data)
+def test_every_agent_has_a_call_agent_example(config: AppConfig) -> None:
+    for name in AGENTS:
+        _example_input(config, name)
+
+
+def test_a_json_input_gets_the_agents_input_defaults(
+    db: Session, config: AppConfig, fake: FakeProvider
+) -> None:
+    fake.texts["CreateArtifactOutput"] = json.dumps(
+        {
+            "title": "Yoga",
+            "description": "",
+            "step_kind": "timed",
+            "steps": [{"text": "Rest", "seconds": 60, "reps": None, "answer": None}],
+            "playlist": {"shuffle": False, "random": False, "repeat": False},
+            "remake_placeholders": [],
+        }
+    )
+    run_agent(db, config, {"openai": fake}, "create_artifact", {"prompt": "Yoga"})
+    [call] = _calls(db)
+    logged = json.loads(call.input)
+    assert logged["context_artifacts"] == []
+    assert logged["rules"]["limits"] == config.artifacts.limits.model_dump()

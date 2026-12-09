@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -55,12 +56,15 @@ def test_page_is_served(tool: TestClient) -> None:
     response = tool.get("/")
     assert response.status_code == 200
     assert "Call agent" in response.text
+    assert response.headers["cache-control"] == "no-store"
 
 
-def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
+def test_agents_lists_agents_providers_and_examples(
+    tool: TestClient, config: AppConfig
+) -> None:
     body = tool.get("/api/agents").json()
     agent = body["agents"]["provider_check"]
-    assert agent["effort"] == "low"
+    assert agent["effort"] == config.agents.root["provider_check"].effort
     [experiment] = agent["experiments"]
     assert experiment == {
         "id": "provider_check_effort",
@@ -68,7 +72,8 @@ def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
         "variants": ["high_effort"],
     }
     assert "question" in agent["input_schema"]["properties"]
-    assert body["examples"]["provider_check"]["question"]
+    [example] = body["examples"]["provider_check"]
+    assert example["input"]["question"]
     [provider] = body["providers"]
     assert provider["name"] == "openai"
     assert provider["secret"] == "OPENAI_API_KEY"
@@ -142,3 +147,125 @@ def test_migrates_once_at_startup_not_per_call(
             assert _call(tool, input=QUESTION).json()["status"] == "succeeded"
     assert len(migrations) == 1
     assert len(_calls(config)) == 2
+
+
+def test_prompt_examples(tool: TestClient, config: AppConfig) -> None:
+    examples = tool.get("/api/agents").json()["examples"]
+    create = examples["create_artifact"]
+    prompts = [p.prompt for p in config.example_prompts.prompts]
+    assert [e["input"]["prompt"] for e in create[1:]] == prompts
+    remake = examples["remake_artifact"]
+    placeholders = remake[0]["input"]["artifact"]["remake_placeholders"]
+    assert [e["input"]["prompt"] for e in remake[1:]] == placeholders
+    for agent, listed in examples.items():
+        for example in listed:
+            response = _call(tool, agent=agent, input=example["input"])
+            assert response.status_code == 200, (agent, example["label"])
+
+
+# Context and rules, set apart from the input box
+
+CREATE = {"prompt": "A short workout"}
+
+
+def _create_call(tool: TestClient, **body: Any) -> Any:
+    return tool.post(
+        "/api/call", json={"agent": "create_artifact", "input": CREATE, **body}
+    )
+
+
+def _logged_input(config: AppConfig) -> Any:
+    return json.loads(_calls(config)[-1].input)
+
+
+@pytest.fixture
+def artifact_fake(fake: FakeProvider) -> FakeProvider:
+    fake.texts["CreateArtifactOutput"] = json.dumps(
+        {
+            "title": "Workout",
+            "description": "",
+            "step_kind": "counted",
+            "steps": [{"text": "Squats", "seconds": None, "reps": 10, "answer": None}],
+            "playlist": {"shuffle": False, "random": False, "repeat": False},
+            "remake_placeholders": [],
+        }
+    )
+    return fake
+
+
+def test_set_apart_fields_are_listed_apart_from_examples(
+    tool: TestClient, config: AppConfig
+) -> None:
+    body = tool.get("/api/agents").json()
+    set_apart = body["set_apart"]
+    assert set_apart["provider_check"] == {}
+    rules = config.artifacts.limits.model_dump()
+    for agent in ("create_artifact", "remake_artifact"):
+        assert set_apart[agent]["rules"]["limits"] == rules
+        assert set_apart[agent]["context_artifacts"]
+        for example in body["examples"][agent]:
+            assert "context_artifacts" not in example["input"]
+            assert "rules" not in example["input"]
+
+
+def test_context_is_empty_json_or_a_users(
+    tool: TestClient,
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    artifact_fake: FakeProvider,
+) -> None:
+    assert _create_call(tool, context={"source": "empty"}).status_code == 200
+    assert _logged_input(config)["context_artifacts"] == []
+
+    listed = tool.get("/api/agents").json()["set_apart"]["create_artifact"]
+    artifacts = listed["context_artifacts"]
+    body = {"source": "json", "artifacts": artifacts}
+    assert _create_call(tool, context=body).status_code == 200
+    assert _logged_input(config)["context_artifacts"] == artifacts
+
+    token = client.post("/users", json={"name": "Anna"}, headers=headers).json()
+    auth = {**headers, "Authorization": f"Bearer {token['token']}"}
+    for title, readable in (("Hidden yoga", False), ("Morning yoga", True)):
+        created = client.post(
+            "/artifacts", json={"title": title, "steps": ["Rest"]}, headers=auth
+        ).json()["artifact"]
+        client.put(
+            f"/artifacts/{created['id']}/ai-access",
+            json={"ai_can_read": readable},
+            headers=auth,
+        )
+    user_id = token["user"]["id"]
+    body = {"source": "user", "user_id": user_id}
+    assert _create_call(tool, context=body).status_code == 200
+    titles = [a["title"] for a in _logged_input(config)["context_artifacts"]]
+    assert titles == ["Morning yoga"]
+
+
+def test_rules_come_from_config_unless_overridden(
+    tool: TestClient, config: AppConfig, artifact_fake: FakeProvider
+) -> None:
+    assert _create_call(tool).status_code == 200
+    configured = _logged_input(config)["rules"]
+    assert configured["limits"] == config.artifacts.limits.model_dump()
+    overridden = {"limits": {**configured["limits"], "max_steps": 3}}
+    assert _create_call(tool, rules=overridden).status_code == 200
+    assert _logged_input(config)["rules"] == overridden
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"agent": "provider_check", "input": QUESTION, "context": {}},
+        {"agent": "provider_check", "input": QUESTION, "rules": {}},
+        {"agent": "create_artifact", "input": CREATE, "context": {"source": "user"}},
+        {
+            "agent": "create_artifact",
+            "input": CREATE,
+            "context": {"source": "user", "user_id": 999},
+        },
+    ],
+    ids=["no-context-field", "no-rules-field", "no-user-id", "unknown-user"],
+)
+def test_bad_context_or_rules(tool: TestClient, body: dict[str, Any]) -> None:
+    assert tool.post("/api/call", json=body).status_code == 422

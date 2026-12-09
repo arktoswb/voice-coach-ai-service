@@ -1,7 +1,11 @@
 {
-  "description": "Coach artifacts. Each artifact is one JSON document that holds everything the player and the editors need: title, description, steps, playlist settings, extra voice commands, placeholder suggestions for the remake box, and ai_can_read. The format is in integration_docs/COACH_ARTIFACT_SCHEMA.md. Documents are repaired when saved: a malformed step is fixed or dropped, so a saved artifact always plays. A user starts with no artifacts.",
+  "description": "Coach artifacts. Each artifact is one JSON document that holds everything the player and the editors need: title, description, steps, playlist settings, placeholder suggestions for the remake box, and ai_can_read. Content changes can be undone. The format is in integration_docs/COACH_ARTIFACT_SCHEMA.md. Documents are repaired when saved: a malformed step is fixed or dropped, so a saved artifact always plays. A user starts with no artifacts.",
   "schema_version": 1,
   "ai_can_read_default": true,
+  "undo": {
+    "description": "Each content change, by hand or by an AI remake, keeps the document it replaced, so the user can undo changes newest first. A remake saved as a new artifact is undone by deleting it. Changes of ai_can_read are not kept. steps is how many changes each artifact keeps.",
+    "steps": 20
+  },
   "limits": {
     "title_max_length": 200,
     "description_max_length": 500,
@@ -10,10 +14,6 @@
     "answer_max_length": 300,
     "step_max_seconds": 86400,
     "step_max_reps": 10000,
-    "max_voice_commands": 20,
-    "max_phrases_per_command": 10,
-    "phrase_max_length": 60,
-    "reply_max_length": 500,
     "max_remake_placeholders": 10,
     "remake_placeholder_max_length": 200
   },
@@ -21,10 +21,6 @@
     "description": "Amounts given to a step that lacks the one its artifact's step_kind needs.",
     "default_seconds": 45,
     "default_reps": 15
-  },
-  "voice_commands": {
-    "description": "Phrases the player keeps for its own commands. An extra voice command that uses one loses that phrase, and is dropped when it has none left. Compared ignoring case and extra spaces.",
-    "reserved_phrases": ["pause", "resume", "repeat", "next", "done", "exit", "stop"]
   },
   "answers": {
     "not_found": {
@@ -46,6 +42,11 @@
       "status": 422,
       "code": "artifact_no_steps",
       "message": "The artifact has no usable steps, so it cannot play."
+    },
+    "nothing_to_undo": {
+      "status": 404,
+      "code": "artifact_nothing_to_undo",
+      "message": "The artifact has no change left to undo."
     }
   }
 }

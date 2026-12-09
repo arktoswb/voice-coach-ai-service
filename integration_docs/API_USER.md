@@ -289,6 +289,7 @@ An artifact in an answer:
 - `id`: the artifact's id.
 - `created_at`, `updated_at`: UTC times. `updated_at` changes when the document does.
 - `document`: the document.
+- `can_undo`: whether `POST /artifacts/{id}/undo` would undo a change now.
 
 Create and update take the artifact's content and repair it, so it always plays. They answer with the saved artifact and `repairs`, the list of what was changed or dropped, for people; empty when nothing was. The content and the repairs are described in `COACH_ARTIFACT_SCHEMA.md`.
 
@@ -318,10 +319,10 @@ Authorization: Bearer 1
           {"text": "Downward dog", "seconds": 45}
         ],
         "playlist": {"shuffle": false, "random": false, "repeat": false},
-        "voice_commands": [],
         "remake_placeholders": [],
         "ai_can_read": true
-      }
+      },
+      "can_undo": false
     }
   ]
 }
@@ -369,10 +370,10 @@ Authorization: Bearer 1
         {"text": "Downward dog", "seconds": 45}
       ],
       "playlist": {"shuffle": false, "random": false, "repeat": false},
-      "voice_commands": [],
       "remake_placeholders": [],
       "ai_can_read": true
-    }
+    },
+    "can_undo": false
   },
   "repairs": [
     "step 3: '45 seconds' has no text; dropped",
@@ -391,7 +392,7 @@ Emits `artifact_created`.
 
 ### PUT /artifacts/{id}
 
-Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. Answers like create, with `200`.
+Replace the artifact's content: send all of it, as for create. Keeps `ai_can_read`. A change can be undone with `POST /artifacts/{id}/undo`. Answers like create, with `200`.
 
 ```http
 PUT /artifacts/7
@@ -438,3 +439,226 @@ Authorization: Bearer 1
 Errors: `404`, code `artifact_not_found`; `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
 Emits `artifact_ai_access_changed` when the value changed.
+
+## Creating and remaking artifacts with AI
+
+The user types what they want, and an agent writes the artifact. This runs as a task: the start call answers `202` at once with a pending task, and the client polls it until it ends. There is no streaming. Every call needs login, and a user sees only their own tasks.
+
+- Poll as the task's `client_polling` says: every `interval_seconds`, and stop waiting `give_up_after_seconds` after starting the task. The task goes on when the client stops waiting, and its result is saved, so the artifact list shows it later.
+- The agent reads the user's newest artifacts with `ai_can_read` on, at most 50 of them, to fit what the user already has. It never reads artifacts with `ai_can_read` off, nor another user's. The artifact being remade is read whatever its `ai_can_read`, and does not count toward the 50.
+- Each service process runs at most 4 tasks at once, for all users together. More tasks stay `pending` until a slot frees, in the order they came.
+- The agent writes the whole document, including `remake_placeholders`: example requests for the remake box, only for changes a remake can make within the limits in `COACH_ARTIFACT_SCHEMA.md`. Show them as placeholder text, and a picked one can be sent as the next remake's `prompt`.
+- The agent's answer is repaired like content a client sends, and the task lists the repairs.
+- Tasks live in the service's memory. After a restart, polling an old task answers `404`, code `artifact_task_not_found`: nothing was saved by it unless the artifact list shows it. A finished task can be polled for an hour.
+
+A task in an answer:
+
+- `task_id`: the id to poll.
+- `kind`: `create` or `remake`.
+- `status`: `pending`, `succeeded` or `failed`.
+- `prompt`: the request, spaces at both ends dropped.
+- `artifact_id`: the artifact to remake. Null for a create.
+- `saved_as`: once `succeeded`, how the artifact was saved. `new` for a create, and for a remake whose request no longer fit the artifact: a new artifact was saved and the remade one kept unchanged. `replaced` for a remake that changed the artifact itself. Null otherwise.
+- `saved_artifact_id`: once `succeeded`, the artifact saved: the new one, or the one replaced. Null otherwise.
+- `artifact`: once `succeeded`, the saved artifact as stored now, as `GET /artifacts/{id}` answers it. Null before, on failure, and if the artifact was deleted since. Open this one after a remake: it may not be the one remade.
+- `repairs`: what the repair changed or dropped in the agent's answer. Also set on a failure with code `artifact_no_steps`.
+- `client_polling`: while `pending`, how to poll the task: `{"interval_seconds", "give_up_after_seconds"}`. Null once the task ended. Use the values of each answer, since the service can change them.
+- `error`: once `failed`, `{"code", "message"}`. Null otherwise. Codes:
+  - `artifact_task_agent_failed`: the agent call failed. Try again.
+  - `artifact_no_steps`, `artifact_title_invalid`: the agent's answer had nothing playable. Try again, perhaps with other words.
+  - `artifact_changed_while_remaking`: the artifact's content was edited while the agent remade it, so the remake was not saved and the edit stays. A change of `ai_can_read` alone does not count. A remake saved as new is not refused for this.
+  - `artifact_not_found`: the artifact was deleted while the agent remade it, and the remake would have replaced it.
+  - `artifact_task_crashed`: a bug in the service. Try again.
+
+The current version of a remade artifact stays until the remake is saved, so a failed task changes nothing. A saved remake can be undone with `POST /artifacts/{id}/undo`.
+
+### POST /artifact-tasks/create
+
+Start creating an artifact from the user's request. Answers `202` with the task.
+
+```http
+POST /artifact-tasks/create
+Authorization: Bearer 1
+
+{"prompt": "10 minute morning yoga flow for a beginner, 1 minute each pose."}
+```
+
+```json
+{
+  "task_id": "t_3f9c2a7e5b1d4c6e8a0f2b4d6c8e0a1b",
+  "kind": "create",
+  "status": "pending",
+  "prompt": "10 minute morning yoga flow for a beginner, 1 minute each pose.",
+  "artifact_id": null,
+  "saved_as": null,
+  "saved_artifact_id": null,
+  "artifact": null,
+  "repairs": [],
+  "error": null,
+  "client_polling": {"interval_seconds": 2, "give_up_after_seconds": 300}
+}
+```
+
+Errors:
+
+- `422`, code `artifact_task_prompt_invalid`: the prompt is empty or longer than 2000 characters. Adds `max_length`.
+
+Emits `create_requested`. When the task ends, emits `artifact_created` with origin `ai` if it saved one, then `create_finished`.
+
+### POST /artifact-tasks/remake
+
+Start remaking an artifact as the user asks. Answers `202` with the task. The agent either changes the artifact, which keeps its id and `ai_can_read`, or, when the request no longer fits the artifact's purpose (trigonometry questions asked of a yoga flow), saves a new artifact with `ai_can_read` on and keeps the remade one unchanged. The task's `saved_as` says which. While a remake of the same artifact runs, answers that task instead of starting another.
+
+```http
+POST /artifact-tasks/remake
+Authorization: Bearer 1
+
+{"artifact_id": 7, "prompt": "Make every pose 30 seconds longer"}
+```
+
+```json
+{
+  "task_id": "t_8b1e4d2c6a9f4e7b8c3d5a1f0e2b4c6d",
+  "kind": "remake",
+  "status": "pending",
+  "prompt": "Make every pose 30 seconds longer",
+  "artifact_id": 7,
+  "saved_as": null,
+  "saved_artifact_id": null,
+  "artifact": null,
+  "repairs": [],
+  "error": null,
+  "client_polling": {"interval_seconds": 2, "give_up_after_seconds": 300}
+}
+```
+
+Errors:
+
+- `422`, code `artifact_task_prompt_invalid`, as for create.
+- `404`, code `artifact_not_found`.
+
+Emits `remake_requested` when a task starts. When it ends, emits `artifact_updated` with origin `ai` if it replaced the document, or `artifact_created` with origin `ai` if it saved a new artifact, then `remake_finished`.
+
+### GET /artifact-tasks/{task_id}
+
+The task, to poll until `status` is no longer `pending`.
+
+```http
+GET /artifact-tasks/t_8b1e4d2c6a9f4e7b8c3d5a1f0e2b4c6d
+Authorization: Bearer 1
+```
+
+```json
+{
+  "task_id": "t_8b1e4d2c6a9f4e7b8c3d5a1f0e2b4c6d",
+  "kind": "remake",
+  "status": "succeeded",
+  "prompt": "Make every pose 30 seconds longer",
+  "artifact_id": 7,
+  "saved_as": "replaced",
+  "saved_artifact_id": 7,
+  "artifact": {
+    "id": 7,
+    "created_at": "2026-12-08T09:15:02.481000Z",
+    "updated_at": "2026-12-08T09:16:40.112000Z",
+    "document": {
+      "schema_version": 1,
+      "title": "Morning yoga",
+      "description": "A short flow",
+      "step_kind": "timed",
+      "steps": [
+        {"text": "Mountain pose", "seconds": 90},
+        {"text": "Downward dog", "seconds": 75}
+      ],
+      "playlist": {"shuffle": false, "random": false, "repeat": false},
+      "remake_placeholders": [
+        "Add a short breathing exercise at the end",
+        "Play the poses in a random order",
+        "Add a switch sides command"
+      ],
+      "ai_can_read": true
+    },
+    "can_undo": true
+  },
+  "repairs": [],
+  "error": null,
+  "client_polling": null
+}
+```
+
+A failed task:
+
+```json
+{
+  "task_id": "t_8b1e4d2c6a9f4e7b8c3d5a1f0e2b4c6d",
+  "kind": "remake",
+  "status": "failed",
+  "prompt": "Make every pose 30 seconds longer",
+  "artifact_id": 7,
+  "saved_as": null,
+  "saved_artifact_id": null,
+  "artifact": null,
+  "repairs": [],
+  "error": {
+    "code": "artifact_changed_while_remaking",
+    "message": "The artifact was edited while AI remade it, so the remake was not saved. Try again."
+  }
+}
+```
+
+Errors: `404`, code `artifact_task_not_found`: no such task for this user, or it was forgotten after a restart or an hour after it ended.
+
+### POST /artifacts/{id}/undo
+
+Undo the artifact's newest content change, whether the user made it by hand with `PUT /artifacts/{id}` or AI made it with a remake. The document before the change is put back, and `ai_can_read` stays as it is now. Calling it again undoes the change before that, up to the 20 newest changes of each artifact. A save that changes nothing is not a change. A change of `ai_can_read` is not undone, and creating an artifact is undone by deleting it.
+
+A remake that saved a new artifact is undone on the new artifact: the artifact is deleted. Changes made to it since are undone first.
+
+Answers with who made the change undone, `undone_origin`: `manual` or `ai`. And the artifact, or null when it was deleted. `can_undo` on the artifact says whether undo would work now.
+
+```http
+POST /artifacts/7/undo
+Authorization: Bearer 1
+```
+
+```json
+{
+  "undone_origin": "ai",
+  "artifact": {
+    "id": 7,
+    "created_at": "2026-12-08T09:15:02.481000Z",
+    "updated_at": "2026-12-08T09:17:05.300000Z",
+    "document": {
+      "schema_version": 1,
+      "title": "Morning yoga",
+      "description": "A short flow",
+      "step_kind": "timed",
+      "steps": [
+        {"text": "Mountain pose", "seconds": 60},
+        {"text": "Downward dog", "seconds": 45}
+      ],
+      "playlist": {"shuffle": false, "random": false, "repeat": false},
+      "remake_placeholders": [
+        "Make every pose 30 seconds longer",
+        "Add a short breathing exercise at the end"
+      ],
+      "ai_can_read": true
+    },
+    "can_undo": false
+  }
+}
+```
+
+Undoing a remake saved as new:
+
+```json
+{"undone_origin": "ai", "artifact": null}
+```
+
+Errors:
+
+- `404`, code `artifact_not_found`.
+- `404`, code `artifact_nothing_to_undo`: the artifact has no change left to undo.
+- `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
+
+Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.

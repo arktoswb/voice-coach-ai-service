@@ -51,6 +51,12 @@
         padding: 10px 12px; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
   .k { color: var(--key); } .s { color: var(--str); } .n { color: var(--num); } .l { color: var(--lit); }
   .empty { color: var(--muted); }
+  input[type=radio], input[type=checkbox] { width: auto; margin: 0; }
+  .choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .choices label, label.check { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; margin: 0; }
+  label.check { font-weight: 600; margin-top: 14px; }
+  .sub { margin-top: 8px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -64,19 +70,46 @@
       <select id="agent"></select>
       <p class="desc" id="agent-desc"></p>
 
+      <label for="example">Example <span class="hint">fills the input</span></label>
+      <select id="example"></select>
+
       <label for="input">Input <span class="hint">JSON</span></label>
       <textarea id="input" spellcheck="false"></textarea>
       <div class="row" style="margin-top:6px">
-        <button type="button" id="example">Load example</button>
         <button type="button" id="format">Format</button>
       </div>
       <div class="msg" id="input-msg"></div>
 
+      <div id="context-box" hidden>
+        <label>User context <span class="hint">the user's artifacts the agent reads</span></label>
+        <div class="choices">
+          <label><input type="radio" name="context" value="empty" checked> Empty</label>
+          <label><input type="radio" name="context" value="user"> User id</label>
+          <label><input type="radio" name="context" value="json"> JSON</label>
+        </div>
+        <div class="sub" id="context-user-box" hidden>
+          <input id="context-user" type="number" min="1" step="1" placeholder="User id">
+          <p class="desc">Their artifacts with ai_can_read on, newest first, as an artifact task reads them.</p>
+          <label class="check"><input type="checkbox" id="log-for-user"> Log the call for this user <span class="hint">off: logged with no user</span></label>
+        </div>
+        <div class="sub" id="context-json-box" hidden>
+          <textarea id="context-json" spellcheck="false"></textarea>
+          <p class="desc">A list of artifacts, starting from the example file's.</p>
+        </div>
+        <div class="msg" id="context-msg"></div>
+      </div>
+
+      <div id="rules-box" hidden>
+        <label class="check"><input type="checkbox" id="override-rules"> Override rules <span class="hint">off: the rules from config</span></label>
+        <div class="sub" id="rules-json-box" hidden>
+          <textarea id="rules-json" spellcheck="false"></textarea>
+        </div>
+        <div class="msg" id="rules-msg"></div>
+      </div>
+
       <label for="experiment">Experiment <span class="hint">variants run after the control, on the same input</span></label>
       <select id="experiment"></select>
 
-      <label for="user">User id <span class="hint">optional; logs the call for this user</span></label>
-      <input id="user" type="number" min="1" step="1">
 
       <div id="keys"></div>
 
@@ -90,7 +123,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let catalog = { agents: {}, providers: [], examples: {} };
+let catalog = { agents: {}, providers: [], examples: {}, set_apart: {} };
 
 function escapeHtml(text) {
   return text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
@@ -113,9 +146,17 @@ function block(title, value) {
 }
 
 function loadExample() {
-  const example = catalog.examples[$("agent").value];
-  $("input").value = example === undefined ? "{}" : JSON.stringify(example, null, 2);
+  const example = (catalog.examples[$("agent").value] || [])[Number($("example").value)];
+  $("input").value = example === undefined ? "{}" : JSON.stringify(example.input, null, 2);
   checkInput();
+}
+
+function listExamples() {
+  const examples = catalog.examples[$("agent").value] || [];
+  $("example").innerHTML = examples.length
+    ? examples.map((e, i) => `<option value="${i}">${escapeHtml(e.label)}</option>`).join("")
+    : `<option value="">None for this agent</option>`;
+  loadExample();
 }
 
 function selectAgent() {
@@ -131,21 +172,70 @@ function selectAgent() {
     `<option value="">${enabled ? `The enabled one, ${escapeHtml(enabled.id)}` : "None: no experiment is enabled"}</option>` +
     agent.experiments.filter((e) => !e.enabled)
       .map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(describe(e))}</option>`).join("");
-  loadExample();
+  listExamples();
+  loadSetApart();
 }
 
-function checkInput() {
+// The JSON in a textarea, or undefined with the error shown under it.
+function checkJson(id, msgId, kind) {
   try {
-    const value = JSON.parse($("input").value);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Input must be a JSON object.");
-    $("input").classList.remove("bad");
-    $("input-msg").textContent = "";
+    const value = JSON.parse($(id).value);
+    const isArray = Array.isArray(value);
+    const isObject = typeof value === "object" && value !== null && !isArray;
+    if (kind === "list" ? !isArray : !isObject) throw new Error(`Must be a JSON ${kind}.`);
+    $(id).classList.remove("bad");
+    $(msgId).textContent = "";
     return value;
   } catch (error) {
-    $("input").classList.add("bad");
-    $("input-msg").textContent = error.message;
+    $(id).classList.add("bad");
+    $(msgId).textContent = error.message;
     return undefined;
   }
+}
+
+const checkInput = () => checkJson("input", "input-msg", "object");
+const contextSource = () => document.querySelector("input[name=context]:checked").value;
+
+function showSetApart() {
+  const setApart = catalog.set_apart[$("agent").value] || {};
+  const source = contextSource();
+  $("context-box").hidden = !("context_artifacts" in setApart);
+  $("context-user-box").hidden = source !== "user";
+  $("context-json-box").hidden = source !== "json";
+  $("rules-box").hidden = !("rules" in setApart);
+  $("rules-json-box").hidden = !$("override-rules").checked;
+  $("context-msg").textContent = "";
+  $("rules-msg").textContent = "";
+}
+
+function loadSetApart() {
+  const setApart = catalog.set_apart[$("agent").value] || {};
+  $("context-json").value = JSON.stringify(setApart.context_artifacts || [], null, 2);
+  $("rules-json").value = JSON.stringify(setApart.rules || {}, null, 2);
+  $("override-rules").checked = false;
+  showSetApart();
+}
+
+// The context and rules to send, or undefined when one is not valid.
+function setApartBody() {
+  const body = {};
+  if (!$("context-box").hidden) {
+    const source = contextSource();
+    const context = { source };
+    if (source === "user") {
+      if (!$("context-user").value) { $("context-msg").textContent = "Give a user id."; return undefined; }
+      context.user_id = Number($("context-user").value);
+    } else if (source === "json") {
+      context.artifacts = checkJson("context-json", "context-msg", "list");
+      if (context.artifacts === undefined) return undefined;
+    }
+    body.context = context;
+  }
+  if (!$("rules-box").hidden && $("override-rules").checked) {
+    body.rules = checkJson("rules-json", "rules-msg", "object");
+    if (body.rules === undefined) return undefined;
+  }
+  return body;
 }
 
 function renderKeys() {
@@ -193,9 +283,12 @@ async function run(event) {
   event.preventDefault();
   const input = checkInput();
   if (input === undefined) return;
+  const setApart = setApartBody();
+  if (setApart === undefined) return;
   const apiKeys = {};
   for (const el of document.querySelectorAll("[data-provider]")) apiKeys[el.dataset.provider] = el.value;
-  const user = $("user").value;
+  const user = setApart.context && setApart.context.source === "user" && $("log-for-user").checked
+    ? setApart.context.user_id : null;
   $("run").disabled = true;
   $("run").textContent = "Running...";
   $("run-msg").textContent = "";
@@ -204,8 +297,8 @@ async function run(event) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        agent: $("agent").value, input, experiment: $("experiment").value || null,
-        user_id: user ? Number(user) : null, api_keys: apiKeys,
+        agent: $("agent").value, input, ...setApart, experiment: $("experiment").value || null,
+        user_id: user, api_keys: apiKeys,
       }),
     });
     const body = await response.json();
@@ -231,12 +324,16 @@ async function start() {
 }
 
 $("agent").addEventListener("change", selectAgent);
-$("example").addEventListener("click", loadExample);
+$("example").addEventListener("change", loadExample);
 $("format").addEventListener("click", () => {
   const value = checkInput();
   if (value !== undefined) $("input").value = JSON.stringify(value, null, 2);
 });
 $("input").addEventListener("input", checkInput);
+for (const radio of document.querySelectorAll("input[name=context]")) radio.addEventListener("change", showSetApart);
+$("override-rules").addEventListener("change", showSetApart);
+$("context-json").addEventListener("input", () => checkJson("context-json", "context-msg", "list"));
+$("rules-json").addEventListener("input", () => checkJson("rules-json", "rules-msg", "object"));
 $("form").addEventListener("submit", run);
 start().catch((error) => { $("run-msg").textContent = `Could not load agents: ${error.message}`; });
 </script>

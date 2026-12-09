@@ -8,6 +8,7 @@ The service uses a SQLite file at `data/voice_coach.db` (`configs/system/databas
 - Analytics keeps its own DB and reads this service through the HTTP change feed, so no second process needs this DB.
 - Install stays one command, with no Docker.
 - The DB layer goes through SQLAlchemy, so moving to Postgres is a change of URL plus a driver.
+- Tables whose rows are deleted while their ids live on elsewhere, such as artifacts, whose ids are in telemetry and in running tasks, use AUTOINCREMENT, so SQLite never reuses an id, as a Postgres sequence never does.
 
 ## Tooling: uv
 
@@ -35,3 +36,15 @@ The app migrates the DB to the latest schema when it starts, so a new install an
 - Calls are synchronous and not streamed. Endpoints that run agents start a task the client polls.
 - One `agent_calls` row is written per call when it ends, whatever the outcome, with the raw answer even when it does not fit the schema. A crash mid-call leaves no row.
 - The provider returns text and the core validates it, so tests with a fake provider check the same path as real calls.
+
+## AI create and remake: in-memory tasks, one agent each
+
+- Creating and remaking are two agents, `create_artifact` and `remake_artifact`, each with its own prompt rules and output schema, so each can be tuned and A/B tested on its own.
+- Both write the whole document in a strict form of the artifact schema, then the answer goes through the same repair as content a client sends. No second call to fix an answer: the strict schema leaves little to fix, and an answer with nothing playable fails the task with the repair's own error.
+- The agent's limits come from the artifacts config, passed in the agent's input, so the prompt never repeats numbers that could drift and each logged call shows the limits it was given.
+- The request builds the agent's input, so the agent sees the artifacts as they were when the user asked, and the requested event can count them. A worker thread runs the agent and saves the answer.
+- Tasks live in memory, as a thread pool and a dict. The service runs as one process, and a client already treats a lost task like a failed one, so a table would add a migration and cleanup of tasks a restart cut short, for no gain. A project with several workers moves tasks to the DB or a queue; the endpoints stay the same.
+- A remake replaces the artifact in place, or saves a new artifact when the request no longer fits the artifact's purpose. The agent decides, with a flag in its answer, since only it reads the request against the artifact. A new artifact leaves the remade one unchanged.
+- A replacing remake is saved only if the content is still what the agent was given. An edit the user saved meanwhile wins, and the task fails with its own code. A change of ai_can_read alone does not block it.
+- Undo covers every content change, by hand or by a remake. The artifact keeps a stack in its own `previous_versions` column, one entry per change: who made it, the remake task for AI, and the document it replaced, or null when a remake saved the artifact as new, where undo deletes it. Undo pops the newest, so undoing again steps back one more change. It sits next to the document, written in the same guarded update, so no second table can drift from it, and a change of ai_can_read never lands between them. Unlike tasks, it lives in the DB, because a user may undo long after the task is forgotten. Only the newest entries are kept, as many as the artifacts config says. ai_can_read changes are not undone: they have their own switch. There is no redo.
+- At most one remake runs per artifact: asking again answers the running task, so a double tap does not pay for two agent calls.

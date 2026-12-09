@@ -180,42 +180,6 @@ def test_random_is_stored_without_shuffle(config: AppConfig) -> None:
     assert (playlist.shuffle, playlist.random, playlist.repeat) == (False, True, False)
 
 
-def test_voice_commands_are_repaired(config: AppConfig) -> None:
-    built = _build(
-        config,
-        title="T",
-        steps=["A"],
-        voice_commands=[
-            {"phrases": [" Give  me a HINT ", "PAUSE", ""], "reply": "Think of SOH."},
-            {"phrases": ["give me a hint"], "reply": "Again"},
-            {"phrases": ["answer"], "reply": "   "},
-        ],
-    )
-    assert built.document.public()["voice_commands"] == [
-        {"phrases": ["Give me a HINT"], "reply": "Think of SOH."}
-    ]
-    assert len(built.repairs) == 4
-
-
-def test_a_dropped_command_leaves_its_phrases_free(config: AppConfig) -> None:
-    limit = config.artifacts.limits.max_phrases_per_command
-    cut = [f"phrase {i}" for i in range(limit)] + ["extra"]
-    built = _build(
-        config,
-        title="T",
-        steps=["A"],
-        voice_commands=[
-            {"phrases": ["hint"], "reply": ""},
-            {"phrases": cut, "reply": "Many"},
-            {"phrases": ["hint", "extra"], "reply": "Think of SOH."},
-        ],
-    )
-    assert [c.phrases for c in built.document.voice_commands] == [
-        cut[:limit],
-        ["hint", "extra"],
-    ]
-
-
 def test_remake_placeholders_are_trimmed_and_unique(config: AppConfig) -> None:
     built = _build(
         config,
@@ -235,7 +199,6 @@ def test_document_holds_the_schema_version(config: AppConfig) -> None:
         "step_kind": "unmeasured",
         "steps": [{"text": "A"}],
         "playlist": {"shuffle": False, "random": False, "repeat": False},
-        "voice_commands": [],
         "remake_placeholders": [],
         "ai_can_read": True,
     }
@@ -390,13 +353,6 @@ def test_example_prompts(
     assert response.status_code == 200
     ids = [p["id"] for p in response.json()["prompts"]]
     assert ids == [p.id for p in config.example_prompts.prompts]
-    assert set(ids) == {
-        "twister",
-        "exercise_routine",
-        "yoga_flow",
-        "language_practice",
-        "trigonometry_questions",
-    }
 
 
 def test_deleting_a_user_deletes_their_artifacts(
@@ -542,3 +498,15 @@ def test_schema_doc_examples_are_saved_unchanged(config: AppConfig) -> None:
         )
         assert built.document.public() == document, document["title"]
         assert built.repairs == [], document["title"]
+
+
+def test_a_deleted_artifacts_id_is_never_reused(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    """Telemetry, analytics and running tasks keep artifact ids after the
+    artifact is gone, so a new artifact never gets one back."""
+    auth = _register(client, headers, "Anna")
+    first = _create(client, auth)["id"]
+    newest = _create(client, auth)["id"]
+    client.delete(f"/artifacts/{newest}", headers=auth)
+    assert _create(client, auth)["id"] not in (first, newest)

@@ -1,0 +1,54 @@
+{
+  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends; there is no streaming.",
+  "user_request": {
+    "description": "What the user typed in the create or remake box, sent as prompt in POST /artifact-tasks/create and /artifact-tasks/remake. It becomes part of the agent's user prompt. max_length is its longest length in characters, spaces at both ends not counted. A longer one is refused with prompt_invalid and logged at max_length_reached_log_level.",
+    "max_length": 2000,
+    "max_length_reached_log_level": "ERROR"
+  },
+  "context": {
+    "description": "The user's artifacts the agent reads, to fit what the user already has: those with ai_can_read on, other than the artifact being remade, newest first. max_artifacts caps the list after that filter, so the agent reads the newest max_artifacts readable artifacts. The artifact being remade is read whatever its ai_can_read, and does not count. When the user has more readable artifacts than that, the task is logged at max_artifacts_reached_log_level.",
+    "max_artifacts": 50,
+    "max_artifacts_reached_log_level": "WARNING"
+  },
+  "running": {
+    "description": "Each service process runs tasks in its own worker threads, shared by all its users: at most max_parallel_tasks at once. More tasks wait, still pending, and start in the order they came. There is no limit per user. At most one remake runs per artifact: asking again while one runs answers the running task.",
+    "max_parallel_tasks": 4
+  },
+  "finished": {
+    "description": "Tasks live in the memory of the service process: a restart forgets them, and polling one then answers task_not_found. A finished task can still be polled for keep_seconds, then it is forgotten the same way; what it saved stays. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile. Crashes are always logged as errors.",
+    "keep_seconds": 3600,
+    "failure_log_level": "ERROR"
+  },
+  "client_polling": {
+    "description": "How clients poll a task, sent to them in every pending task as client_polling, so changing it needs no client release. interval_seconds: how long to wait before polling again. give_up_after_seconds: how long after starting the task to stop waiting for it. A task goes on when its client stops waiting, and what it saves shows in the artifact list.",
+    "interval_seconds": 1,
+    "give_up_after_seconds": 47
+  },
+  "answers": {
+    "prompt_invalid": {
+      "status": 422,
+      "code": "artifact_task_prompt_invalid",
+      "message": "The request is empty or too long."
+    },
+    "task_not_found": {
+      "status": 404,
+      "code": "artifact_task_not_found",
+      "message": "The user has no task with this id. The service may have restarted: start the task again."
+    },
+    "agent_failed": {
+      "status": 502,
+      "code": "artifact_task_agent_failed",
+      "message": "AI could not write the artifact. Try again."
+    },
+    "changed_while_remaking": {
+      "status": 409,
+      "code": "artifact_changed_while_remaking",
+      "message": "The artifact was edited while AI remade it, so the remake was not saved. Try again."
+    },
+    "task_crashed": {
+      "status": 500,
+      "code": "artifact_task_crashed",
+      "message": "The task failed. Try again."
+    }
+  }
+}
