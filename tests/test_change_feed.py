@@ -281,8 +281,8 @@ def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
         )
     upgrade(engine)
     with make_session_factory(engine)() as db:
-        state = db.get(ChangeFeedState, 1)
-        assert state is not None and state.deleted_through == 1
+        state = db.scalars(select(ChangeFeedState)).one()
+        assert state.deleted_through == 1
         with pytest.raises(ApiError) as error:
             service.read(db, config, 0, None)
         assert error.value.answer == config.change_feed.answers.fell_behind

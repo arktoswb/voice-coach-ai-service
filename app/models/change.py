@@ -46,7 +46,7 @@ class Change(Base):
 
 
 class ChangeFeedState(Base):
-    """The feed's one row of state."""
+    """The feed's state: one row, written by the migration that made the table."""
 
     __tablename__ = "change_feed_state"
 
@@ -57,8 +57,6 @@ class ChangeFeedState(Base):
     # The highest sequence number the reader acknowledged.
     acknowledged_through: Mapped[int] = mapped_column(Integer)
 
-
-STATE_ID = 1
 
 # info key of a Text column that holds JSON, which payloads hold parsed.
 JSON_TEXT = "json_text"

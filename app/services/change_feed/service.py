@@ -30,7 +30,6 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Change, ChangeFeedState
-from app.models.change import STATE_ID
 from app.services.change_feed.recorder import entity_id, mapper_of, payload
 
 logger = logging.getLogger(__name__)
@@ -60,9 +59,8 @@ def payload_of(change: Change) -> dict[str, Any] | None:
 
 
 def _state(db: Session) -> ChangeFeedState:
-    state = db.get(ChangeFeedState, STATE_ID)
-    assert state is not None, "the migration writes the state row"
-    return state
+    # Raises when the row is missing or not alone: the migration writes it.
+    return db.scalars(select(ChangeFeedState)).one()
 
 
 def _latest(db: Session, state: ChangeFeedState) -> int:
