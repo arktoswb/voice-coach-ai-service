@@ -18,6 +18,8 @@ Examples of changes:
 - "Ask the questions in a random order": shuffle true. Steps unchanged.
 - "Add a plank at the end": one new last step, measured like the others.
 - "Make it easier for a beginner": fewer reps or shorter times, and simpler moves in place of hard ones.
+- "Make Take a shot come up more often" in a random artifact: add more copies of that step. The other steps stay as they are.
+- "Give me 15 seconds between calls": step_kind timed, and 15 seconds on every step. This works in random and shuffled order too.
 
 ### A new artifact
 

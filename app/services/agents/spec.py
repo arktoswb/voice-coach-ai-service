@@ -7,12 +7,13 @@ without a default, so they work as strict JSON schemas.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
 
-from app.core.config import AgentConfig, PromptText
+from app.core.config import AgentConfig, AppConfig, PromptText
 
 INPUT_JSON = "input_json"
 
@@ -22,6 +23,10 @@ class AgentSpec:
     name: str
     input_model: type[BaseModel]
     output_model: type[BaseModel]
+    # Values for input fields left out of a JSON input, as the scripts and
+    # web tools give it, so a hand-written input can skip what the service
+    # would fill in from config.
+    input_defaults: Callable[[AppConfig], dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

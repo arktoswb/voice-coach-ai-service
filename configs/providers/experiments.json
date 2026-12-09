@@ -55,6 +55,24 @@
           "prompt_variant": null
         }
       ]
+    },
+    {
+      "id": "create_artifact_low_reasoning",
+      "description": "Is a new artifact as good, and faster, from the agent's route with low reasoning effort instead of the model's default.",
+      "agent": "create_artifact",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "low_reasoning",
+          "description": "The control's route with reasoning effort low.",
+          "route": null,
+          "settings": {
+            "use_default_effort": false,
+            "reasoning_effort": "low"
+          },
+          "prompt_variant": null
+        }
+      ]
     }
   ]
 }

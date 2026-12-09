@@ -268,9 +268,11 @@ def run_agent(
     agent_config = config.agents.get(name)
     if spec is None or agent_config is None:
         raise AgentNotFoundError(f"No agent named {name}")
-    parsed_input = spec.input_model.model_validate(
-        agent_input.model_dump() if isinstance(agent_input, BaseModel) else agent_input
-    )
+    if isinstance(agent_input, BaseModel):
+        parsed_input = spec.input_model.model_validate(agent_input.model_dump())
+    else:
+        defaults = spec.input_defaults(config) if spec.input_defaults else {}
+        parsed_input = spec.input_model.model_validate({**defaults, **agent_input})
     experiment = _find_experiment(config, name, experiment_id)
 
     # Checked before the provider call: the log row's foreign key would

@@ -6,8 +6,11 @@ The answer is repaired with build_document() before it is saved, like content
 a client sends. Its rules are in its agent config, of the same name.
 """
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config import AppConfig
 from app.services.agents.spec import AgentSpec
 from app.services.artifacts.document import ArtifactDraft, ArtifactRules
 
@@ -26,8 +29,17 @@ class CreateArtifactOutput(ArtifactDraft):
     pass
 
 
+def input_defaults(config: AppConfig) -> dict[str, Any]:
+    """A user with no artifacts the agent can read, and the configured rules."""
+    return {
+        "context_artifacts": [],
+        "rules": ArtifactRules.of(config.artifacts).model_dump(mode="json"),
+    }
+
+
 AGENT = AgentSpec(
     name="create_artifact",
     input_model=CreateArtifactInput,
     output_model=CreateArtifactOutput,
+    input_defaults=input_defaults,
 )

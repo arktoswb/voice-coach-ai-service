@@ -63,18 +63,5 @@
         "Add a plank"
       ]
     }
-  ],
-  "rules": {
-    "limits": {
-      "title_max_length": 200,
-      "description_max_length": 500,
-      "max_steps": 200,
-      "step_text_max_length": 300,
-      "answer_max_length": 300,
-      "step_max_seconds": 86400,
-      "step_max_reps": 10000,
-      "max_remake_placeholders": 10,
-      "remake_placeholder_max_length": 200
-    }
-  }
+  ]
 }

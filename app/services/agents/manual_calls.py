@@ -4,9 +4,10 @@ rather than by service code serving a client.
 call_and_describe() runs the agent through the core, waiting for experiment
 variants, and answers with the logged control call and variant calls as plain
 data. The caller gives it a session on a migrated DB: the script
-migrates once per run, the web tool once at startup. describe_agents() lists what
-can be run. with_api_key() swaps in a provider key typed by a person, used for
-that call only and never stored.
+migrates once per run, the web tool once at startup. describe_agents() lists
+what can be run. user_context() reads a user's artifacts as an artifact task
+would give them to the agent. with_api_key() swaps in a provider key typed by
+a person, used for that call only and never stored.
 """
 
 import json
@@ -17,10 +18,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig, ConfigError
-from app.models import AgentCall, AgentCallSource, AgentCallStatus
-from app.services.agents.core import AgentCallError, VariantRuns, run_agent
+from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
+from app.services.agents.core import (
+    AgentCallError,
+    UnknownUserError,
+    VariantRuns,
+    run_agent,
+)
 from app.services.agents.providers import Providers
 from app.services.agents.registry import AGENTS
+from app.services.artifacts import service
+from app.services.artifacts.document import ArtifactDraft
 
 
 def describe_agents(config: AppConfig) -> dict[str, Any]:
@@ -52,6 +60,20 @@ def describe_agents(config: AppConfig) -> dict[str, Any]:
             ],
         }
     return described
+
+
+def user_context(db: Session, config: AppConfig, user_id: int) -> list[Any]:
+    """The context_artifacts an artifact task would give the agent for this
+    user: their artifacts with ai_can_read on, newest first, as many as the
+    artifact tasks config allows. Raises UnknownUserError."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise UnknownUserError(f"No user with id {user_id}")
+    limit = config.artifact_tasks.context.max_artifacts
+    return [
+        ArtifactDraft.of(document).model_dump(mode="json")
+        for _, document in service.ai_readable(db, user, limit=limit)
+    ]
 
 
 def describe_providers(config: AppConfig) -> list[dict[str, Any]]:

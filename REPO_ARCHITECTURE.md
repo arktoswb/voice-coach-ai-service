@@ -50,9 +50,9 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
   - `reports/`
-  - `call_agent/`. Run any agent by name. `examples/` holds one input per agent.
+  - `call_agent/`. Run any agent by name. `examples/` holds one input per agent. An input can leave out fields the agent's spec gives defaults for: the artifact agents fill `context_artifacts` with none and `rules` from config.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
-  - `call_agent/`. Pick an agent, give its input, an experiment, a user id and a provider key, and read the logged control call and variant calls. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders.
+  - `call_agent/`. Pick an agent, give its input, an experiment and a provider key, and read the logged control call and variant calls. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders. For the artifact agents, the user context is set apart from the input: none, a user's artifacts read from the DB as an artifact task reads them (the call can then be logged for that user), or a JSON list; the rules come from config unless overridden.
 - `danger_zone/`
   - `DB_SQL_GUIDE.md`
   - `CURL_GUIDE.md`

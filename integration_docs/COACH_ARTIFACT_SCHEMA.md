@@ -42,7 +42,7 @@ Fields, all always present:
 - `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A step without an answer has no `answer` field.
 - `playlist`: how the player orders the steps.
   - `shuffle`: every step once, in a random order. Good for poses.
-  - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. When `random` is on, `shuffle` is stored off.
+  - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. Every step is as likely as any other, so a step listed twice comes up twice as often. When `random` is on, `shuffle` is stored off.
   - `repeat`: start over after the last step.
 - `remake_placeholders`: up to 10 example edit prompts for this artifact, each at most 200 characters, unique. The remake box shows them as placeholder text. The agent that creates or remakes an artifact writes them, suggesting only changes a remake can make within the fields and limits on this page; an artifact made by hand may have none.
 - `ai_can_read`: whether an agent that creates or remakes another artifact may read this one. Set by the user only, with its own endpoint. New artifacts get `true`. An agent is never shown artifacts with `false`.

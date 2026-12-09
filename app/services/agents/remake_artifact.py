@@ -10,6 +10,7 @@ Its rules are in its agent config, of the same name.
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.agents.create_artifact import input_defaults
 from app.services.agents.spec import AgentSpec
 from app.services.artifacts.document import ArtifactDraft, ArtifactRules
 
@@ -36,4 +37,5 @@ AGENT = AgentSpec(
     name="remake_artifact",
     input_model=RemakeArtifactInput,
     output_model=RemakeArtifactOutput,
+    input_defaults=input_defaults,
 )

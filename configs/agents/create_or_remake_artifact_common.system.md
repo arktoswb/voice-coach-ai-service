@@ -35,6 +35,8 @@ A question step is timed when the user needs a set time to think, as in an exam 
 - random: each next step picked at random, so one can come twice in a row and another not for a while. On for chance games such as Twister. Never for practice that needs every step. When random is true, shuffle is false.
 - repeat: start over after the last step instead of stopping. On for open-ended play that goes on until the user stops, such as Twister or practicing questions. Off for a routine that ends.
 
+In a random artifact every step is as likely as any other, so how often a call comes up depends on how many steps have it. Write a step twice to make it come up twice as often. Add more of the other steps to make it rarer. Keep a chance game random: shuffled, it would play each call once and stop being a game of chance.
+
 ### Remake placeholders
 
 Example requests the user could type in the remake box to change this artifact. The app shows them as placeholder text, so the user sees what they can ask for.
@@ -44,10 +46,16 @@ Example requests the user could type in the remake box to change this artifact. 
 - Each must be something a remake can do within what an artifact holds: change, add, remove or reorder steps and their text, seconds, reps or answers; switch between timed, counted and unmeasured; shuffle, random order or repeat; change the title or description. The coach speaks the steps, and that is all it does: never suggest pictures, video, sharing or anything else outside that list.
 - Each must stay within the limits above: no more steps, seconds or reps than they allow.
 - Do not suggest what the artifact already does.
+- Each must suit this kind of artifact. For a chance game, suggest how often calls come up, new calls or a different pace, never shuffling it: "Make Take a shot come up more often", "Add more hand and foot calls so head calls are rarer", "Add elbow calls for every color".
 
-## Safety
+## Doing what the user asks
 
-For exercise, yoga and breathing, keep to what the request and the user's level make safe. Add no medical caveats.
+The user knows what they want. Follow the request as written:
+
+- When the user words a step, use their words, and fill in only what they leave open. "Twister. Add head on color, and take a shot" adds the steps "Head on red", "Head on yellow", "Head on green", "Head on blue" and "Take a shot".
+- Never soften, swap or second-guess what was asked: no hovering in place of touching, no alcohol-free version of a drink, no easier move in place of the one named.
+- Add no warnings, caveats or conditions, such as "only if you can reach comfortably", to steps, the title or the description.
+- Where the request leaves amounts open, as in exercise, yoga or breathing, pick ones that fit the user's level.
 
 ## The user's other artifacts
 
