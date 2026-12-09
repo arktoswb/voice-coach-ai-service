@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
@@ -17,7 +18,9 @@ class SessionLogRequest(BaseModel):
     artifact_id: int
     started_at: datetime
     duration_seconds: int
-    steps_done: int
+    # The steps finished, in the order done, by their index in the artifact's
+    # steps. A step done twice is listed twice.
+    steps: list[int]
 
 
 class SessionLogResponse(BaseModel):
@@ -26,7 +29,8 @@ class SessionLogResponse(BaseModel):
     artifact_title: str
     started_at: datetime
     duration_seconds: int
-    steps_done: int
+    # The steps finished, in the order done, as they were in the artifact.
+    steps: list[dict[str, Any]]
 
 
 class SessionLogListResponse(BaseModel):
@@ -40,7 +44,7 @@ def _response(row: SessionLog) -> SessionLogResponse:
         artifact_title=row.artifact_title,
         started_at=row.started_at,
         duration_seconds=row.duration_seconds,
-        steps_done=row.steps_done,
+        steps=service.steps_of(row),
     )
 
 
@@ -68,7 +72,7 @@ def add_session(
         artifact_id=body.artifact_id,
         started_at=body.started_at,
         duration_seconds=body.duration_seconds,
-        steps_done=body.steps_done,
+        step_indexes=body.steps,
     )
     emit(
         request,
@@ -78,7 +82,7 @@ def add_session(
             "session_log_id": str(row.id),
             "artifact_id": str(row.artifact_id),
             "duration_seconds": row.duration_seconds,
-            "steps_done": row.steps_done,
+            "steps_done": len(service.steps_of(row)),
         },
     )
     return _response(row)

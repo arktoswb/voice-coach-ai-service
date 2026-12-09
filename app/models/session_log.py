@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
@@ -27,5 +27,8 @@ class SessionLog(Base):
     # When the session started, as the client says.
     started_at: Mapped[datetime] = mapped_column(UTCDateTime)
     duration_seconds: Mapped[int] = mapped_column(Integer)
-    # Steps finished. Can pass the artifact's step count when it repeats.
-    steps_done: Mapped[int] = mapped_column(Integer)
+    # The steps finished, in the order done, as a JSON list of steps copied
+    # from the artifact's document then: {"text", "seconds" or "reps",
+    # "answer"}. A step done twice, as when the playlist repeats, is listed
+    # twice.
+    steps: Mapped[str] = mapped_column(Text)

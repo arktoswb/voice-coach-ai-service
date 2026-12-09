@@ -1,8 +1,8 @@
 {
-  "description": "The Session Log: one row per finished coach session, which the client sends when the player ends. A row names the artifact played, and keeps its title as it was then, so the row still reads well after the artifact is renamed or deleted. steps_done counts steps finished, so it can pass the artifact's step count when the playlist repeats.",
+  "description": "The Session Log: one row per finished coach session, which the client sends when the player ends. A row names the artifact played, and keeps its title and the steps finished as they were then, so the row still reads well after the artifact is changed or deleted. The client names the steps finished by their index in the artifact, in the order done; a step done twice, as when the playlist repeats, is named twice. max_steps_done is the most steps one row lists.",
   "limits": {
     "max_duration_seconds": 86400,
-    "max_steps_done": 100000
+    "max_steps_done": 2000
   },
   "answers": {
     "not_found": {
@@ -13,7 +13,7 @@
     "invalid": {
       "status": 422,
       "code": "session_log_invalid",
-      "message": "The duration or steps done are below zero or over the limit, or the start time has no time zone."
+      "message": "The duration is below zero or over the limit, a step index is not a step of the artifact, too many steps are listed, or the start time has no time zone."
     }
   }
 }

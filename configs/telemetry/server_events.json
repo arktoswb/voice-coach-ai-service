@@ -351,7 +351,7 @@
         },
         "steps_done": {
           "type": "integer",
-          "description": "Number of steps finished in a coach session.",
+          "description": "Number of steps finished in a coach session, counting a step done twice twice.",
           "required": true
         }
       }

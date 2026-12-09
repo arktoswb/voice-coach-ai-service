@@ -27,7 +27,7 @@ def _session(artifact_id: int, **changes: Any) -> dict[str, Any]:
         "artifact_id": artifact_id,
         "started_at": "2026-12-09T07:00:00+01:00",
         "duration_seconds": 300,
-        "steps_done": 5,
+        "steps": [0, 0],
         **changes,
     }
 
@@ -67,7 +67,7 @@ def test_limits_come_from_config(
     at_limit = _session(
         artifact_id,
         duration_seconds=limits.max_duration_seconds,
-        steps_done=limits.max_steps_done,
+        steps=[0] * limits.max_steps_done,
     )
     assert client.post("/session-log", json=at_limit, headers=auth).status_code == 201
     over = {**at_limit, "duration_seconds": limits.max_duration_seconds + 1}
@@ -102,7 +102,7 @@ def test_events(
                 "session_log_id": str(row["id"]),
                 "artifact_id": str(artifact_id),
                 "duration_seconds": 300,
-                "steps_done": 5,
+                "steps_done": 2,
             },
         ),
         ("session_log_deleted", {"session_log_id": str(row["id"])}),

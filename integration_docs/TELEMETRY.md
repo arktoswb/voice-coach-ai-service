@@ -336,7 +336,7 @@ A finished coach session was saved to the Session Log.
   - `session_log_id` (string). A Session Log row's id. Required.
   - `artifact_id` (string). An artifact's id. Required.
   - `duration_seconds` (integer). How long the coach session ran, in seconds. Required.
-  - `steps_done` (integer). Number of steps finished in a coach session. Required.
+  - `steps_done` (integer). Number of steps finished in a coach session, counting a step done twice twice. Required.
 
 ### `session_log_deleted`
 

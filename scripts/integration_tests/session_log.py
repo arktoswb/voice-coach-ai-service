@@ -5,8 +5,9 @@
     uv run python scripts/integration_tests/session_log.py --base-url http://host:port
 
 Registers a new user, creates an artifact, then logs two sessions of it as the
-player would, lists them, checks a row keeps the artifact's title after the
-artifact is deleted, and deletes a row. Also checks the errors a client can
+player would, with the steps done, lists them, checks a row keeps the
+artifact's title and steps after the artifact is changed and deleted, and
+deletes a row. Also checks the errors a client can
 get. Prints each step and exits 1 at the first check that fails. The tests run
 the same checks against the app in memory.
 """
@@ -65,7 +66,10 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     response = client.get("/session-log", headers=auth)
     _check(response.json() == {"sessions": []}, "a new user has no sessions", response)
 
-    content = {"title": "Morning yoga", "steps": ["Mountain pose. 1 minute"]}
+    content = {
+        "title": "Morning yoga",
+        "steps": ["Mountain pose. 1 minute", "Downward dog. 45 seconds"],
+    }
     response = client.post("/artifacts", json=content, headers=auth)
     _check(response.status_code == 201, "create an artifact", response)
     artifact_id = response.json()["artifact"]["id"]
@@ -74,7 +78,8 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         "artifact_id": artifact_id,
         "started_at": "2026-12-09T07:00:00+01:00",
         "duration_seconds": 600,
-        "steps_done": 10,
+        # The second step, then both again: the playlist repeated.
+        "steps": [1, 0, 1],
     }
     response = client.post("/session-log", json=first, headers=auth)
     row = response.json()
@@ -82,11 +87,16 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         response.status_code == 201
         and row["artifact_title"] == "Morning yoga"
         and row["duration_seconds"] == 600
-        and row["steps_done"] == 10,
+        and row["steps"]
+        == [
+            {"text": "Downward dog", "seconds": 45},
+            {"text": "Mountain pose", "seconds": 60},
+            {"text": "Downward dog", "seconds": 45},
+        ],
         "log a finished session",
         response,
     )
-    second = {**first, "started_at": "2026-12-09T08:00:00Z", "steps_done": 3}
+    second = {**first, "started_at": "2026-12-09T08:00:00Z", "steps": []}
     response = client.post("/session-log", json=second, headers=auth)
     _check(response.status_code == 201, "log another session", response)
     second_id = response.json()["id"]
@@ -98,7 +108,9 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     limits = config.session_log.limits
     for bad in [
         {**first, "duration_seconds": -1},
-        {**first, "steps_done": limits.max_steps_done + 1},
+        {**first, "steps": [0] * (limits.max_steps_done + 1)},
+        {**first, "steps": [2]},
+        {**first, "steps": [-1]},
         {**first, "started_at": "2026-12-09T07:00:00"},
     ]:
         response = client.post("/session-log", json=bad, headers=auth)
@@ -120,11 +132,16 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         response,
     )
 
+    changed = {"title": "Evening yoga", "steps": ["Child pose. 1 minute"]}
+    response = client.put(f"/artifacts/{artifact_id}", json=changed, headers=auth)
+    _check(response.status_code == 200, "change the artifact", response)
     response = client.delete(f"/artifacts/{artifact_id}", headers=auth)
     _check(response.status_code == 204, "delete the artifact", response)
     response = client.get("/session-log", headers=auth)
-    titles = {s["artifact_title"] for s in response.json()["sessions"]}
-    _check(titles == {"Morning yoga"}, "rows outlive their artifact", response)
+    kept = [s for s in response.json()["sessions"] if s["id"] == row["id"]]
+    _check(
+        kept == [row], "rows keep the title and steps they were logged with", response
+    )
 
     response = client.delete(f"/session-log/{second_id}", headers=auth)
     _check(response.status_code == 204, "delete a session", response)

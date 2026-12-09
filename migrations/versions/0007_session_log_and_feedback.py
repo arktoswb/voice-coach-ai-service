@@ -28,7 +28,7 @@ def upgrade() -> None:
         sa.Column("artifact_title", sa.String(), nullable=False),
         sa.Column("started_at", UTCDateTime(), nullable=False),
         sa.Column("duration_seconds", sa.Integer(), nullable=False),
-        sa.Column("steps_done", sa.Integer(), nullable=False),
+        sa.Column("steps", sa.Text(), nullable=False),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sqlite_autoincrement=True,

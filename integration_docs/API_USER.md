@@ -692,7 +692,7 @@ A row:
 - `artifact_title`: the artifact's title when the session was saved, so the row reads well after the artifact is renamed or deleted.
 - `started_at`: when the session started, a UTC time.
 - `duration_seconds`: how long it ran.
-- `steps_done`: steps finished. Can pass the artifact's step count when the playlist repeats.
+- `steps`: the steps finished, in the order done, each as it was in the artifact then: `text`, `seconds` or `reps`, and `answer` if it has one (see `COACH_ARTIFACT_SCHEMA.md`). A step done twice, as when the playlist repeats, is listed twice. A step skipped before it finished is not listed.
 
 ### GET /session-log
 
@@ -712,7 +712,11 @@ Authorization: Bearer 1
       "artifact_title": "Morning yoga",
       "started_at": "2026-12-09T06:00:00Z",
       "duration_seconds": 600,
-      "steps_done": 10
+      "steps": [
+        {"text": "Downward dog", "seconds": 45},
+        {"text": "Mountain pose", "seconds": 60},
+        {"text": "Downward dog", "seconds": 45}
+      ]
     }
   ]
 }
@@ -720,7 +724,7 @@ Authorization: Bearer 1
 
 ### POST /session-log
 
-Save a finished session. `started_at` needs a time zone; the service keeps it in UTC. The artifact must be one of the user's. Answers `201` with the row.
+Save a finished session. `started_at` needs a time zone; the service keeps it in UTC. The artifact must be one of the user's. `steps` names the steps finished by their index in the artifact's `steps`, from 0, in the order done; the service copies each step from the artifact. Answers `201` with the row.
 
 ```http
 POST /session-log
@@ -730,7 +734,7 @@ Authorization: Bearer 1
   "artifact_id": 7,
   "started_at": "2026-12-09T07:00:00+01:00",
   "duration_seconds": 600,
-  "steps_done": 10
+  "steps": [1, 0, 1]
 }
 ```
 
@@ -741,13 +745,17 @@ Authorization: Bearer 1
   "artifact_title": "Morning yoga",
   "started_at": "2026-12-09T06:00:00Z",
   "duration_seconds": 600,
-  "steps_done": 10
+  "steps": [
+    {"text": "Downward dog", "seconds": 45},
+    {"text": "Mountain pose", "seconds": 60},
+    {"text": "Downward dog", "seconds": 45}
+  ]
 }
 ```
 
 Errors:
 
-- `422`, code `session_log_invalid`: `duration_seconds` or `steps_done` is below zero or over the limit, or `started_at` has no time zone. Adds `max_duration_seconds` (`86400`) and `max_steps_done` (`100000`).
+- `422`, code `session_log_invalid`: `duration_seconds` is below zero or over the limit, a step index is not a step of the artifact, `steps` lists more than the limit, or `started_at` has no time zone. Adds `max_duration_seconds` (`86400`) and `max_steps_done` (`2000`).
 - `404`, code `artifact_not_found`: the user has no artifact with this id.
 
 Emits `session_logged`.
