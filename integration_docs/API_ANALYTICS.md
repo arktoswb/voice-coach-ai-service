@@ -41,10 +41,10 @@ Each accepted telemetry event, from the server or a client, is one change:
 
 - `entity`: `telemetry_events`, as `telemetry.entity` in the config names it.
 - `entity_id`: the event's `event_id`.
-- `operation`: always `upsert`. Events are never changed or deleted.
+- `operation`: always `telemetry_event`. Events are never changed or deleted.
 - `payload`: the stored record of `TELEMETRY.md`. `time_user` keeps the user's UTC offset.
 
-The service keeps no other copy: analytics is where events are kept. A client that resends a batch after a failed request sends the same `event_id` again, which is the same upsert again, so analytics stores each event once.
+The service keeps no other copy: analytics is where events are kept. Store an event once by its `event_id`, and skip it if it is already stored: a client that resends a batch after a failed request sends the same `event_id` again, and the first one received is the one to keep.
 
 Events have no snapshot. An event deleted from the feed before analytics read it, because analytics fell behind `max_age_days`, is lost.
 
@@ -54,7 +54,7 @@ A change is one write that changed analytics data of one entity:
 
 - `sequence`: increases with every change, in commit order, and is never reused.
 - `entity`, `entity_id`: the entity written. `entity_id` is a string: a row's id, or a telemetry event's `event_id`.
-- `operation`: `upsert` for a new or changed entity, `delete` for a deleted one.
+- `operation`: `upsert` for a new or changed entity, `delete` for a deleted one, `telemetry_event` for a telemetry event (see above).
 - `payload`: the entity's fields after the write. Null for a delete.
 - `time`: when the change was written. Use it to place the change in historical snapshots.
 
@@ -107,7 +107,7 @@ X-Analytics-Key: ...
       "sequence": 43,
       "entity": "telemetry_events",
       "entity_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
-      "operation": "upsert",
+      "operation": "telemetry_event",
       "payload": {
         "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
         "event": "artifact_updated",

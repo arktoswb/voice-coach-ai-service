@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapper, Session
 
 from app.core.config import AppConfig, ConfigError
 from app.core.database import Base, utc_now
-from app.models import AnalyticsChange, ChangeOperation
+from app.models import AnalyticsChange, AnalyticsChangeOperation
 from app.models.analytics_change import JSON_TEXT
 
 
@@ -88,7 +88,7 @@ def record_upsert(db: Session, config: AppConfig, obj: Any) -> None:
             created_at=utc_now(),
             entity=entity,
             entity_id=str(row_id(obj)),
-            operation=ChangeOperation.UPSERT.value,
+            operation=AnalyticsChangeOperation.UPSERT.value,
             payload=json.dumps(payload(config, entity, obj)),
         )
     )
@@ -105,7 +105,7 @@ def record_delete(db: Session, config: AppConfig, obj: Any) -> None:
             created_at=utc_now(),
             entity=entity,
             entity_id=str(row_id(obj)),
-            operation=ChangeOperation.DELETE.value,
+            operation=AnalyticsChangeOperation.DELETE.value,
             payload=None,
         )
     )
@@ -114,14 +114,14 @@ def record_delete(db: Session, config: AppConfig, obj: Any) -> None:
 def record_telemetry(
     db: Session, config: AppConfig, event_id: str, record: dict[str, Any]
 ) -> None:
-    """Record one telemetry event: an upsert under the telemetry entity, with
-    the event_id as entity id and the stored record as payload."""
+    """Record one telemetry event under the telemetry entity, with the
+    event_id as entity id and the stored record as payload."""
     db.add(
         AnalyticsChange(
             created_at=utc_now(),
             entity=config.analytics_change_feed.telemetry.entity,
             entity_id=event_id,
-            operation=ChangeOperation.UPSERT.value,
+            operation=AnalyticsChangeOperation.TELEMETRY_EVENT.value,
             payload=json.dumps(record),
         )
     )

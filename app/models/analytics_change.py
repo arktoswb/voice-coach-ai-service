@@ -21,9 +21,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base, UTCDateTime
 
 
-class ChangeOperation(StrEnum):
+class AnalyticsChangeOperation(StrEnum):
+    # An entity is new or changed: the payload replaces it.
     UPSERT = "upsert"
+    # An entity is deleted. No payload.
     DELETE = "delete"
+    # A telemetry event happened: stored once by its event_id, never changed
+    # or deleted.
+    TELEMETRY_EVENT = "telemetry_event"
 
 
 class AnalyticsChange(Base):
@@ -40,7 +45,7 @@ class AnalyticsChange(Base):
     entity: Mapped[str] = mapped_column(String)
     # The row's id, or a telemetry event's event_id.
     entity_id: Mapped[str] = mapped_column(String)
-    # A ChangeOperation value.
+    # A AnalyticsChangeOperation value.
     operation: Mapped[str] = mapped_column(String)
     # The entity's analytics fields after the write, as JSON. Null for a
     # delete.

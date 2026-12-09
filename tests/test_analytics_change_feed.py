@@ -266,8 +266,10 @@ def test_telemetry_events_are_kept_only_in_the_feed_by_event_id(
         assert response.status_code == 200, response.text
     entity = keyed.analytics_change_feed.telemetry.entity
     changes = [c for c in _changes(db) if c.entity == entity]
-    # Once per batch; a resent batch is the same upsert again.
-    assert [c.entity_id for c in changes] == [event["event_id"]] * 2
+    # Once per batch; analytics stores the resent one once by event_id.
+    assert [(c.entity_id, c.operation) for c in changes] == [
+        (event["event_id"], "telemetry_event")
+    ] * 2
     payload = service.payload_of(changes[0])
     assert payload is not None
     assert payload["time_user"] == "2026-12-07T10:00:00+01:00"

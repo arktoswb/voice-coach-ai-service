@@ -1,9 +1,9 @@
 """Where accepted telemetry events go: the change feed, and nowhere else.
 
 The service only emits and accepts events; analytics reads them from the feed
-and keeps them. Each event is an upsert under the telemetry entity of the
-change feed config, with its event_id as entity id, so an event resent with
-the same event_id is the same upsert again and analytics stores it once.
+and keeps them. Each event is a telemetry_event change under the telemetry
+entity of the change feed config, with its event_id as entity id. Analytics
+stores an event once by its event_id, so a resent event changes nothing there.
 Events leave the feed by its retention rules.
 """
 

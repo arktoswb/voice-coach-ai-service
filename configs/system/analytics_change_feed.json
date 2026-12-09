@@ -83,7 +83,7 @@
     }
   },
   "telemetry": {
-    "description": "Telemetry events go to analytics through the feed only: the service keeps no other copy. Each accepted event is one upsert under this entity name, with the event_id as entity id and the stored record of integration_docs/TELEMETRY.md as payload. An event resent with the same event_id is the same upsert again, so analytics stores it once. Events are never changed or deleted, and have no snapshot: analytics keeps them, and an event deleted from the feed before analytics read it is lost.",
+    "description": "Telemetry events go to analytics through the feed only: the service keeps no other copy. Each accepted event is one change with operation telemetry_event under this entity name, with the event_id as entity id and the stored record of integration_docs/TELEMETRY.md as payload. Analytics stores an event once by event_id, keeping the first received, so a resent event changes nothing. Events are never changed or deleted, and have no snapshot: analytics keeps them, and an event deleted from the feed before analytics read it is lost.",
     "entity": "telemetry_events"
   },
   "page": {

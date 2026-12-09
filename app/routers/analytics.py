@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.core.deps import ConfigDep, DbDep, require_analytics_key
-from app.models import ChangeOperation
+from app.models import AnalyticsChangeOperation
 from app.services.analytics_change_feed import service
 
 router = APIRouter(dependencies=[Depends(require_analytics_key)])
@@ -19,7 +19,7 @@ class ChangeOut(BaseModel):
     entity: str
     # The row's id, or a telemetry event's event_id.
     entity_id: str
-    operation: ChangeOperation
+    operation: AnalyticsChangeOperation
     # The row after the write. Null for a delete.
     payload: dict[str, Any] | None
     time: datetime
@@ -47,7 +47,7 @@ def read_changes(
                 sequence=c.sequence,
                 entity=c.entity,
                 entity_id=c.entity_id,
-                operation=ChangeOperation(c.operation),
+                operation=AnalyticsChangeOperation(c.operation),
                 payload=service.payload_of(c),
                 time=c.created_at,
             )
