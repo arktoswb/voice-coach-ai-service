@@ -244,15 +244,41 @@ class ChangeFeedAnswers(_Model):
     entity_unknown: ErrorAnswer
 
 
+class ChangeFeedEntity(_Model):
+    """An entity analytics reads: a table, and the columns analytics gets.
+    The entity id, the table's primary key, is always sent apart from them."""
+
+    description: str
+    table: str
+    fields: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError(f"entity of table {self.table}: fields must be unique")
+        return self
+
+
 class ChangeFeedConfig(_Model):
     """configs/system/change_feed.json"""
 
     description: str
     key_header: str
     key_secret: str
+    entities: dict[str, ChangeFeedEntity] = Field(min_length=1)
     page: ChangeFeedPage
     retention: ChangeFeedRetention
     answers: ChangeFeedAnswers
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        tables = [e.table for e in self.entities.values()]
+        if len(set(tables)) != len(tables):
+            raise ValueError("each table is at most one entity")
+        return self
+
+    def entity_of_table(self, table: str) -> str | None:
+        return next((n for n, e in self.entities.items() if e.table == table), None)
 
 
 # configs/telemetry/

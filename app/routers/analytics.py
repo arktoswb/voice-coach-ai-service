@@ -82,15 +82,20 @@ class SnapshotResponse(BaseModel):
 
 
 @router.get("/analytics/snapshot", response_model=SnapshotResponse)
-def snapshot(db: DbDep) -> SnapshotResponse:
+def snapshot(config: ConfigDep, db: DbDep) -> SnapshotResponse:
     """Where to resume the feed after copying the snapshot, and what to copy."""
-    as_of, entities = service.snapshot_start(db)
+    as_of, entities = service.snapshot_start(db, config)
     return SnapshotResponse(as_of_sequence=as_of, entities=entities)
+
+
+class SnapshotRow(BaseModel):
+    entity_id: int
+    payload: dict[str, Any]
 
 
 class SnapshotPageResponse(BaseModel):
     entity: str
-    rows: list[dict[str, Any]]
+    rows: list[SnapshotRow]
     next_after_id: int
     has_more: bool
 
@@ -107,7 +112,7 @@ def snapshot_rows(
     page = service.snapshot_page(db, config, entity, after_id, limit)
     return SnapshotPageResponse(
         entity=entity,
-        rows=page.rows,
+        rows=[SnapshotRow(**row) for row in page.rows],
         next_after_id=page.next_after_id,
         has_more=page.has_more,
     )

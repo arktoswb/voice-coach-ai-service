@@ -3,8 +3,8 @@
     uv run python scripts/user_data_migration/telemetry_file_to_db.py FILE
 
 FILE is the old file, data/telemetry.jsonl by default then. Telemetry used to
-be stored there, one record per line. It is now the
-telemetry_events table. This reads each record of the file, migrates the DB
+be stored there, one record per line. It is now the telemetry_events table.
+This reads each record of the file, migrates the DB
 to the latest schema, and stores the records there, each with its change for
 the change feed. Records already stored, by event_id, are skipped, so it can
 run twice. The file is left as it is: delete it once the events are in.
@@ -33,9 +33,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("file", type=Path, help="the old JSON Lines file")
     args = parser.parse_args(argv)
     records = read_file(args.file)
-    engine = make_engine(load_config().database.resolved_url)
+    config = load_config()
+    engine = make_engine(config.database.resolved_url)
     upgrade(engine)
-    store = TelemetryStore(make_session_factory(engine))
+    store = TelemetryStore(config, make_session_factory(engine))
     before = len(store.read())
     store.append(records)
     added = len(store.read()) - before

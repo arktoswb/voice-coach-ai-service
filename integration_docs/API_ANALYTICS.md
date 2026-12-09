@@ -1,6 +1,6 @@
 # API for analytics
 
-The analytics service keeps its own DB and never reads this service's DB. It copies the service's tables through a change feed: every write to a table here also writes a change, in the same transaction, and analytics reads the changes in order and applies them to its copy.
+The analytics service keeps its own DB and never reads this service's DB. This service feeds it the changes to analytics data: when a service writes an analytics entity, such as an artifact or a telemetry event, it also writes a change in the same transaction. Analytics reads only the changes since its last read and applies them to its current snapshot. Every change has a time, so analytics can also keep historical snapshots, such as one per day, that later changes do not touch: deleting an artifact today takes it out of the current snapshot, and yesterday's counts keep it.
 
 Base URL when run locally: `http://127.0.0.1:8000`. Settings are in `configs/system/change_feed.json`.
 
@@ -18,37 +18,35 @@ Errors:
 
 ## Entities
 
-An entity is a table of the service, by its table name. Every table is fed, so a new table appears in the feed with no change here:
+The entities and the fields analytics gets are listed in `entities` of `configs/system/change_feed.json`. Each is a table of the service and some of its columns. Columns left out never reach analytics, such as the casefolded user name or the artifact changes kept to undo, and a write that changes only those writes no change. Today:
 
-- `users`
-- `artifacts`
-- `session_logs`
-- `feature_requests`
-- `contact_messages`
-- `agent_calls`
-- `telemetry_events`
+- `users`: `created_at`, `name`, `theme`, `voice_id`.
+- `artifacts`: `user_id`, `created_at`, `updated_at`, `document`.
+- `session_logs`: `user_id`, `created_at`, `artifact_id`, `artifact_title`, `started_at`, `duration_seconds`, `steps`.
+- `feature_requests`: `created_at`, `user_id`, `message`.
+- `contact_messages`: `created_at`, `user_id`, `name`, `email`, `message`.
+- `agent_calls`: every column of the agent call log.
+- `telemetry_events`: every field of the stored record in `TELEMETRY.md`.
 
-`GET /analytics/snapshot` lists them. Each row has an integer `id`, which is its `entity_id` in the feed. Ids are never reused for `artifacts` and `session_logs`.
+`GET /analytics/snapshot` lists them. Each entity is identified by its integer `entity_id`, the row's id. Ids are never reused for `artifacts` and `session_logs`.
 
-A row, as a change or the snapshot gives it, is every column by name:
+A payload holds the entity's fields, in the config's order:
 
 - Times are ISO 8601. Columns kept in UTC come with an offset of `+00:00`; `telemetry_events.time_user` keeps the user's offset.
-- Columns that hold JSON come parsed: `artifacts.document` and `artifacts.previous_versions`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`, and `telemetry_events.client_system`, `state_before`, `state_after` and `data`. `agent_calls.output` is the provider's raw text, which may not be JSON.
-- What each column means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
+- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`, and `telemetry_events.client_system`, `state_before`, `state_after` and `data`. `agent_calls.output` is the provider's raw text, which may not be JSON.
+- What each field means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
 
 ## Changes
 
-A change is one write to one row:
+A change is one write that changed analytics data of one entity:
 
 - `sequence`: increases with every change, in commit order, and is never reused.
-- `entity`, `entity_id`: the row written.
-- `operation`: `upsert` for a new or changed row, `delete` for a deleted one.
-- `payload`: the whole row after the write. Null for a delete: remove the row from the copy.
-- `time`: when the change was written.
+- `entity`, `entity_id`: the entity written.
+- `operation`: `upsert` for a new or changed entity, `delete` for a deleted one.
+- `payload`: the entity's fields after the write. Null for a delete.
+- `time`: when the change was written. Use it to place the change in historical snapshots.
 
-Apply changes in sequence order: an upsert replaces the row in the copy, or adds it; a delete removes it. A row changed several times has one change for each write, and the last one wins.
-
-A delete in the DB that cascades from another row writes a delete for each row it removes. The service has none today.
+Apply changes in sequence order to the current snapshot: an upsert replaces the entity, or adds it; a delete removes it. An entity changed several times has one change for each write, and the last one wins. Historical snapshots already frozen are not changed by later changes, deletes included: a past day's counts stay as they were.
 
 ## The reader's loop
 
@@ -61,7 +59,7 @@ Analytics keeps one number, the sequence of the last change it applied:
 
 The feed has one reader. Acknowledged changes are deleted (see Retention), so a second reader would miss them.
 
-A new copy starts from a snapshot. See "Falling behind".
+A new analytics DB starts from a snapshot. See "Falling behind".
 
 ### GET /analytics/changes
 
@@ -86,12 +84,10 @@ X-Analytics-Key: ...
       "entity_id": 7,
       "operation": "upsert",
       "payload": {
-        "id": 7,
         "user_id": 3,
         "created_at": "2026-12-09T07:00:00+00:00",
         "updated_at": "2026-12-09T07:05:00+00:00",
-        "document": {"schema_version": 1, "title": "Evening yoga", "...": "..."},
-        "previous_versions": [{"origin": "manual", "task_id": null, "document": {"...": "..."}}]
+        "document": {"schema_version": 1, "title": "Evening yoga", "...": "..."}
       },
       "time": "2026-12-09T07:05:00.120000Z"
     },
@@ -101,7 +97,6 @@ X-Analytics-Key: ...
       "entity_id": 210,
       "operation": "upsert",
       "payload": {
-        "id": 210,
         "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
         "event": "artifact_updated",
         "emitter": "server",
@@ -140,7 +135,7 @@ X-Analytics-Key: ...
 Errors:
 
 - `after` is below changes already deleted: `410`, code `change_feed_fell_behind`, with `deleted_through`, the highest deleted sequence. See "Falling behind".
-- `after` is past `latest_sequence`, as when the copy is of another DB: `409`, code `change_feed_sequence_ahead`, with `latest_sequence`. Rebuild from the snapshot.
+- `after` is past `latest_sequence`, as when the analytics DB was filled from another service DB: `409`, code `change_feed_sequence_ahead`, with `latest_sequence`. Rebuild from the snapshot.
 - `limit` below 1 or over the maximum: `422`, code `change_feed_page_size_invalid`, with `max_size`.
 
 ### POST /analytics/changes/acknowledge
@@ -179,21 +174,23 @@ The reader fell behind when changes after its number were deleted before it read
 {
   "error": {
     "code": "change_feed_fell_behind",
-    "message": "Changes after this sequence number were already deleted. Rebuild the copy from the snapshot, then read the feed after its as_of_sequence.",
+    "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after its as_of_sequence.",
     "deleted_through": 120
   }
 }
 ```
 
-The reader rebuilds its copy:
+The reader rebuilds its current snapshot:
 
 1. `GET /analytics/snapshot`, and keep `as_of_sequence`.
-2. Empty the copy, then read every page of every entity with `GET /analytics/snapshot/{entity}` into it.
+2. Empty the current snapshot, then read every page of every entity with `GET /analytics/snapshot/{entity}` into it.
 3. Read the feed after `as_of_sequence`, as usual.
 
-A row written while the snapshot is read has a change after `as_of_sequence`, so step 3 sets it right. Apply snapshot rows and changes as upserts, so a row read twice is no problem. Step 3 must start before `max_age_days` pass, or the feed falls behind again.
+An entity written while the snapshot is read has a change after `as_of_sequence`, so step 3 sets it right. Apply snapshot rows and changes as upserts, so an entity read twice is no problem. Step 3 must start before `max_age_days` pass, or the feed falls behind again.
 
-A new copy, and a copy of a DB that held rows before the feed existed, start the same way. Reading such a DB from `0` answers `410`.
+The snapshot is the state now. Historical snapshots analytics froze before stay as they are. The changes it missed are gone, so the days it missed cannot be rebuilt exactly.
+
+A new analytics DB, and one for a service DB that held rows before the feed existed, start the same way. Reading such a DB from `0` answers `410`.
 
 ### GET /analytics/snapshot
 
@@ -219,23 +216,23 @@ GET /analytics/snapshot/users?after_id=0&limit=2
 {
   "entity": "users",
   "rows": [
-    {"id": 1, "name": "Anna", "name_key": "anna", "created_at": "2026-12-01T09:00:00+00:00", "theme": "black", "voice_id": "Leda"},
-    {"id": 2, "name": "Ben", "name_key": "ben", "created_at": "2026-12-02T10:00:00+00:00", "theme": "ocean", "voice_id": "Leda"}
+    {"entity_id": 1, "payload": {"created_at": "2026-12-01T09:00:00+00:00", "name": "Anna", "theme": "black", "voice_id": "Leda"}},
+    {"entity_id": 2, "payload": {"created_at": "2026-12-02T10:00:00+00:00", "name": "Ben", "theme": "ocean", "voice_id": "Leda"}}
   ],
   "next_after_id": 2,
   "has_more": true
 }
 ```
 
-Rows come by id. Read the next page with `after_id` set to `next_after_id` while `has_more`.
+Each row is an entity as it is now, with its payload as changes give it. Rows come by id. Read the next page with `after_id` set to `next_after_id` while `has_more`.
 
 Errors:
 
 - Unknown entity: `404`, code `change_feed_entity_unknown`.
 - `limit` below 1 or over the maximum: `422`, code `change_feed_page_size_invalid`.
 
-## Changing the tables
+## Changing entities
 
-A migration that changes a table changes the rows the feed sends from then on. Changes written before it keep the old form. When analytics needs the new form for every row, it rebuilds from the snapshot. A migration that rewrites rows, such as one in `scripts/user_data_migration/`, writes changes for them like any other write, or says in its notes that analytics must rebuild.
+Adding an entity or a field is a change to `configs/system/change_feed.json`, plus the services that write the entity recording its changes. Changes written before keep the old fields; when analytics needs the new ones for every entity, it rebuilds its current snapshot. A script in `scripts/user_data_migration/` that rewrites analytics fields records changes for them like any other write, or says in its notes that analytics must rebuild.
 
 Writes made outside the service, such as SQL typed by hand, write no changes. Rebuild analytics from the snapshot after one.

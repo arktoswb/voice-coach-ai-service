@@ -7,7 +7,8 @@
 Needs ANALYTICS_API_KEY in .env, the same as the service's. Notes where the
 feed is now with the snapshot, then writes as a user would: registers, creates
 and changes an artifact, logs a session and sends feedback. Reads the changes
-in small pages and checks each write is there with its row, deletes the
+in small pages and checks each write is there with the fields analytics gets
+from the change feed config, deletes the
 artifact and the session and checks their tombstones, checks the snapshot,
 then acknowledges and checks what pruning did. Also checks the errors a reader
 can get. Prints each step and exits 1 at the first check that fails. The tests
@@ -178,12 +179,13 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         and user["payload"]["name"] == name,
         "the new user is in the feed with its row",
     )
+    entities = config.change_feed.entities
     artifact = _latest(changes, "artifacts", artifact_id)
     _check(
         artifact is not None
         and artifact["payload"]["document"]["title"] == "Evening yoga"
-        and artifact["payload"]["user_id"] == user_id,
-        "the changed artifact is in the feed, its document as JSON",
+        and list(artifact["payload"]) == entities["artifacts"].fields,
+        "the changed artifact is in the feed with the fields analytics gets",
     )
     artifact_writes = [c for c in changes if c["entity"] == "artifacts"]
     _check(
@@ -196,9 +198,10 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         ("contact_messages", message_id),
     ]:
         found = _latest(changes, entity, entity_id)
+        fields = config.change_feed.entities[entity].fields
         _check(
-            found is not None and found["payload"]["id"] == entity_id,
-            f"the new row of {entity} is in the feed",
+            found is not None and list(found["payload"]) == fields,
+            f"the new {entity} is in the feed with the fields analytics gets",
         )
     events = [
         c["payload"]["event"]
@@ -220,8 +223,9 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         _check(
             tombstone is not None
             and tombstone["operation"] == "delete"
-            and tombstone["payload"] is None,
-            f"deleting from {entity} writes a tombstone with no payload",
+            and tombstone["payload"] is None
+            and tombstone["time"],
+            f"deleting from {entity} writes a dated tombstone with no payload",
         )
 
     response = client.get(
@@ -237,11 +241,14 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
             headers=feed_headers,
         )
         page = response.json()
-        artifact_ids += [row["id"] for row in page["rows"]]
+        artifact_ids += [row["entity_id"] for row in page["rows"]]
         after_id = page["next_after_id"]
         if not page["has_more"]:
             break
-    _check(artifact_id not in artifact_ids, "the snapshot has no deleted artifact")
+    _check(
+        artifact_id not in artifact_ids,
+        "the snapshot is the current state: no deleted artifact",
+    )
     response = client.get(
         "/analytics/snapshot/users",
         params={"after_id": user_id - 1, "limit": 1},
@@ -249,8 +256,9 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     )
     rows = response.json()["rows"]
     _check(
-        [row["name"] for row in rows] == [name],
-        "the snapshot has the user's row as the feed gives it",
+        [(row["entity_id"], row["payload"]) for row in rows]
+        == [(user_id, user["payload"] if user else None)],
+        "the snapshot has the user as the feed gives it",
         response,
     )
     response = client.get("/analytics/snapshot/nothing", headers=feed_headers)

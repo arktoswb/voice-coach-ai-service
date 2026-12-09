@@ -1,7 +1,106 @@
 {
-  "description": "The change feed analytics reads, so analytics keeps its own DB and never queries this one. Every write to a table of the service also writes a change in the same transaction: an upsert with the row, or a delete with only the id. Analytics reads the changes after the last one it has, then acknowledges them. Changes are deleted when acknowledged and older than acknowledged_keep_seconds, and any change older than max_age_days is deleted even if never acknowledged, so user data does not outlive the retention policy in the feed. A reader that asks for changes already deleted is told it fell behind, and rebuilds its copy from the snapshot endpoints. Calls send the key from key_secret in key_header.",
+  "description": "The change feed analytics reads, so analytics keeps its own DB and never queries this one. It carries changes to analytics data only: the entities below, each a table of the service, with the fields analytics gets. When a service writes an entity and an analytics field changes, it also writes a change in the same transaction: an upsert with the entity's fields after the write, or a delete with only the id. Columns and tables not listed never reach analytics. Every change has its time, so analytics can keep historical snapshots: a delete takes the entity out of the current snapshot, and past snapshots keep it. Analytics reads the changes after the last one it has, then acknowledges them. Changes are deleted when acknowledged and older than acknowledged_keep_seconds, and any change older than max_age_days is deleted even if never acknowledged, so user data does not outlive the retention policy in the feed. A reader that asks for changes already deleted is told it fell behind, and rebuilds its current snapshot from the snapshot endpoints. Calls send the key from key_secret in key_header.",
   "key_header": "X-Analytics-Key",
   "key_secret": "ANALYTICS_API_KEY",
+  "entities": {
+    "users": {
+      "description": "People using the service and their settings.",
+      "table": "users",
+      "fields": [
+        "created_at",
+        "name",
+        "theme",
+        "voice_id"
+      ]
+    },
+    "artifacts": {
+      "description": "Coach artifacts. document is the whole artifact document; the changes kept to undo are left out.",
+      "table": "artifacts",
+      "fields": [
+        "user_id",
+        "created_at",
+        "updated_at",
+        "document"
+      ]
+    },
+    "session_logs": {
+      "description": "Finished coach sessions.",
+      "table": "session_logs",
+      "fields": [
+        "user_id",
+        "created_at",
+        "artifact_id",
+        "artifact_title",
+        "started_at",
+        "duration_seconds",
+        "steps"
+      ]
+    },
+    "feature_requests": {
+      "description": "Feature requests users sent.",
+      "table": "feature_requests",
+      "fields": [
+        "created_at",
+        "user_id",
+        "message"
+      ]
+    },
+    "contact_messages": {
+      "description": "Contact messages, before or after login.",
+      "table": "contact_messages",
+      "fields": [
+        "created_at",
+        "user_id",
+        "name",
+        "email",
+        "message"
+      ]
+    },
+    "agent_calls": {
+      "description": "The agent call log, for Agent Logs and A/B Agent Logs.",
+      "table": "agent_calls",
+      "fields": [
+        "created_at",
+        "agent",
+        "experiment",
+        "variant",
+        "control_call_id",
+        "prompt_variant",
+        "route",
+        "provider",
+        "model",
+        "status",
+        "latency_ms",
+        "tokens_input",
+        "tokens_output",
+        "input",
+        "model_input",
+        "output",
+        "error",
+        "source",
+        "user_id"
+      ]
+    },
+    "telemetry_events": {
+      "description": "Accepted telemetry events, server and client, in the stored record format of integration_docs/TELEMETRY.md.",
+      "table": "telemetry_events",
+      "fields": [
+        "event_id",
+        "event",
+        "emitter",
+        "time_server",
+        "time_user",
+        "user_id",
+        "session_id",
+        "client_system",
+        "client_version",
+        "api_version",
+        "state_before",
+        "state_after",
+        "data"
+      ]
+    }
+  },
   "page": {
     "description": "Changes or snapshot rows in one answer: default_size when the reader names none, at most max_size. Agent call rows can be large, so keep max_size modest.",
     "default_size": 500,
@@ -28,12 +127,12 @@
     "fell_behind": {
       "status": 410,
       "code": "change_feed_fell_behind",
-      "message": "Changes after this sequence number were already deleted. Rebuild the copy from the snapshot, then read the feed after its as_of_sequence."
+      "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after its as_of_sequence."
     },
     "sequence_ahead": {
       "status": 409,
       "code": "change_feed_sequence_ahead",
-      "message": "The sequence number is past the latest change. The reader's copy is not of this DB: rebuild it from the snapshot."
+      "message": "The sequence number is past the latest change. The reader's data is not from this DB: rebuild it from the snapshot."
     },
     "page_size_invalid": {
       "status": 422,

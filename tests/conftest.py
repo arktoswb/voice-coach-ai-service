@@ -92,7 +92,7 @@ def config(tmp_path: Path, configs_copy: Path) -> AppConfig:
 def telemetry_store(config: AppConfig) -> Iterator[TelemetryStore]:
     """The telemetry store on the test DB, to read what the app stored."""
     engine = make_engine(config.database.resolved_url)
-    yield TelemetryStore(make_session_factory(engine))
+    yield TelemetryStore(config, make_session_factory(engine))
     engine.dispose()
 
 

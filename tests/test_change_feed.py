@@ -7,12 +7,11 @@ import pytest
 from alembic import command
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import REPO_ROOT, AppConfig
+from app.core.config import REPO_ROOT, AppConfig, ConfigError
 from app.core.database import (
-    Base,
     alembic_config,
     make_engine,
     make_session_factory,
@@ -23,9 +22,11 @@ from app.core.database import (
 from app.core.errors import ApiError
 from app.main import create_app
 from app.models import Change, ChangeFeedState, User
-from app.models.change import UNTRACKED_TABLES, tracked_mappers
+from app.services.agents.core import run_agent
 from app.services.change_feed import service
-from tests.fakes import FakeSynthesizer, load_module
+from app.services.change_feed.recorder import check_entities
+from app.services.users import service as users
+from tests.fakes import FakeProvider, FakeSynthesizer, load_module
 
 KEY = "test-analytics-key"
 
@@ -74,10 +75,6 @@ def test_integration_script(feed_client: TestClient, keyed: AppConfig) -> None:
     script.run(feed_client, keyed)
 
 
-def test_every_table_but_the_feeds_own_is_tracked() -> None:
-    assert set(tracked_mappers()) == set(Base.metadata.tables) - UNTRACKED_TABLES
-
-
 def test_no_key_set_answers_not_configured(
     client: TestClient, config: AppConfig, headers: dict[str, str]
 ) -> None:
@@ -105,12 +102,50 @@ def test_a_change_is_written_with_the_write_and_only_when_it_changes(
     assert [(c.entity_id, c.operation) for c in users] == [(user_id, "upsert")]
     assert service.payload_of(users[0])["theme"] == theme  # type: ignore[index]
 
-    user = db.get(User, user_id)
-    assert user is not None
     count = len(_changes(db))
-    user.theme = user.theme  # no net change
-    db.commit()
-    assert len(_changes(db)) == count
+    response = feed_client.patch(
+        "/users/me/settings", json={"theme": theme}, headers=auth
+    )
+    assert response.status_code == 200, response.text
+    assert len(_changes(db)) == count, "a save that changes nothing records nothing"
+
+
+def test_a_payload_holds_only_the_entitys_fields(
+    feed_client: TestClient, headers: dict[str, str], keyed: AppConfig, db: Session
+) -> None:
+    user_id = _register(feed_client, headers, "Anna")
+    auth = {**headers, "Authorization": f"Bearer {user_id}"}
+    content = {"title": "Stretch", "steps": ["Reach up. 30 seconds"]}
+    feed_client.post("/artifacts", json=content, headers=auth)
+    entities = keyed.change_feed.entities
+    for change in _changes(db):
+        payload = service.payload_of(change)
+        assert payload is not None
+        assert list(payload) == entities[change.entity].fields
+
+
+def test_a_table_the_config_does_not_list_records_nothing(
+    feed_client: TestClient, keyed: AppConfig, db: Session
+) -> None:
+    feed = keyed.change_feed
+    entities = {n: e for n, e in feed.entities.items() if e.table != "users"}
+    config = keyed.model_copy(
+        update={"change_feed": feed.model_copy(update={"entities": entities})}
+    )
+    users.register(db, config, "Anna")
+    assert _changes(db) == []
+
+
+def test_an_entity_field_that_is_not_a_column_fails(keyed: AppConfig) -> None:
+    feed = keyed.change_feed
+    name, entity = next(iter(feed.entities.items()))
+    broken = entity.model_copy(update={"fields": [*entity.fields, "no_such_column"]})
+    entities = {**feed.entities, name: broken}
+    config = keyed.model_copy(
+        update={"change_feed": feed.model_copy(update={"entities": entities})}
+    )
+    with pytest.raises(ConfigError, match="no_such_column"):
+        check_entities(config)
 
 
 def test_a_failed_write_writes_no_change(
@@ -125,33 +160,16 @@ def test_a_failed_write_writes_no_change(
     assert len(_changes(db)) == count
 
 
-def test_a_core_write_that_skips_the_feed_is_refused(
-    feed_client: TestClient, headers: dict[str, str], db: Session
+def test_an_agent_call_is_in_the_feed(
+    feed_client: TestClient, keyed: AppConfig, db: Session
 ) -> None:
-    user_id = _register(feed_client, headers, "Anna")
-    with pytest.raises(RuntimeError, match="change feed"):
-        db.execute(update(User).where(User.id == user_id).values(theme="x"))
-
-
-def test_an_agent_call_is_in_the_feed(feed_client: TestClient, db: Session) -> None:
-    from app.models import AgentCall
-
-    call = AgentCall(
-        agent="provider_check",
-        route="r",
-        provider="p",
-        model="m",
-        status="succeeded",
-        latency_ms=1,
-        input='{"question": "Why?"}',
-        model_input="{}",
-        source="script",
+    result = run_agent(
+        db, keyed, {"openai": FakeProvider()}, "provider_check", {"question": "Why?"}
     )
-    db.add(call)
-    db.commit()
     [change] = [c for c in _changes(db) if c.entity == "agent_calls"]
-    assert change.entity_id == call.id
-    assert service.payload_of(change)["input"] == {"question": "Why?"}  # type: ignore[index]
+    assert change.entity_id == result.call_id
+    payload = service.payload_of(change)
+    assert payload is not None and payload["input"] == {"question": "Why?"}
 
 
 def test_unacknowledged_changes_expire_and_the_reader_is_told(
@@ -268,8 +286,7 @@ def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
         with pytest.raises(ApiError) as error:
             service.read(db, config, 0, None)
         assert error.value.answer == config.change_feed.answers.fell_behind
-        assert service.snapshot_start(db)[0] == 1
-        db.add(User(name="Ben", name_key="ben", theme="light", voice_id="v"))
-        db.commit()
+        assert service.snapshot_start(db, config)[0] == 1
+        users.register(db, config, "Ben")
         assert [c.sequence for c in service.read(db, config, 1, None).changes] == [2]
     engine.dispose()

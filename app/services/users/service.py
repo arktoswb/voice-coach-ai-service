@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import User
+from app.services.change_feed.recorder import record_upsert
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ def register(db: Session, config: AppConfig, name: str) -> User:
         voice_id=config.coach_voices.default,
     )
     db.add(user)
+    record_upsert(db, config, user)
     db.commit()
     return user
 
@@ -93,5 +95,8 @@ def update_settings(
     before = settings_of(user)
     user.theme = theme or user.theme
     user.voice_id = voice_id or user.voice_id
+    after = settings_of(user)
+    if after != before:
+        record_upsert(db, config, user)
     db.commit()
-    return before, settings_of(user)
+    return before, after

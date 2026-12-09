@@ -1,0 +1,110 @@
+"""Writes changes of analytics entities, by the change feed config.
+
+A service that writes a row of an entity the config lists calls
+record_upsert() or record_delete() in the same transaction, before it
+commits, and only when the write changed analytics data. A row of a table the
+config does not list records nothing, so the config alone decides what
+analytics gets. The payload holds the entity's fields from the config: JSON
+text columns parsed, datetimes in ISO 8601.
+"""
+
+import json
+from datetime import datetime
+from typing import Any, cast
+
+from sqlalchemy import Table, inspect
+from sqlalchemy.orm import Mapper, Session
+
+from app.core.config import AppConfig, ConfigError
+from app.core.database import Base, utc_now
+from app.models import Change, ChangeOperation
+from app.models.change import JSON_TEXT
+
+
+def _table(mapper: Mapper[Any]) -> str:
+    return cast(Table, mapper.local_table).name
+
+
+def mapper_of(table: str) -> Mapper[Any] | None:
+    return next((m for m in Base.registry.mappers if _table(m) == table), None)
+
+
+def check_entities(config: AppConfig) -> None:
+    """Raise ConfigError when an entity of the config does not fit its table:
+    the table must exist with one integer primary key, the entity id, and
+    every field must be one of its other columns."""
+    for name, entity in config.change_feed.entities.items():
+        where = f"Change feed config, entity {name}"
+        mapper = mapper_of(entity.table)
+        if mapper is None:
+            raise ConfigError(f"{where}: no table {entity.table}")
+        keys = mapper.primary_key
+        if len(keys) != 1 or keys[0].type.python_type is not int:
+            raise ConfigError(f"{where}: needs a single integer primary key")
+        columns = {c.name for c in mapper.columns} - {keys[0].name}
+        unknown = set(entity.fields) - columns
+        if unknown:
+            raise ConfigError(f"{where}: no columns {sorted(unknown)}")
+
+
+def _value(column: Any, value: Any) -> Any:
+    if value is not None and column.info.get(JSON_TEXT):
+        return json.loads(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def entity_id(obj: Any) -> int:
+    mapper = inspect(obj).mapper
+    value: int = getattr(obj, mapper.get_property_by_column(mapper.primary_key[0]).key)
+    return value
+
+
+def payload(config: AppConfig, entity: str, obj: Any) -> dict[str, Any]:
+    """The entity's fields of obj, as changes and the snapshot give them."""
+    mapper = inspect(obj).mapper
+    result: dict[str, Any] = {}
+    for field in config.change_feed.entities[entity].fields:
+        column = mapper.columns[field]
+        key = mapper.get_property_by_column(column).key
+        result[field] = _value(column, getattr(obj, key))
+    return result
+
+
+def _entity(config: AppConfig, obj: Any) -> str | None:
+    return config.change_feed.entity_of_table(_table(inspect(obj).mapper))
+
+
+def record_upsert(db: Session, config: AppConfig, obj: Any) -> None:
+    """Record obj's row as it is now. Flushes first, so a new row has its id."""
+    entity = _entity(config, obj)
+    if entity is None:
+        return
+    db.flush()
+    db.add(
+        Change(
+            created_at=utc_now(),
+            entity=entity,
+            entity_id=entity_id(obj),
+            operation=ChangeOperation.UPSERT.value,
+            payload=json.dumps(payload(config, entity, obj)),
+        )
+    )
+
+
+def record_delete(db: Session, config: AppConfig, obj: Any) -> None:
+    """Record that obj's row is deleted. Analytics takes it out of its current
+    snapshot; past snapshots keep it."""
+    entity = _entity(config, obj)
+    if entity is None:
+        return
+    db.add(
+        Change(
+            created_at=utc_now(),
+            entity=entity,
+            entity_id=entity_id(obj),
+            operation=ChangeOperation.DELETE.value,
+            payload=None,
+        )
+    )

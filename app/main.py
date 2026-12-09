@@ -9,7 +9,6 @@ from app.core.config import AppConfig, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
 from app.core.errors import ApiError, handle_api_error
 from app.core.versioning import VersionCheckMiddleware
-from app.models.change import check_tracked_tables
 from app.routers import (
     analytics,
     artifact_tasks,
@@ -25,6 +24,7 @@ from app.routers import (
 from app.services.agents.providers import Providers, make_providers
 from app.services.artifacts.tasks import ArtifactTasks
 from app.services.change_feed.pruner import ChangeFeedPruner
+from app.services.change_feed.recorder import check_entities
 from app.services.speech.google import GoogleSpeech, Synthesizer
 from app.services.speech.service import SpeechService
 from app.services.telemetry.store import TelemetryStore
@@ -45,7 +45,7 @@ def create_app(
     # Does nothing when logging is already set up, as under pytest.
     logging.basicConfig(level=logging.INFO, format=config.server.log_format)
     check = config.api.version_check
-    check_tracked_tables()
+    check_entities(config)
 
     engine = make_engine(config.database.resolved_url)
 
@@ -75,7 +75,7 @@ def create_app(
         config, synthesizer if synthesizer is not None else GoogleSpeech(config)
     )
     app.state.telemetry_store = telemetry_store or TelemetryStore(
-        app.state.session_factory
+        config, app.state.session_factory
     )
     app.state.change_feed_pruner = ChangeFeedPruner(config, app.state.session_factory)
 

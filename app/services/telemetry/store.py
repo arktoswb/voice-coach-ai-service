@@ -1,6 +1,6 @@
 """Where accepted telemetry events go: the telemetry_events table, one row
-per event. Each write also writes its change for the change feed, in the same
-transaction. A resent event, one whose event_id is already stored, is dropped
+per event. Each stored event also writes its change for the change feed, in
+the same transaction. A resent event, one whose event_id is already stored, is dropped
 as a duplicate.
 """
 
@@ -12,6 +12,7 @@ from starlette.requests import Request
 
 from app.core.config import AppConfig
 from app.models import TelemetryEvent
+from app.services.change_feed.recorder import record_upsert
 from app.services.telemetry.events import TelemetryRecord, record_from_server
 
 
@@ -54,7 +55,10 @@ def _record(row: TelemetryEvent) -> TelemetryRecord:
 
 
 class TelemetryStore:
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self, config: AppConfig, session_factory: sessionmaker[Session]
+    ) -> None:
+        self.config = config
         self.session_factory = session_factory
 
     def append(self, records: list[TelemetryRecord]) -> None:
@@ -74,7 +78,9 @@ class TelemetryStore:
             for record in records:
                 if str(record.event_id) not in stored:
                     stored.add(str(record.event_id))
-                    db.add(_row(record))
+                    row = _row(record)
+                    db.add(row)
+                    record_upsert(db, self.config, row)
             db.commit()
 
     def read(self) -> list[TelemetryRecord]:

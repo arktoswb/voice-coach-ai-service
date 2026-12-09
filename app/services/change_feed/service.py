@@ -1,16 +1,18 @@
 """The change feed analytics reads, by the change feed config.
 
-The changes themselves are written with every write (see app/models/change.py).
-Here they are read in pages, acknowledged and pruned, and a full snapshot of
-the tracked tables is served for a reader that fell behind.
+The services write a change with each write of an analytics entity (see
+recorder.py). Here changes are read in pages, acknowledged and pruned, and the
+entities as they are now are served as a snapshot.
 
 A reader keeps one number: the sequence of the last change it applied. It
-reads the changes after it, applies them, and acknowledges them. When changes
-it has not read were deleted, by age or because it acknowledged past them,
-reading answers fell_behind. The reader then takes a snapshot: it notes
-as_of_sequence first, copies every table page by page, and reads the feed
-after as_of_sequence. A row written while it copied has a change after
-as_of_sequence, so the copy ends up right.
+reads the changes after it, applies them to its current snapshot, and
+acknowledges them. Each change has its time, so the reader can also freeze
+historical snapshots, such as one per day: a delete changes the current one
+only. When changes it has not read were deleted, by age or because it
+acknowledged past them, reading answers fell_behind. The reader then rebuilds
+its current snapshot: it notes as_of_sequence first, copies every entity page
+by page, and reads the feed after as_of_sequence. A row written while it
+copied has a change after as_of_sequence, so the copy ends up right.
 
 Errors are raised as ApiError with the answers of the change feed config.
 """
@@ -28,7 +30,8 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Change, ChangeFeedState
-from app.models.change import STATE_ID, row_payload, tracked_mappers
+from app.models.change import STATE_ID
+from app.services.change_feed.recorder import entity_id, mapper_of, payload
 
 logger = logging.getLogger(__name__)
 
@@ -161,25 +164,30 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
     return int(count)
 
 
-def snapshot_start(db: Session) -> tuple[int, list[str]]:
+def snapshot_start(db: Session, config: AppConfig) -> tuple[int, list[str]]:
     """The sequence number to read the feed after once the snapshot is copied,
     and the entities to copy."""
-    return _latest(db, _state(db)), list(tracked_mappers())
+    return _latest(db, _state(db)), list(config.change_feed.entities)
 
 
 def snapshot_page(
     db: Session, config: AppConfig, entity: str, after_id: int, limit: int | None
 ) -> SnapshotPage:
-    """The entity's rows with ids after after_id, by id, as change payloads
-    hold them."""
+    """The entity as it is now: its rows with ids after after_id, by id, each
+    with its id and payload as changes give them."""
     size = _page_size(config, limit)
-    mapper = tracked_mappers().get(entity)
+    found = config.change_feed.entities.get(entity)
+    mapper = mapper_of(found.table) if found else None
     if mapper is None:
         raise ApiError(config.change_feed.answers.entity_unknown)
     key = mapper.primary_key[0]
     query = select(mapper).where(key > after_id).order_by(key).limit(size + 1)
     rows = list(db.scalars(query))
     has_more = len(rows) > size
-    payloads = [row_payload(row) for row in rows[:size]]
-    next_after_id = payloads[-1][key.name] if payloads else after_id
-    return SnapshotPage(payloads, next_after_id, has_more)
+    page = rows[:size]
+    items = [
+        {"entity_id": entity_id(row), "payload": payload(config, entity, row)}
+        for row in page
+    ]
+    next_after_id = entity_id(page[-1]) if page else after_id
+    return SnapshotPage(items, next_after_id, has_more)
