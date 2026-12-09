@@ -1,0 +1,48 @@
+{
+  "description": "Text to speech: the client sends a text and a coach voice and gets audio back. The service calls Google Cloud Text-to-Speech with its own key, so the key never reaches a client. Audio is cached, since the player speaks the same step texts again each time an artifact plays.",
+  "text": {
+    "description": "The longest text one call takes, in characters. Spaces at both ends are dropped first, and an empty text is refused.",
+    "max_length": 1000
+  },
+  "provider": {
+    "description": "How the Google call is made. voice_name_format turns a voice id from the voice catalog into Google's voice name. speaking_rate null sends none, so the voice speaks at its normal rate. A call is made once, with no retry: the client asks again. failure_log_level is the level of a failed call: a missing key, a timeout or an error answer.",
+    "url": "https://texttospeech.googleapis.com/v1/text:synthesize",
+    "api_key_secret": "GOOGLE_CLOUD_TTS_API_KEY",
+    "language_code": "en-US",
+    "voice_name_format": "{language_code}-Chirp3-HD-{voice_id}",
+    "audio_encoding": "MP3",
+    "audio_content_type": "audio/mpeg",
+    "speaking_rate": null,
+    "timeout_seconds": 15,
+    "failure_log_level": "WARNING"
+  },
+  "cache": {
+    "description": "Audio files kept on disk, one per text, voice and provider settings, so a repeated text costs no call. When the files pass max_megabytes, the ones used least recently are deleted. The cache is optional: a read or write that fails, as on a full disk, is logged at failure_log_level, and the call is answered as if there were no cache.",
+    "enabled": true,
+    "folder": "data/speech_cache",
+    "max_megabytes": 200,
+    "failure_log_level": "ERROR"
+  },
+  "answers": {
+    "text_invalid": {
+      "status": 422,
+      "code": "speech_text_invalid",
+      "message": "The text is empty or too long."
+    },
+    "voice_unknown": {
+      "status": 422,
+      "code": "voice_unknown",
+      "message": "Unknown coach voice."
+    },
+    "unavailable": {
+      "status": 503,
+      "code": "speech_unavailable",
+      "message": "Text to speech is not set up on this service."
+    },
+    "provider_failed": {
+      "status": 502,
+      "code": "speech_provider_failed",
+      "message": "The text to speech provider did not answer. Try again."
+    }
+  }
+}

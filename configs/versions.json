@@ -29,10 +29,14 @@
         "Config values can be text files, named as {\"$file\": \"name.md\"} or a list of names to join; agent prompts use it, and the two artifact agents share one. Prompt placeholders reach inside input fields, such as ${rules.limits.max_steps}.",
         "Agent call log table agent_calls. Run any agent by name with scripts/call_agent/ or the local page web_tools/call_agent/; an input can leave out fields the service fills from config, which offers example inputs with the create box prompts and remake placeholders, and sets the user context (none, a user's, or JSON) and rule overrides apart from the input.",
         "Coach artifacts: one repaired document each, steps with optional answers, schema in integration_docs/COACH_ARTIFACT_SCHEMA.md. GET/POST /artifacts, GET/PUT/DELETE /artifacts/{id}, PUT /artifacts/{id}/ai-access.",
-        "GET /content/example-prompts: create box examples from configs/content/example_prompts.json.",
+        "GET /content/example-prompts and GET /content/voices: create box examples and the coach voice catalog, with display names, from configs/content/.",
         "AI create and remake: agents create_artifact and remake_artifact write the whole document with remake placeholders, reading only artifacts with ai_can_read on. A remake replaces the artifact, or saves a new one when the request no longer fits. Tasks the client polls, as their client_polling says: POST /artifact-tasks/create, POST /artifact-tasks/remake, GET /artifact-tasks/{id}.",
         "Undo content changes, by hand or AI, newest first: POST /artifacts/{id}/undo, can_undo on artifacts, artifacts.previous_versions. Artifact ids are never reused.",
-        "Server events artifact_created, artifact_updated (origin manual, ai or undo), artifact_deleted, artifact_ai_access_changed, create_requested, create_finished, remake_requested, remake_finished, change_undone."
+        "Server events artifact_created, artifact_updated (origin manual, ai or undo), artifact_deleted, artifact_ai_access_changed, create_requested, create_finished, remake_requested, remake_finished, change_undone.",
+        "Session Log: one row per finished coach session (artifact, start, duration, and its title and the steps done, copied from it then). GET/POST /session-log, DELETE /session-log/{id}.",
+        "POST /speech: text and a coach voice in, MP3 out, through Google Cloud text to speech with the service's key; audio cached on disk by configs/services/speech.json.",
+        "POST /feature-requests and POST /contact-messages (also before login), each saved to its own table.",
+        "Server events session_logged, session_log_deleted, speech_served, feature_request_submitted, contact_message_submitted."
       ],
       "compatibility": "In development. No compatibility promised until released."
     }

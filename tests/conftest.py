@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.core.config import CONFIGS_DIR, AppConfig, load_config
 from app.main import create_app
 from app.services.telemetry.store import TelemetryStore
+from tests.fakes import FakeSynthesizer
 
 
 def _variant(id: str, route: str | None, settings: dict[str, Any]) -> dict[str, Any]:
@@ -71,12 +72,18 @@ def configs_copy(tmp_path: Path) -> Path:
 @pytest.fixture
 def config(tmp_path: Path, configs_copy: Path) -> AppConfig:
     """The repo's configs with TEST_EXPERIMENTS, without reading the
-    developer's .env, and with a DB in a temp folder, so tests never write to
-    data/."""
+    developer's .env, and with a DB and speech cache in a temp folder, so tests
+    never write to data/."""
     base = load_config(configs_copy, env_file=None)
     url = f"sqlite:///{tmp_path / 'test.db'}"
+    cache = base.speech.cache.model_copy(
+        update={"folder": str(tmp_path / "speech_cache")}
+    )
     return base.model_copy(
-        update={"database": base.database.model_copy(update={"url": url})}
+        update={
+            "database": base.database.model_copy(update={"url": url}),
+            "speech": base.speech.model_copy(update={"cache": cache}),
+        }
     )
 
 
@@ -87,9 +94,18 @@ def telemetry_store(tmp_path: Path) -> TelemetryStore:
 
 
 @pytest.fixture
-def client(config: AppConfig, telemetry_store: TelemetryStore) -> Iterator[TestClient]:
+def synthesizer() -> FakeSynthesizer:
+    """Text to speech for the app in tests, in place of Google."""
+    return FakeSynthesizer()
+
+
+@pytest.fixture
+def client(
+    config: AppConfig, telemetry_store: TelemetryStore, synthesizer: FakeSynthesizer
+) -> Iterator[TestClient]:
     """A client of the app, started: the DB is migrated."""
-    with TestClient(create_app(config, telemetry_store)) as client:
+    app = create_app(config, telemetry_store, synthesizer=synthesizer)
+    with TestClient(app) as client:
         yield client
 
 

@@ -211,7 +211,7 @@ Emits `user_logged_out`.
 The logged-in user's settings. Needs login.
 
 - `theme`: one of `black`, `blue`, `cyan`, `ocean`, `cyberpunk`. New users get `black`.
-- `voice_id`: the coach voice, one of the ids in `configs/content/coach_voices.json`. New users get `Leda`.
+- `voice_id`: the coach voice, one of the ids from `GET /content/voices`. New users get the default there, `Leda`. Send it with `POST /speech`.
 
 ```http
 GET /users/me/settings
@@ -276,6 +276,24 @@ GET /content/example-prompts
       "title": "Yoga flow",
       "prompt": "A gentle 10 minute morning yoga flow for a beginner, about one minute per pose, ending with a short rest."
     }
+  ]
+}
+```
+
+### GET /content/voices
+
+The coach voices a user can pick, from `configs/content/coach_voices.json`, and the default, which a new user gets. Show `name` in the voice picker; the service gives the id when the voice has no name of its own. Save `id` with `PATCH /users/me/settings` and send it with `POST /speech`. A voice can be previewed by speaking a sample text with `POST /speech`. No login needed.
+
+```http
+GET /content/voices
+```
+
+```json
+{
+  "default": "Leda",
+  "voices": [
+    {"id": "Leda", "name": "Leda"},
+    {"id": "Puck", "name": "Puck"}
   ]
 }
 ```
@@ -662,3 +680,168 @@ Errors:
 - `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
 Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.
+
+## Session Log
+
+The user's finished coach sessions, one row each. The client saves a row when the player ends, at the last step or when the user leaves it. Every call needs login, and sees only the logged-in user's rows.
+
+A row:
+
+- `id`: the row's id.
+- `artifact_id`: the artifact played. The row stays when the artifact is deleted.
+- `artifact_title`: the artifact's title when the session was saved, so the row reads well after the artifact is renamed or deleted.
+- `started_at`: when the session started, a UTC time.
+- `duration_seconds`: how long it ran.
+- `steps`: the steps finished, in the order done, each as it was in the artifact then: `text`, `seconds` or `reps`, and `answer` if it has one (see `COACH_ARTIFACT_SCHEMA.md`). A step done twice, as when the playlist repeats, is listed twice. A step skipped before it finished is not listed.
+
+### GET /session-log
+
+The user's rows, newest session first.
+
+```http
+GET /session-log
+Authorization: Bearer 1
+```
+
+```json
+{
+  "sessions": [
+    {
+      "id": 4,
+      "artifact_id": 7,
+      "artifact_title": "Morning yoga",
+      "started_at": "2026-12-09T06:00:00Z",
+      "duration_seconds": 600,
+      "steps": [
+        {"text": "Downward dog", "seconds": 45},
+        {"text": "Mountain pose", "seconds": 60},
+        {"text": "Downward dog", "seconds": 45}
+      ]
+    }
+  ]
+}
+```
+
+### POST /session-log
+
+Save a finished session. `started_at` needs a time zone; the service keeps it in UTC. The artifact must be one of the user's. `steps` names the steps finished by their index in the artifact's `steps`, from 0, in the order done; the service copies each step from the artifact. Answers `201` with the row.
+
+```http
+POST /session-log
+Authorization: Bearer 1
+
+{
+  "artifact_id": 7,
+  "started_at": "2026-12-09T07:00:00+01:00",
+  "duration_seconds": 600,
+  "steps": [1, 0, 1]
+}
+```
+
+```json
+{
+  "id": 4,
+  "artifact_id": 7,
+  "artifact_title": "Morning yoga",
+  "started_at": "2026-12-09T06:00:00Z",
+  "duration_seconds": 600,
+  "steps": [
+    {"text": "Downward dog", "seconds": 45},
+    {"text": "Mountain pose", "seconds": 60},
+    {"text": "Downward dog", "seconds": 45}
+  ]
+}
+```
+
+Errors:
+
+- `422`, code `session_log_invalid`: `duration_seconds` is below zero or over the limit, a step index is not a step of the artifact, `steps` lists more than the limit, or `started_at` has no time zone. Adds `max_duration_seconds` (`86400`) and `max_steps_done` (`2000`).
+- `404`, code `artifact_not_found`: the user has no artifact with this id.
+
+Emits `session_logged`.
+
+### DELETE /session-log/{id}
+
+Delete a row. Answers `204` with no body.
+
+```http
+DELETE /session-log/4
+Authorization: Bearer 1
+```
+
+Errors: `404`, code `session_log_not_found`.
+
+Emits `session_log_deleted`.
+
+## Text to speech
+
+### POST /speech
+
+The text spoken in a coach voice, as audio: `200` with an MP3 body, `Content-Type: audio/mpeg`. Spaces at both ends of the text are dropped, and the text can be at most 1000 characters. Needs login.
+
+The service calls Google Cloud Text-to-Speech with its own key, and keeps the audio, so the same text in the same voice is answered from the cache with no provider call. Asking for each step text as it plays is cheap the second time.
+
+```http
+POST /speech
+Authorization: Bearer 1
+
+{"text": "Mountain pose. 1 minute.", "voice_id": "Leda"}
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: audio/mpeg
+
+<MP3 bytes>
+```
+
+Errors:
+
+- `422`, code `speech_text_invalid`: the text is empty or too long. Adds `max_length`.
+- `422`, code `voice_unknown`: not an id from `GET /content/voices`. Adds `accepted`.
+- `503`, code `speech_unavailable`: the service has no text to speech key. Asking again will not help.
+- `502`, code `speech_provider_failed`: the provider did not answer. Try again.
+
+Emits `speech_served` when it answers with audio.
+
+## Feature requests and contact messages
+
+Spaces at both ends of each text are dropped. Both answer `201` with the saved message's `id` and `created_at`.
+
+Errors for both:
+
+- `422`, code `feedback_message_invalid`: the message is empty or over 5000 characters. Adds `max_length`.
+- `422`, code `feedback_field_too_long`: `name` is over 100 or `email` over 200 characters. Adds `field` and `max_length`.
+
+### POST /feature-requests
+
+Send a feature request. Needs login.
+
+```http
+POST /feature-requests
+Authorization: Bearer 1
+
+{"message": "A timer that counts down out loud."}
+```
+
+```json
+{"id": 3, "created_at": "2026-12-09T10:15:02.481000Z"}
+```
+
+Emits `feature_request_submitted`.
+
+### POST /contact-messages
+
+Send a contact message, logged in or not. `name` and `email`, for an answer, are optional. When a token is sent, the message is saved with the user; a token that names no user answers `401`, code `not_logged_in`.
+
+```http
+POST /contact-messages
+
+{"name": "Anna", "email": "anna@example.com", "message": "Can I use it offline?"}
+```
+
+```json
+{"id": 5, "created_at": "2026-12-09T10:16:40.112000Z"}
+```
+
+Emits `contact_message_submitted`, with no user before login.

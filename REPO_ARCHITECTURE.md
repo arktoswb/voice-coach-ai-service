@@ -34,9 +34,12 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
     - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, error answers.
+    - `session_log.json`. Session Log limits and error answers.
+    - `feedback.json`. Feature request and contact message limits, error answers.
+    - `speech.json`. Text to speech: the longest text, how Google is called, the audio cache, error answers.
     - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: the longest user request (the box text, not the system prompt), how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, how clients poll (sent to them in each task), log levels, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
-    - `coach_voices.json`. The coach voices a user can pick, and the default.
+    - `coach_voices.json`. The coach voices a user can pick, with display names, and the default.
     - `example_prompts.json`. Example prompts for the create box, one per use case.
 - `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.
   - `API_USER.md`. Endpoints for clients, with input and output examples.
@@ -45,7 +48,6 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `TELEMETRY.md`. An intro kept in the file, and a part generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
   - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
-  - `server_telemetry_draft.json`. A first list of server events. Each moves into `configs/telemetry/server_events.json` when the code that emits it is written.
 - `scripts/`
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
@@ -66,6 +68,8 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
     - `users/`. Register, log in and out, settings.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
+    - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log of finished coach sessions (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
+    - `speech/`. Text to speech: the Google call (`google.py`), the audio cache (`cache.py`), and the service that checks requests and uses both (`service.py`).
     - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.

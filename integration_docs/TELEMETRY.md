@@ -327,4 +327,51 @@ The user undid an artifact's newest content change: the document before it was p
   - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake. Required.
   - `task_id` (string). The remake task whose change was undone. Set when undone_origin is ai. Optional.
 
+### `session_logged`
+
+A finished coach session was saved to the Session Log.
+
+- `user_id`: required
+- Data:
+  - `session_log_id` (string). A Session Log row's id. Required.
+  - `artifact_id` (string). An artifact's id. Required.
+  - `duration_seconds` (integer). How long the coach session ran, in seconds. Required.
+  - `steps_done` (integer). Number of steps finished in a coach session, counting a step done twice twice. Required.
+
+### `session_log_deleted`
+
+The user deleted a Session Log row.
+
+- `user_id`: required
+- Data:
+  - `session_log_id` (string). A Session Log row's id. Required.
+
+### `speech_served`
+
+The service answered a text to speech call with audio, from the cache or from the provider. Not sent when the call failed.
+
+- `user_id`: required
+- Data:
+  - `voice_id` (string). A coach voice's id, from configs/content/coach_voices.json. Required.
+  - `character_count` (integer). Number of characters in the text spoken. The provider bills by character when the audio was not cached. Required.
+  - `cached` (boolean). Whether the audio came from the cache, with no provider call. Required.
+
+### `feature_request_submitted`
+
+The user sent a feature request.
+
+- `user_id`: required
+- Data:
+  - `feature_request_id` (string). A feature request's id. Required.
+  - `message` (string, at most 10000 characters). The text of a feature request or contact message. Required.
+
+### `contact_message_submitted`
+
+Someone sent a contact message. Also allowed before login, with no user_id then.
+
+- `user_id`: may be null
+- Data:
+  - `contact_message_id` (string). A contact message's id. Required.
+  - `message` (string, at most 10000 characters). The text of a feature request or contact message. Required.
+
 <!-- END GENERATED -->
