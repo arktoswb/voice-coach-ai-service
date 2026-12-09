@@ -69,7 +69,6 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         "description": "A short flow",
         "steps": ["1. Mountain pose. 1 minute", {"text": "Downward dog"}, "45 seconds"],
         "playlist": {"shuffle": True, "random": True, "repeat": False},
-        "voice_commands": [{"phrases": ["switch sides", "pause"], "reply": "Switch."}],
         "remake_placeholders": ["Make it longer"],
     }
     response = client.post("/artifacts", json=content, headers=auth)
@@ -89,14 +88,12 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
             },
         ]
         and document["playlist"] == {"shuffle": False, "random": True, "repeat": False}
-        and document["voice_commands"]
-        == [{"phrases": ["switch sides"], "reply": "Switch."}]
         and document["ai_can_read"] is config.artifacts.ai_can_read_default
         and document["schema_version"] == config.artifacts.schema_version,
         "the created artifact is repaired",
         response,
     )
-    _check(len(created["repairs"]) == 3, "the repairs are listed", response)
+    _check(len(created["repairs"]) == 2, "the repairs are listed", response)
 
     response = client.get(f"/artifacts/{artifact_id}", headers=auth)
     _check(

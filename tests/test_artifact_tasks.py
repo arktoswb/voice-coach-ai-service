@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import REPO_ROOT, AppConfig, Effort, load_config
+from app.core.config import REPO_ROOT, AppConfig, load_config
 from app.main import create_app
 from app.models import AgentCall, User
 from app.services.agents.providers import ProviderError
@@ -28,7 +28,6 @@ def _draft(title: str, steps: list[dict[str, Any]], **extra: Any) -> dict[str, A
             {"seconds": None, "reps": None, "answer": None, **step} for step in steps
         ],
         "playlist": {"shuffle": False, "random": False, "repeat": False},
-        "voice_commands": [],
         "remake_placeholders": ["Make every step 30 seconds longer"],
         **extra,
     }
@@ -516,9 +515,10 @@ def test_an_enabled_experiment_runs_its_variants(
         agent: [(c.variant, c.route) for c in calls if c.agent == agent]
         for agent in ("create_artifact", "remake_artifact")
     }
-    medium = config.providers.routes.by_effort[Effort.MEDIUM]
+    routes = config.providers.routes.by_effort
     for agent, rows in by_agent.items():
-        assert rows == [("control", medium), ("high_route", "openai_high")], agent
+        control = routes[config.agents.root[agent].effort]
+        assert rows == [("control", control), ("high_route", "openai_high")], agent
 
 
 def test_integration_script(

@@ -431,10 +431,6 @@ class ArtifactLimits(_Model):
     answer_max_length: int = Field(ge=1)
     step_max_seconds: int = Field(ge=1)
     step_max_reps: int = Field(ge=1)
-    max_voice_commands: int = Field(ge=0)
-    max_phrases_per_command: int = Field(ge=1)
-    phrase_max_length: int = Field(ge=1)
-    reply_max_length: int = Field(ge=1)
     max_remake_placeholders: int = Field(ge=0)
     remake_placeholder_max_length: int = Field(ge=1)
 
@@ -443,11 +439,6 @@ class ArtifactRepair(_Model):
     description: str
     default_seconds: int = Field(ge=1)
     default_reps: int = Field(ge=1)
-
-
-class ArtifactVoiceCommands(_Model):
-    description: str
-    reserved_phrases: list[str]
 
 
 class ArtifactUndo(_Model):
@@ -473,7 +464,6 @@ class ArtifactsConfig(_Model):
     undo: ArtifactUndo
     limits: ArtifactLimits
     repair: ArtifactRepair
-    voice_commands: ArtifactVoiceCommands
     answers: ArtifactAnswers
 
     @model_validator(mode="after")

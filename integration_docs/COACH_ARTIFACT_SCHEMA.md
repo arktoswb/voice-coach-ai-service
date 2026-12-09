@@ -22,9 +22,6 @@ This document describes schema version `1`. Every document carries it in `schema
     {"text": "Child's pose", "seconds": 60}
   ],
   "playlist": {"shuffle": false, "random": false, "repeat": false},
-  "voice_commands": [
-    {"phrases": ["switch sides", "other side"], "reply": "Switch to the other side."}
-  ],
   "remake_placeholders": [
     "Make every pose 30 seconds longer",
     "Add a short breathing exercise at the end"
@@ -47,7 +44,6 @@ Fields, all always present:
   - `shuffle`: every step once, in a random order. Good for poses.
   - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. When `random` is on, `shuffle` is stored off.
   - `repeat`: start over after the last step.
-- `voice_commands`: up to 20 commands of the artifact's own, next to the player's commands. When the user says any of a command's `phrases` (1 to 10, each at most 60 characters), the coach says its `reply` (at most 500 characters). Phrases match ignoring case and extra spaces, are unique across the artifact, and never use a phrase the player keeps for itself: `pause`, `resume`, `repeat`, `next`, `done`, `exit`, `stop`.
 - `remake_placeholders`: up to 10 example edit prompts for this artifact, each at most 200 characters, unique. The remake box shows them as placeholder text. The agent that creates or remakes an artifact writes them, suggesting only changes a remake can make within the fields and limits on this page; an artifact made by hand may have none.
 - `ai_can_read`: whether an agent that creates or remakes another artifact may read this one. Set by the user only, with its own endpoint. New artifacts get `true`. An agent is never shown artifacts with `false`.
 
@@ -86,7 +82,7 @@ To create or update an artifact, a client sends its content: every field above b
 }
 ```
 
-Defaults for what is left out: `description` empty, `playlist` all off, `voice_commands` and `remake_placeholders` empty, and `step_kind` taken from the steps (see below).
+Defaults for what is left out: `description` empty, `playlist` all off, `remake_placeholders` empty, and `step_kind` taken from the steps (see below).
 
 A step may be sent in either form:
 
@@ -108,8 +104,7 @@ The service fixes or drops what does not fit, instead of refusing the artifact, 
 - Text that is too long: cut to the limit. Line breaks and runs of spaces become one space. Periods and spaces at the end of a step's text are dropped, without a note.
 - Unknown fields of a step object: ignored.
 - An answer that is not text: ignored. An empty answer: no answer, without a note.
-- Steps, voice commands, phrases or placeholders over their limit: the rest dropped.
-- A voice command phrase that is too long, taken by the player, or used by an earlier command: dropped. A command left with no phrase, or with an empty reply: dropped.
+- Steps or placeholders over their limit: the rest dropped.
 - Blank or repeated remake placeholders: dropped.
 - `shuffle` with `random`: `shuffle` turned off. No note.
 
@@ -140,7 +135,6 @@ is saved as
     {"text": "Push-ups", "reps": 15}
   ],
   "playlist": {"shuffle": false, "random": false, "repeat": false},
-  "voice_commands": [],
   "remake_placeholders": [],
   "ai_can_read": true
 }
@@ -190,9 +184,6 @@ Twister, random order, never ending:
     {"text": "Take a shot"}
   ],
   "playlist": {"shuffle": false, "random": true, "repeat": true},
-  "voice_commands": [
-    {"phrases": ["who fell", "game over"], "reply": "Great game! Shake hands and start again."}
-  ],
   "remake_placeholders": ["Add more fun moves", "Only hands, no feet"],
   "ai_can_read": true
 }
@@ -212,13 +203,12 @@ An exercise routine, counted:
     {"text": "Lunges, each leg", "reps": 12}
   ],
   "playlist": {"shuffle": false, "random": false, "repeat": true},
-  "voice_commands": [],
   "remake_placeholders": ["Make it easier for a beginner", "Add a plank"],
   "ai_can_read": false
 }
 ```
 
-Trigonometry questions, shuffled, with answers and a hint command:
+Trigonometry questions, shuffled, with answers:
 
 ```json
 {
@@ -232,9 +222,6 @@ Trigonometry questions, shuffled, with answers and a hint command:
     {"text": "What is the tangent of 45 degrees?", "seconds": 20, "answer": "One."}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},
-  "voice_commands": [
-    {"phrases": ["hint", "give me a hint"], "reply": "Think of the unit circle, or SOH CAH TOA."}
-  ],
   "remake_placeholders": ["Add questions in radians", "Give me more time per question"],
   "ai_can_read": true
 }
@@ -254,9 +241,6 @@ Language practice, with the translation as the answer:
     {"text": "Say in Spanish: How much does it cost?", "seconds": 8, "answer": "Cuanto cuesta?"}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},
-  "voice_commands": [
-    {"phrases": ["slower", "say it slower"], "reply": "Take your time. Say each word on its own first."}
-  ],
   "remake_placeholders": ["Add phrases for ordering food", "Give me less time to answer"],
   "ai_can_read": true
 }

@@ -319,7 +319,6 @@ Authorization: Bearer 1
           {"text": "Downward dog", "seconds": 45}
         ],
         "playlist": {"shuffle": false, "random": false, "repeat": false},
-        "voice_commands": [],
         "remake_placeholders": [],
         "ai_can_read": true
       },
@@ -371,7 +370,6 @@ Authorization: Bearer 1
         {"text": "Downward dog", "seconds": 45}
       ],
       "playlist": {"shuffle": false, "random": false, "repeat": false},
-      "voice_commands": [],
       "remake_placeholders": [],
       "ai_can_read": true
     },
@@ -569,7 +567,6 @@ Authorization: Bearer 1
         {"text": "Downward dog", "seconds": 75}
       ],
       "playlist": {"shuffle": false, "random": false, "repeat": false},
-      "voice_commands": [],
       "remake_placeholders": [
         "Add a short breathing exercise at the end",
         "Play the poses in a random order",
@@ -636,7 +633,6 @@ Authorization: Bearer 1
         {"text": "Downward dog", "seconds": 45}
       ],
       "playlist": {"shuffle": false, "random": false, "repeat": false},
-      "voice_commands": [],
       "remake_placeholders": [
         "Make every pose 30 seconds longer",
         "Add a short breathing exercise at the end"

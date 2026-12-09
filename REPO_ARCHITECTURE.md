@@ -33,7 +33,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `agents/`. One config per agent. System prompt, settings, input construction rules, etc. A long prompt is a file next to it: `<agent>.system.md`, `<agent>.user.md`.
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
-    - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, reserved voice command phrases, error answers.
+    - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, error answers.
     - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, client polling, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, and the default.

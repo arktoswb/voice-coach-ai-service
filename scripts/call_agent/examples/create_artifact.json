@@ -30,15 +30,6 @@
         "random": false,
         "repeat": false
       },
-      "voice_commands": [
-        {
-          "phrases": [
-            "switch sides",
-            "other side"
-          ],
-          "reply": "Switch to the other side."
-        }
-      ],
       "remake_placeholders": [
         "Make every pose 30 seconds longer",
         "Add a short breathing exercise at the end"
@@ -67,7 +58,6 @@
         "random": false,
         "repeat": true
       },
-      "voice_commands": [],
       "remake_placeholders": [
         "Make it easier for a beginner",
         "Add a plank"
@@ -83,21 +73,8 @@
       "answer_max_length": 300,
       "step_max_seconds": 86400,
       "step_max_reps": 10000,
-      "max_voice_commands": 20,
-      "max_phrases_per_command": 10,
-      "phrase_max_length": 60,
-      "reply_max_length": 500,
       "max_remake_placeholders": 10,
       "remake_placeholder_max_length": 200
-    },
-    "reserved_phrases": [
-      "pause",
-      "resume",
-      "repeat",
-      "next",
-      "done",
-      "exit",
-      "stop"
-    ]
+    }
   }
 }

@@ -64,13 +64,6 @@ class Playlist(_Stored):
     repeat: bool = False
 
 
-class VoiceCommand(_Stored):
-    # What the user says. Any of them triggers the command.
-    phrases: list[str]
-    # What the coach says back.
-    reply: str
-
-
 class ArtifactDocument(_Stored):
     schema_version: int
     title: str
@@ -78,7 +71,6 @@ class ArtifactDocument(_Stored):
     step_kind: StepKind
     steps: list[Step]
     playlist: Playlist
-    voice_commands: list[VoiceCommand]
     remake_placeholders: list[str]
     ai_can_read: bool
 
@@ -99,11 +91,6 @@ class _Sent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class VoiceCommandContent(_Sent):
-    phrases: list[str]
-    reply: str
-
-
 class ArtifactContent(_Sent):
     """Everything in a document that the user or an agent writes. Not
     schema_version, set by the service, nor ai_can_read, set only by the user
@@ -114,7 +101,6 @@ class ArtifactContent(_Sent):
     step_kind: StepKind | None = None
     steps: list[Any]
     playlist: Playlist = Field(default_factory=Playlist)
-    voice_commands: list[VoiceCommandContent] = Field(default_factory=list)
     remake_placeholders: list[str] = Field(default_factory=list)
 
 
@@ -142,7 +128,6 @@ class ArtifactDraft(_Sent):
     step_kind: StepKind
     steps: list[DraftStep]
     playlist: DraftPlaylist
-    voice_commands: list[VoiceCommandContent]
     remake_placeholders: list[str]
 
     @classmethod
@@ -171,14 +156,10 @@ class ArtifactRules(_Sent):
     them. The repair enforces them anyway."""
 
     limits: ArtifactLimits
-    reserved_phrases: list[str]
 
     @classmethod
     def of(cls, config: ArtifactsConfig) -> "ArtifactRules":
-        return cls(
-            limits=config.limits,
-            reserved_phrases=config.voice_commands.reserved_phrases,
-        )
+        return cls(limits=config.limits)
 
 
 # The repair.
@@ -353,42 +334,6 @@ class _Repair:
             steps = steps[: limits.max_steps]
         return kind, steps
 
-    def voice_commands(self, commands: list[VoiceCommandContent]) -> list[VoiceCommand]:
-        limits = self.config.limits
-        taken = {_phrase_key(p) for p in self.config.voice_commands.reserved_phrases}
-        kept: list[VoiceCommand] = []
-        for index, command in enumerate(commands):
-            where = f"voice command {index + 1}"
-            # A phrase is taken by a command only once the command is kept, so a
-            # dropped command or a cut phrase leaves it free for later ones.
-            phrases: dict[str, str] = {}
-            for raw in command.phrases:
-                phrase = " ".join(raw.split())
-                key = _phrase_key(phrase)
-                if not phrase:
-                    continue
-                if len(phrase) > limits.phrase_max_length:
-                    self.note(f"{where}: phrase {phrase!r} is too long; dropped")
-                elif key in taken or key in phrases:
-                    self.note(f"{where}: phrase {phrase!r} is taken; dropped")
-                else:
-                    phrases[key] = phrase
-            if len(phrases) > limits.max_phrases_per_command:
-                self.note(
-                    f"{where}: more than {limits.max_phrases_per_command} phrases"
-                )
-                phrases = dict(list(phrases.items())[: limits.max_phrases_per_command])
-            reply = self.line(command.reply, limits.reply_max_length, f"{where} reply")
-            if not phrases or not reply:
-                self.note(f"{where} has no usable phrase or reply; dropped")
-                continue
-            taken.update(phrases)
-            kept.append(VoiceCommand(phrases=list(phrases.values()), reply=reply))
-        if len(kept) > limits.max_voice_commands:
-            self.note(f"more than {limits.max_voice_commands} voice commands")
-            kept = kept[: limits.max_voice_commands]
-        return kept
-
     def placeholders(self, raw: list[str]) -> list[str]:
         limits = self.config.limits
         kept: list[str] = []
@@ -402,10 +347,6 @@ class _Repair:
             self.note(f"more than {limits.max_remake_placeholders} remake placeholders")
             kept = kept[: limits.max_remake_placeholders]
         return kept
-
-
-def _phrase_key(phrase: str) -> str:
-    return " ".join(phrase.split()).casefold()
 
 
 def _most_used_kind(steps: list[_Parsed]) -> StepKind:
@@ -454,7 +395,6 @@ def build_document(
         step_kind=kind,
         steps=steps,
         playlist=playlist,
-        voice_commands=repair.voice_commands(content.voice_commands),
         remake_placeholders=repair.placeholders(content.remake_placeholders),
         ai_can_read=ai_can_read,
     )

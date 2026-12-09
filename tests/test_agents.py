@@ -166,7 +166,7 @@ def test_json_examples_in_prompts_fit_the_output_schema(config: AppConfig) -> No
 
 def test_dotted_placeholders_reach_inside_fields(config: AppConfig) -> None:
     agent = config.agents.root["provider_check"].model_copy(
-        update={"user_prompt": "${rules.limits.max_steps} of ${rules.reserved_phrases}"}
+        update={"user_prompt": "${rules.limits.max_steps} of ${rules.limits}"}
     )
     spec = AGENTS["create_artifact"]
     data = json.loads(
@@ -174,8 +174,7 @@ def test_dotted_placeholders_reach_inside_fields(config: AppConfig) -> None:
     )
     rendered = render_prompt(agent, None, spec.input_model.model_validate(data))
     limits = config.artifacts.limits
-    phrases = json.dumps(config.artifacts.voice_commands.reserved_phrases)
-    assert rendered.user == f"{limits.max_steps} of {phrases}"
+    assert rendered.user == f"{limits.max_steps} of {json.dumps(limits.model_dump())}"
 
 
 def test_output_models_make_strict_schemas() -> None:
