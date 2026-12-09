@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import CONFIGS_DIR, AppConfig, load_config
+from app.core.database import make_engine, make_session_factory
 from app.main import create_app
 from app.services.telemetry.store import TelemetryStore
 from tests.fakes import FakeSynthesizer
@@ -88,9 +89,11 @@ def config(tmp_path: Path, configs_copy: Path) -> AppConfig:
 
 
 @pytest.fixture
-def telemetry_store(tmp_path: Path) -> TelemetryStore:
-    """A telemetry store in a temp folder, so tests never write to data/."""
-    return TelemetryStore(tmp_path / "telemetry.jsonl")
+def telemetry_store(config: AppConfig) -> Iterator[TelemetryStore]:
+    """The telemetry store on the test DB, to read what the app stored."""
+    engine = make_engine(config.database.resolved_url)
+    yield TelemetryStore(make_session_factory(engine))
+    engine.dispose()
 
 
 @pytest.fixture

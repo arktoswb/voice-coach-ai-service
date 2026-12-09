@@ -4,6 +4,7 @@ from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
+from app.models.change import JSON_TEXT
 
 
 class SessionLog(Base):
@@ -31,4 +32,4 @@ class SessionLog(Base):
     # from the artifact's document then: {"text", "seconds" or "reps",
     # "answer"}. A step done twice, as when the playlist repeats, is listed
     # twice.
-    steps: Mapped[str] = mapped_column(Text)
+    steps: Mapped[str] = mapped_column(Text, info={JSON_TEXT: True})

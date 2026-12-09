@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -319,7 +320,10 @@ def test_store_reads_text_with_line_separators(
 
 
 @pytest.fixture
-def server_client(config: AppConfig, telemetry_store: TelemetryStore) -> TestClient:
+def server_client(
+    config: AppConfig, telemetry_store: TelemetryStore
+) -> Iterator[TestClient]:
+    """A started client, so the DB is migrated, with a route that emits."""
     app = create_app(config, telemetry_store)
     router = APIRouter()
 
@@ -335,7 +339,8 @@ def server_client(config: AppConfig, telemetry_store: TelemetryStore) -> TestCli
         return {"event_id": str(record.event_id)}
 
     app.include_router(router)
-    return TestClient(app, raise_server_exceptions=True)
+    with TestClient(app, raise_server_exceptions=True) as client:
+        yield client
 
 
 def test_server_event_takes_envelope_from_headers(

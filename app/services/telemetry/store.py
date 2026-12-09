@@ -1,37 +1,87 @@
-"""Where accepted telemetry events go.
-
-For now a JSON Lines file, one record per line, at the path in the telemetry
-config. When the service gets its database, events move to a table there.
+"""Where accepted telemetry events go: the telemetry_events table, one row
+per event. Each write also writes its change for the change feed, in the same
+transaction. A resent event, one whose event_id is already stored, is dropped
+as a duplicate.
 """
 
-from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
 
 from app.core.config import AppConfig
+from app.models import TelemetryEvent
 from app.services.telemetry.events import TelemetryRecord, record_from_server
 
 
+def _row(record: TelemetryRecord) -> TelemetryEvent:
+    return TelemetryEvent(
+        event_id=str(record.event_id),
+        event=record.event,
+        emitter=record.emitter,
+        time_server=record.time_server,
+        time_user=record.time_user.isoformat() if record.time_user else None,
+        user_id=record.user_id,
+        session_id=record.session_id,
+        client_system=record.client_system,
+        client_version=record.client_version,
+        api_version=record.api_version,
+        state_before=record.state_before,
+        state_after=record.state_after,
+        data=record.data,
+    )
+
+
+def _record(row: TelemetryEvent) -> TelemetryRecord:
+    return TelemetryRecord.model_validate(
+        {
+            "event_id": row.event_id,
+            "event": row.event,
+            "emitter": row.emitter,
+            "time_server": row.time_server,
+            "time_user": row.time_user,
+            "user_id": row.user_id,
+            "session_id": row.session_id,
+            "client_system": row.client_system,
+            "client_version": row.client_version,
+            "api_version": row.api_version,
+            "state_before": row.state_before,
+            "state_after": row.state_after,
+            "data": row.data,
+        }
+    )
+
+
 class TelemetryStore:
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self.session_factory = session_factory
 
     def append(self, records: list[TelemetryRecord]) -> None:
+        """Store the records, dropping those already stored, in one
+        transaction."""
         if not records:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as file:
+        with self.session_factory() as db:
+            ids = [str(r.event_id) for r in records]
+            stored = set(
+                db.scalars(
+                    select(TelemetryEvent.event_id).where(
+                        TelemetryEvent.event_id.in_(ids)
+                    )
+                )
+            )
             for record in records:
-                file.write(record.model_dump_json() + "\n")
+                if str(record.event_id) not in stored:
+                    stored.add(str(record.event_id))
+                    db.add(_row(record))
+            db.commit()
 
     def read(self) -> list[TelemetryRecord]:
-        if not self.path.exists():
-            return []
-        # Split on the newline append() writes, not splitlines(): JSON keeps
-        # characters such as U+2028 unescaped inside strings.
-        lines = self.path.read_text(encoding="utf-8").split("\n")
-        return [TelemetryRecord.model_validate_json(line) for line in lines if line]
+        """Every stored event, oldest first."""
+        with self.session_factory() as db:
+            rows = db.scalars(select(TelemetryEvent).order_by(TelemetryEvent.id))
+            return [_record(row) for row in rows]
 
 
 def emit(

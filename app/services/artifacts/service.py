@@ -33,6 +33,7 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Artifact, User
+from app.models.change import CHANGE_RECORDED, record_upsert
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
@@ -326,11 +327,14 @@ def _try_change(
             Artifact.previous_versions == stored_versions,
         )
         .values(**values)
+        .execution_options(**CHANGE_RECORDED)
     )
-    db.commit()
     if result.rowcount != 1:  # type: ignore[attr-defined]
+        db.rollback()
         return None
     db.refresh(artifact)
+    record_upsert(db, artifact)
+    db.commit()
     return Saved(artifact, after, before, repairs)
 
 

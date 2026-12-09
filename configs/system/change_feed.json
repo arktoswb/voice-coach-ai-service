@@ -1,0 +1,49 @@
+{
+  "description": "The change feed analytics reads, so analytics keeps its own DB and never queries this one. Every write to a table of the service also writes a change in the same transaction: an upsert with the row, or a delete with only the id. Analytics reads the changes after the last one it has, then acknowledges them. Changes are deleted when acknowledged and older than acknowledged_keep_seconds, and any change older than max_age_days is deleted even if never acknowledged, so user data does not outlive the retention policy in the feed. A reader that asks for changes already deleted is told it fell behind, and rebuilds its copy from the snapshot endpoints. Calls send the key from key_secret in key_header.",
+  "key_header": "X-Analytics-Key",
+  "key_secret": "ANALYTICS_API_KEY",
+  "page": {
+    "description": "Changes or snapshot rows in one answer: default_size when the reader names none, at most max_size. Agent call rows can be large, so keep max_size modest.",
+    "default_size": 500,
+    "max_size": 2000
+  },
+  "retention": {
+    "description": "acknowledged_keep_seconds: how long an acknowledged change is kept after it was written; 0 deletes it on acknowledgement. max_age_days: the oldest an unacknowledged change gets before it is deleted. prune_interval_seconds: how often the service deletes old changes, besides on each acknowledgement. expired_log_level: the level of the log line when unacknowledged changes are deleted, which means analytics fell behind.",
+    "acknowledged_keep_seconds": 0,
+    "max_age_days": 30,
+    "prune_interval_seconds": 600,
+    "expired_log_level": "WARNING"
+  },
+  "answers": {
+    "not_configured": {
+      "status": 503,
+      "code": "change_feed_not_configured",
+      "message": "The service has no analytics key set. See ANALYTICS_API_KEY in configs/secrets.json."
+    },
+    "key_invalid": {
+      "status": 401,
+      "code": "analytics_key_invalid",
+      "message": "Send the analytics key in the X-Analytics-Key header."
+    },
+    "fell_behind": {
+      "status": 410,
+      "code": "change_feed_fell_behind",
+      "message": "Changes after this sequence number were already deleted. Rebuild the copy from the snapshot, then read the feed after its as_of_sequence."
+    },
+    "sequence_ahead": {
+      "status": 409,
+      "code": "change_feed_sequence_ahead",
+      "message": "The sequence number is past the latest change. The reader's copy is not of this DB: rebuild it from the snapshot."
+    },
+    "page_size_invalid": {
+      "status": 422,
+      "code": "change_feed_page_size_invalid",
+      "message": "The page size must be between 1 and max_size."
+    },
+    "entity_unknown": {
+      "status": 404,
+      "code": "change_feed_entity_unknown",
+      "message": "No entity of this name. GET /analytics/snapshot lists them."
+    }
+  }
+}

@@ -27,6 +27,7 @@ uv run python scripts/integration_tests/artifacts.py    # end-to-end checks agai
 uv run python scripts/integration_tests/artifact_tasks.py   # the same for AI create and remake; calls the real provider
 uv run python scripts/integration_tests/session_log.py      # the same for the Session Log; also feedback.py
 uv run python scripts/integration_tests/speech.py           # the same for voices and text to speech; calls Google
+uv run python scripts/integration_tests/change_feed.py      # the same for the analytics change feed; needs ANALYTICS_API_KEY
 
 # All CI checks
 uv run codespell && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
@@ -44,6 +45,7 @@ uv run pytest tests/test_health.py::test_health -v   # one test
 - A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`, or a place in a folder registered there, such as `configs/telemetry/`. Startup fails on a JSON file under `configs/` without one.
 - A new secret goes in three places: `configs/secrets.json`, the `Secrets` model, and `.env.example`. Tests check they agree. Read a secret with `config.secrets.require(name)`.
 - Server telemetry events are only those in `configs/telemetry/server_events.json`. A server event is added there, with its own data fields, together with the code that emits it, then `uv run telemetry-doc`. Client screens and events belong to each client's own config; the service checks only their format. Server code emits with `emit()` from `app/services/telemetry/store.py`.
+- Every table but the change feed's own is in the analytics change feed: each write also writes a change, by the hook in `app/models/change.py`. Write through the ORM. A Core write records its change with `record_upsert()` or `record_delete()` and passes `CHANGE_RECORDED`; the hook refuses it otherwise. A delete the DB cascades records the cascaded rows' deletes itself.
 - A new agent is a file in `app/services/agents/` with its input and output models, an entry in `registry.py`, a config of the same name in `configs/agents/`, and an input in `scripts/call_agent/examples/`. A prompt longer than a line goes in `configs/agents/<agent>.system.md` or `<agent>.user.md`, named in the config as `{"$file": "..."}`. Text that agents share goes in its own file, which each names in a list: `{"$file": ["<agent>.system.md", "<shared>.system.md"]}`. It calls providers only through `run_agent()`, which logs every call.
 - Every API call carries `X-API-Version`, the API version the client was built against, checked against `configs/versions.json`, and `X-Client-Version`, the client's own version, only recorded. Released versions stay compatible: a change that would break a released client needs a new endpoint or a version-aware answer, not an edit.
 - No names, logos, texts, bundle ids or namespaces of the source product anywhere. Do not mention source features that were left out.

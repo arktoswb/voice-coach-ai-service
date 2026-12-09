@@ -5,6 +5,7 @@ from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
+from app.models.change import JSON_TEXT
 
 
 class AgentCallStatus(StrEnum):
@@ -83,7 +84,7 @@ class AgentCall(Base):
     # model answers with output.
     # The agent's input as JSON, as the caller gave it and after validation
     # against the agent's input model. The model never sees it as is.
-    input: Mapped[str] = mapped_column(Text)
+    input: Mapped[str] = mapped_column(Text, info={JSON_TEXT: True})
     # Everything sent to the model but the model's name, as JSON:
     # {"system": ..., "user": ..., "settings": {...}}.
     # system and user are the messages, made by filling the prompt templates
@@ -94,7 +95,7 @@ class AgentCall(Base):
     # temperature. Every one is listed, even when null: a null setting was not
     # sent, and a null reasoning_effort with use_default_effort means the model
     # used its own default, recorded in default_effort when known.
-    model_input: Mapped[str] = mapped_column(Text)
+    model_input: Mapped[str] = mapped_column(Text, info={JSON_TEXT: True})
     # The provider's raw answer, kept even when it does not fit the schema.
     # Null when the provider did not answer.
     output: Mapped[str | None] = mapped_column(Text)

@@ -215,6 +215,46 @@ class WebToolsConfig(_Model):
     port: int = Field(ge=1, le=65535)
 
 
+class ChangeFeedPage(_Model):
+    description: str
+    default_size: int = Field(ge=1)
+    max_size: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.default_size > self.max_size:
+            raise ValueError("default_size must not be more than max_size")
+        return self
+
+
+class ChangeFeedRetention(_Model):
+    description: str
+    acknowledged_keep_seconds: float = Field(ge=0)
+    max_age_days: float = Field(gt=0)
+    prune_interval_seconds: float = Field(gt=0)
+    expired_log_level: LogLevel
+
+
+class ChangeFeedAnswers(_Model):
+    not_configured: ErrorAnswer
+    key_invalid: ErrorAnswer
+    fell_behind: ErrorAnswer
+    sequence_ahead: ErrorAnswer
+    page_size_invalid: ErrorAnswer
+    entity_unknown: ErrorAnswer
+
+
+class ChangeFeedConfig(_Model):
+    """configs/system/change_feed.json"""
+
+    description: str
+    key_header: str
+    key_secret: str
+    page: ChangeFeedPage
+    retention: ChangeFeedRetention
+    answers: ChangeFeedAnswers
+
+
 # configs/telemetry/
 
 
@@ -254,12 +294,7 @@ class TelemetryRequestHeaders(_Model):
 
 class TelemetryIngest(_Model):
     max_events_per_request: int = Field(ge=1)
-    store_file: str
     too_many_events: ErrorAnswer
-
-    @property
-    def store_path(self) -> Path:
-        return _resolve(self.store_file)
 
 
 class TelemetryFieldType(StrEnum):
@@ -988,6 +1023,7 @@ class AppConfig(_Model):
     database: DatabaseConfig
     api: ApiConfig
     web_tools: WebToolsConfig
+    change_feed: ChangeFeedConfig
     telemetry: TelemetryConfig
     users: UsersConfig
     artifacts: ArtifactsConfig
@@ -1006,6 +1042,10 @@ class AppConfig(_Model):
         if self.speech.provider.api_key_secret not in Secrets.model_fields:
             raise ValueError(
                 f"speech: unknown secret {self.speech.provider.api_key_secret}"
+            )
+        if self.change_feed.key_secret not in Secrets.model_fields:
+            raise ValueError(
+                f"change_feed: unknown secret {self.change_feed.key_secret}"
             )
         for name, provider in self.providers.routes.providers.items():
             secret = provider.api_key_secret
@@ -1047,6 +1087,7 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
     "web_tools": ("system/web_tools.json", WebToolsConfig),
+    "change_feed": ("system/change_feed.json", ChangeFeedConfig),
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),

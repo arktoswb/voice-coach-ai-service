@@ -18,7 +18,7 @@ Clients look and work differently, so each client owns its screens and events. A
 - The service checks only that a client event follows the format (see "Client events" below), and rejects a client event that uses the name of a server event.
 - Clients with the same screens or events should use the same names, so analytics can compare them.
 
-The stored record, as the service keeps it:
+The stored record, as the service keeps it in its `telemetry_events` table, one column per field. An event whose `event_id` is already stored is dropped as a duplicate. Analytics reads the table through the change feed: see `API_ANALYTICS.md`.
 
 ```json
 {

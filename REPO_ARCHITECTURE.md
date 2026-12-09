@@ -23,8 +23,9 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
     - `web_tools.json`. Host and port of the local pages in `web_tools/`.
+    - `change_feed.json`. The change feed analytics reads: its key header and secret, page sizes, retention of changes, error answers.
   - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
-    - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, where accepted events are stored.
+    - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, ingest limits. Accepted events are stored in the DB.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
     - `server_events.json`. The closed list of server events, each with its own data fields. An event is added with the server code that emits it.
   - `providers/`
@@ -50,7 +51,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
 - `scripts/`
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
-  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy. `telemetry_file_to_db.py` moves events from the old JSON Lines file into the DB.
   - `reports/`
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent. An input can leave out fields the agent's spec gives defaults for: the artifact agents fill `context_artifacts` with none and `rules` from config.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
@@ -65,13 +66,14 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
-    - `telemetry/`. Event check, store, `emit()` for server events, and the doc generator.
+    - `telemetry/`. Event check, the store on the `telemetry_events` table, `emit()` for server events, and the doc generator.
+    - `change_feed/`. Reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
     - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log of finished coach sessions (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
     - `speech/`. Text to speech: the Google call (`google.py`), the audio cache (`cache.py`), and the service that checks requests and uses both (`service.py`).
     - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
-  - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table.
+  - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table. `change.py` holds the change feed's tables and the hook that writes a change with every write to any other table.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
 - `tests/`. Unit and API tests (pytest), mirroring `app/`.
 

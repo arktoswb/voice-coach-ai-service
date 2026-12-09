@@ -106,7 +106,6 @@
   },
   "ingest": {
     "max_events_per_request": 100,
-    "store_file": "data/telemetry.jsonl",
     "too_many_events": {
       "status": 413,
       "code": "telemetry_too_many_events",
