@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, ConfigDict
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep, OptionalUserDep
-from app.services.feedback import service
+from app.services.records import feedback as service
 from app.services.telemetry.store import emit
 
 router = APIRouter()

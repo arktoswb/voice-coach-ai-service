@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.core.deps import ConfigDep, CurrentUserDep, DbDep
 from app.models import SessionLog
-from app.services.session_log import service
+from app.services.records import session_log as service
 from app.services.telemetry.store import emit
 
 router = APIRouter()
