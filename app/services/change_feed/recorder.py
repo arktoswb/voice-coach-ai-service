@@ -4,7 +4,8 @@ A service that writes a row of an entity the config lists calls
 record_upsert() or record_delete() in the same transaction, before it
 commits, and only when the write changed analytics data. A row of a table the
 config does not list records nothing, so the config alone decides what
-analytics gets. The payload holds the entity's fields from the config: JSON
+analytics gets. Telemetry events are recorded with record_telemetry(), and
+kept nowhere else. The payload holds the entity's fields from the config: JSON
 text columns parsed, datetimes in ISO 8601.
 """
 
@@ -17,8 +18,8 @@ from sqlalchemy.orm import Mapper, Session
 
 from app.core.config import AppConfig, ConfigError
 from app.core.database import Base, utc_now
-from app.models import Change, ChangeOperation
-from app.models.change import JSON_TEXT
+from app.models import AnalyticsChange, ChangeOperation
+from app.models.analytics_change import JSON_TEXT
 
 
 def _table(mapper: Mapper[Any]) -> str:
@@ -55,7 +56,7 @@ def _value(column: Any, value: Any) -> Any:
     return value
 
 
-def entity_id(obj: Any) -> int:
+def row_id(obj: Any) -> int:
     mapper = inspect(obj).mapper
     value: int = getattr(obj, mapper.get_property_by_column(mapper.primary_key[0]).key)
     return value
@@ -83,10 +84,10 @@ def record_upsert(db: Session, config: AppConfig, obj: Any) -> None:
         return
     db.flush()
     db.add(
-        Change(
+        AnalyticsChange(
             created_at=utc_now(),
             entity=entity,
-            entity_id=entity_id(obj),
+            entity_id=str(row_id(obj)),
             operation=ChangeOperation.UPSERT.value,
             payload=json.dumps(payload(config, entity, obj)),
         )
@@ -100,11 +101,27 @@ def record_delete(db: Session, config: AppConfig, obj: Any) -> None:
     if entity is None:
         return
     db.add(
-        Change(
+        AnalyticsChange(
             created_at=utc_now(),
             entity=entity,
-            entity_id=entity_id(obj),
+            entity_id=str(row_id(obj)),
             operation=ChangeOperation.DELETE.value,
             payload=None,
+        )
+    )
+
+
+def record_telemetry(
+    db: Session, config: AppConfig, event_id: str, record: dict[str, Any]
+) -> None:
+    """Record one telemetry event: an upsert under the telemetry entity, with
+    the event_id as entity id and the stored record as payload."""
+    db.add(
+        AnalyticsChange(
+            created_at=utc_now(),
+            entity=config.change_feed.telemetry.entity,
+            entity_id=event_id,
+            operation=ChangeOperation.UPSERT.value,
+            payload=json.dumps(record),
         )
     )

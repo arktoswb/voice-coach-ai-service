@@ -29,15 +29,15 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
-from app.models import Change, ChangeFeedState
-from app.services.change_feed.recorder import entity_id, mapper_of, payload
+from app.models import AnalyticsChange, AnalyticsFeedState
+from app.services.change_feed.recorder import mapper_of, payload, row_id
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class ChangePage:
-    changes: list[Change]
+    changes: list[AnalyticsChange]
     # The sequence to read after next: the last change's, or after itself.
     next_after: int
     has_more: bool
@@ -51,21 +51,21 @@ class SnapshotPage:
     has_more: bool
 
 
-def payload_of(change: Change) -> dict[str, Any] | None:
+def payload_of(change: AnalyticsChange) -> dict[str, Any] | None:
     if change.payload is None:
         return None
     payload: dict[str, Any] = json.loads(change.payload)
     return payload
 
 
-def _state(db: Session) -> ChangeFeedState:
+def _state(db: Session) -> AnalyticsFeedState:
     # Raises when the row is missing or not alone: the migration writes it.
-    return db.scalars(select(ChangeFeedState)).one()
+    return db.scalars(select(AnalyticsFeedState)).one()
 
 
-def _latest(db: Session, state: ChangeFeedState) -> int:
+def _latest(db: Session, state: AnalyticsFeedState) -> int:
     """The highest sequence number given out so far."""
-    newest = db.scalar(select(func.max(Change.sequence))) or 0
+    newest = db.scalar(select(func.max(AnalyticsChange.sequence))) or 0
     return max(newest, state.deleted_through)
 
 
@@ -80,7 +80,7 @@ def _page_size(config: AppConfig, limit: int | None) -> int:
 
 
 def _check_position(
-    config: AppConfig, state: ChangeFeedState, latest: int, sequence: int
+    config: AppConfig, state: AnalyticsFeedState, latest: int, sequence: int
 ) -> None:
     answers = config.change_feed.answers
     if sequence > latest:
@@ -96,9 +96,9 @@ def read(db: Session, config: AppConfig, after: int, limit: int | None) -> Chang
     latest = _latest(db, state)
     _check_position(config, state, latest, after)
     query = (
-        select(Change)
-        .where(Change.sequence > after)
-        .order_by(Change.sequence)
+        select(AnalyticsChange)
+        .where(AnalyticsChange.sequence > after)
+        .order_by(AnalyticsChange.sequence)
         .limit(size + 1)
     )
     changes = list(db.scalars(query))
@@ -131,24 +131,24 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
     retention = config.change_feed.retention
     now = now or utc_now()
     state = _state(db)
-    acknowledged = (Change.sequence <= state.acknowledged_through) & (
-        Change.created_at
+    acknowledged = (AnalyticsChange.sequence <= state.acknowledged_through) & (
+        AnalyticsChange.created_at
         <= now - timedelta(seconds=retention.acknowledged_keep_seconds)
     )
-    expired = Change.created_at < now - timedelta(days=retention.max_age_days)
+    expired = AnalyticsChange.created_at < now - timedelta(days=retention.max_age_days)
     gone = or_(acknowledged, expired)
     count, highest = db.execute(
-        select(func.count(), func.max(Change.sequence)).where(gone)
+        select(func.count(), func.max(AnalyticsChange.sequence)).where(gone)
     ).one()
     if not count:
         db.rollback()
         return 0
     unread = db.scalar(
         select(func.count()).where(
-            expired, Change.sequence > state.acknowledged_through
+            expired, AnalyticsChange.sequence > state.acknowledged_through
         )
     )
-    db.execute(delete(Change).where(gone))
+    db.execute(delete(AnalyticsChange).where(gone))
     state.deleted_through = max(state.deleted_through, highest)
     db.commit()
     if unread:
@@ -184,8 +184,8 @@ def snapshot_page(
     has_more = len(rows) > size
     page = rows[:size]
     items = [
-        {"entity_id": entity_id(row), "payload": payload(config, entity, row)}
+        {"entity_id": str(row_id(row)), "payload": payload(config, entity, row)}
         for row in page
     ]
-    next_after_id = entity_id(page[-1]) if page else after_id
+    next_after_id = row_id(page[-1]) if page else after_id
     return SnapshotPage(items, next_after_id, has_more)

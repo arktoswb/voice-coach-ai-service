@@ -100,7 +100,8 @@ def read_all(
 def _latest(
     changes: list[dict[str, Any]], entity: str, entity_id: int
 ) -> dict[str, Any] | None:
-    found = [c for c in changes if (c["entity"], c["entity_id"]) == (entity, entity_id)]
+    key = (entity, str(entity_id))
+    found = [c for c in changes if (c["entity"], c["entity_id"]) == key]
     return found[-1] if found else None
 
 
@@ -127,8 +128,13 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     _check(response.status_code == 200, "start a snapshot", response)
     start = response.json()
     as_of = start["as_of_sequence"]
-    for entity in ["users", "artifacts", "session_logs", "telemetry_events"]:
+    for entity in ["users", "artifacts", "session_logs"]:
         _check(entity in start["entities"], f"the snapshot lists {entity}")
+    telemetry = config.change_feed.telemetry.entity
+    _check(
+        telemetry not in start["entities"],
+        "telemetry events have no snapshot: they are only in the feed",
+    )
 
     # Write as a user would.
     headers = headers_for(config)
@@ -189,7 +195,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     )
     artifact_writes = [c for c in changes if c["entity"] == "artifacts"]
     _check(
-        len([c for c in artifact_writes if c["entity_id"] == artifact_id]) == 2,
+        len([c for c in artifact_writes if c["entity_id"] == str(artifact_id)]) == 2,
         "creating and changing the artifact are two changes",
     )
     for entity, entity_id in [
@@ -206,7 +212,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     events = [
         c["payload"]["event"]
         for c in changes
-        if c["entity"] == "telemetry_events" and c["payload"]["user_id"] == str(user_id)
+        if c["entity"] == telemetry and c["payload"]["user_id"] == str(user_id)
     ]
     _check(
         "user_registered" in events and "artifact_created" in events,
@@ -233,7 +239,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     )
     _check(response.status_code == 200, "read a snapshot page", response)
     after_id = 0
-    artifact_ids: list[int] = []
+    artifact_ids: list[str] = []
     while True:
         response = client.get(
             "/analytics/snapshot/artifacts",
@@ -246,7 +252,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         if not page["has_more"]:
             break
     _check(
-        artifact_id not in artifact_ids,
+        str(artifact_id) not in artifact_ids,
         "the snapshot is the current state: no deleted artifact",
     )
     response = client.get(
@@ -257,7 +263,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     rows = response.json()["rows"]
     _check(
         [(row["entity_id"], row["payload"]) for row in rows]
-        == [(user_id, user["payload"] if user else None)],
+        == [(str(user_id), user["payload"] if user else None)],
         "the snapshot has the user as the feed gives it",
         response,
     )

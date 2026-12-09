@@ -259,6 +259,13 @@ class ChangeFeedEntity(_Model):
         return self
 
 
+class ChangeFeedTelemetry(_Model):
+    """Telemetry events, sent only through the feed, under this entity name."""
+
+    description: str
+    entity: str
+
+
 class ChangeFeedConfig(_Model):
     """configs/system/change_feed.json"""
 
@@ -266,6 +273,7 @@ class ChangeFeedConfig(_Model):
     key_header: str
     key_secret: str
     entities: dict[str, ChangeFeedEntity] = Field(min_length=1)
+    telemetry: ChangeFeedTelemetry
     page: ChangeFeedPage
     retention: ChangeFeedRetention
     answers: ChangeFeedAnswers
@@ -275,6 +283,8 @@ class ChangeFeedConfig(_Model):
         tables = [e.table for e in self.entities.values()]
         if len(set(tables)) != len(tables):
             raise ValueError("each table is at most one entity")
+        if self.telemetry.entity in self.entities:
+            raise ValueError("telemetry.entity must not be the name of an entity")
         return self
 
     def entity_of_table(self, table: str) -> str | None:

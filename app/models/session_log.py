@@ -4,7 +4,7 @@ from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
-from app.models.change import JSON_TEXT
+from app.models.analytics_change import JSON_TEXT
 
 
 class SessionLog(Base):

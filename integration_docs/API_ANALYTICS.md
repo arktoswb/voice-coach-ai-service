@@ -1,6 +1,6 @@
 # API for analytics
 
-The analytics service keeps its own DB and never reads this service's DB. This service feeds it the changes to analytics data: when a service writes an analytics entity, such as an artifact or a telemetry event, it also writes a change in the same transaction. Analytics reads only the changes since its last read and applies them to its current snapshot. Every change has a time, so analytics can also keep historical snapshots, such as one per day, that later changes do not touch: deleting an artifact today takes it out of the current snapshot, and yesterday's counts keep it.
+The analytics service keeps its own DB and never reads this service's DB. This service feeds it the changes to analytics data: when a service writes an analytics entity, such as an artifact, it also writes a change in the same transaction. Telemetry events go through the feed too, and the service keeps no other copy of them. Analytics reads only the changes since its last read and applies them to its current snapshot. Every change has a time, so analytics can also keep historical snapshots, such as one per day, that later changes do not touch: deleting an artifact today takes it out of the current snapshot, and yesterday's counts keep it.
 
 Base URL when run locally: `http://127.0.0.1:8000`. Settings are in `configs/system/change_feed.json`.
 
@@ -26,22 +26,34 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 - `feature_requests`: `created_at`, `user_id`, `message`.
 - `contact_messages`: `created_at`, `user_id`, `name`, `email`, `message`.
 - `agent_calls`: every column of the agent call log.
-- `telemetry_events`: every field of the stored record in `TELEMETRY.md`.
 
-`GET /analytics/snapshot` lists them. Each entity is identified by its integer `entity_id`, the row's id. Ids are never reused for `artifacts` and `session_logs`.
+`GET /analytics/snapshot` lists them. Each is identified by its `entity_id`: the row's id, as a string. Ids are never reused for `artifacts` and `session_logs`.
 
 A payload holds the entity's fields, in the config's order:
 
-- Times are ISO 8601. Columns kept in UTC come with an offset of `+00:00`; `telemetry_events.time_user` keeps the user's offset.
-- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`, and `telemetry_events.client_system`, `state_before`, `state_after` and `event_data`. `agent_calls.output` is the provider's raw text, which may not be JSON.
+- Times are ISO 8601, with an offset of `+00:00`.
+- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`. `agent_calls.output` is the provider's raw text, which may not be JSON.
 - What each field means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
+
+## Telemetry events
+
+Each accepted telemetry event, from the server or a client, is one change:
+
+- `entity`: `telemetry_events`, as `telemetry.entity` in the config names it.
+- `entity_id`: the event's `event_id`.
+- `operation`: always `upsert`. Events are never changed or deleted.
+- `payload`: the stored record of `TELEMETRY.md`. `time_user` keeps the user's UTC offset.
+
+The service keeps no other copy: analytics is where events are kept. A client that resends a batch after a failed request sends the same `event_id` again, which is the same upsert again, so analytics stores each event once.
+
+Events have no snapshot. An event deleted from the feed before analytics read it, because analytics fell behind `max_age_days`, is lost.
 
 ## Changes
 
 A change is one write that changed analytics data of one entity:
 
 - `sequence`: increases with every change, in commit order, and is never reused.
-- `entity`, `entity_id`: the entity written.
+- `entity`, `entity_id`: the entity written. `entity_id` is a string: a row's id, or a telemetry event's `event_id`.
 - `operation`: `upsert` for a new or changed entity, `delete` for a deleted one.
 - `payload`: the entity's fields after the write. Null for a delete.
 - `time`: when the change was written. Use it to place the change in historical snapshots.
@@ -81,7 +93,7 @@ X-Analytics-Key: ...
     {
       "sequence": 42,
       "entity": "artifacts",
-      "entity_id": 7,
+      "entity_id": "7",
       "operation": "upsert",
       "payload": {
         "user_id": 3,
@@ -94,13 +106,13 @@ X-Analytics-Key: ...
     {
       "sequence": 43,
       "entity": "telemetry_events",
-      "entity_id": 210,
+      "entity_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "operation": "upsert",
       "payload": {
         "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
         "event": "artifact_updated",
         "emitter": "server",
-        "time_server": "2026-12-09T07:05:00.130000+00:00",
+        "time_server": "2026-12-09T07:05:00.130000Z",
         "time_user": "2026-12-09T08:05:00+01:00",
         "user_id": "3",
         "session_id": "s_8d2f",
@@ -116,7 +128,7 @@ X-Analytics-Key: ...
     {
       "sequence": 44,
       "entity": "artifacts",
-      "entity_id": 7,
+      "entity_id": "7",
       "operation": "delete",
       "payload": null,
       "time": "2026-12-09T07:06:00.000000Z"
@@ -188,7 +200,7 @@ The reader rebuilds its current snapshot:
 
 An entity written while the snapshot is read has a change after `as_of_sequence`, so step 3 sets it right. Apply snapshot rows and changes as upserts, so an entity read twice is no problem. Step 3 must start before `max_age_days` pass, or the feed falls behind again.
 
-The snapshot is the state now. Historical snapshots analytics froze before stay as they are. The changes it missed are gone, so the days it missed cannot be rebuilt exactly.
+The snapshot is the state now, and has no telemetry events. Historical snapshots analytics froze before stay as they are. The changes it missed are gone, events included, so the days it missed cannot be rebuilt exactly.
 
 A new analytics DB, and one for a service DB that held rows before the feed existed, start the same way. Reading such a DB from `0` answers `410`.
 
@@ -197,7 +209,7 @@ A new analytics DB, and one for a service DB that held rows before the feed exis
 ```json
 {
   "as_of_sequence": 120,
-  "entities": ["agent_calls", "artifacts", "contact_messages", "feature_requests", "session_logs", "telemetry_events", "users"]
+  "entities": ["users", "artifacts", "session_logs", "feature_requests", "contact_messages", "agent_calls"]
 }
 ```
 
@@ -216,8 +228,8 @@ GET /analytics/snapshot/users?after_id=0&limit=2
 {
   "entity": "users",
   "rows": [
-    {"entity_id": 1, "payload": {"created_at": "2026-12-01T09:00:00+00:00", "name": "Anna", "theme": "black", "voice_id": "Leda"}},
-    {"entity_id": 2, "payload": {"created_at": "2026-12-02T10:00:00+00:00", "name": "Ben", "theme": "ocean", "voice_id": "Leda"}}
+    {"entity_id": "1", "payload": {"created_at": "2026-12-01T09:00:00+00:00", "name": "Anna", "theme": "black", "voice_id": "Leda"}},
+    {"entity_id": "2", "payload": {"created_at": "2026-12-02T10:00:00+00:00", "name": "Ben", "theme": "ocean", "voice_id": "Leda"}}
   ],
   "next_after_id": 2,
   "has_more": true

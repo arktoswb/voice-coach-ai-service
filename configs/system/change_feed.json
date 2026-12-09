@@ -1,5 +1,5 @@
 {
-  "description": "The change feed analytics reads, so analytics keeps its own DB and never queries this one. It carries changes to analytics data only: the entities below, each a table of the service, with the fields analytics gets. When a service writes an entity and an analytics field changes, it also writes a change in the same transaction: an upsert with the entity's fields after the write, or a delete with only the id. Columns and tables not listed never reach analytics. Every change has its time, so analytics can keep historical snapshots: a delete takes the entity out of the current snapshot, and past snapshots keep it. Analytics reads the changes after the last one it has, then acknowledges them. Changes are deleted when acknowledged and older than acknowledged_keep_seconds, and any change older than max_age_days is deleted even if never acknowledged, so user data does not outlive the retention policy in the feed. A reader that asks for changes already deleted is told it fell behind, and rebuilds its current snapshot from the snapshot endpoints. Calls send the key from key_secret in key_header.",
+  "description": "The change feed analytics reads, so analytics keeps its own DB and never queries this one. It carries changes to analytics data only: the entities below, each a table of the service, with the fields analytics gets, and telemetry events, which are kept nowhere else. When a service writes an entity and an analytics field changes, it also writes a change in the same transaction: an upsert with the entity's fields after the write, or a delete with only the id. Columns and tables not listed never reach analytics. Every change has its time, so analytics can keep historical snapshots: a delete takes the entity out of the current snapshot, and past snapshots keep it. Analytics reads the changes after the last one it has, then acknowledges them. Changes are deleted when acknowledged and older than acknowledged_keep_seconds, and any change older than max_age_days is deleted even if never acknowledged, so user data does not outlive the retention policy in the feed. A reader that asks for changes already deleted is told it fell behind, and rebuilds its current snapshot from the snapshot endpoints. Calls send the key from key_secret in key_header.",
   "key_header": "X-Analytics-Key",
   "key_secret": "ANALYTICS_API_KEY",
   "entities": {
@@ -80,26 +80,11 @@
         "source",
         "user_id"
       ]
-    },
-    "telemetry_events": {
-      "description": "Accepted telemetry events, server and client, in the stored record format of integration_docs/TELEMETRY.md.",
-      "table": "telemetry_events",
-      "fields": [
-        "event_id",
-        "event",
-        "emitter",
-        "time_server",
-        "time_user",
-        "user_id",
-        "session_id",
-        "client_system",
-        "client_version",
-        "api_version",
-        "state_before",
-        "state_after",
-        "event_data"
-      ]
     }
+  },
+  "telemetry": {
+    "description": "Telemetry events go to analytics through the feed only: the service keeps no other copy. Each accepted event is one upsert under this entity name, with the event_id as entity id and the stored record of integration_docs/TELEMETRY.md as payload. An event resent with the same event_id is the same upsert again, so analytics stores it once. Events are never changed or deleted, and have no snapshot: analytics keeps them, and an event deleted from the feed before analytics read it is lost.",
+    "entity": "telemetry_events"
   },
   "page": {
     "description": "Changes or snapshot rows in one answer: default_size when the reader names none, at most max_size. Agent call rows can be large, so keep max_size modest.",

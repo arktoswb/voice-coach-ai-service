@@ -18,7 +18,7 @@ Clients look and work differently, so each client owns its screens and events. A
 - The service checks only that a client event follows the format (see "Client events" below), and rejects a client event that uses the name of a server event.
 - Clients with the same screens or events should use the same names, so analytics can compare them.
 
-The stored record, as the service keeps it in its `telemetry_events` table, one column per field. An event whose `event_id` is already stored is dropped as a duplicate. Analytics reads the table through the change feed: see `API_ANALYTICS.md`.
+The stored record. The service keeps no copy of events: each accepted event goes into the change feed, where analytics reads it, keeps it, and stores an event sent twice with the same `event_id` once. See `API_ANALYTICS.md`.
 
 ```json
 {
@@ -121,7 +121,7 @@ The analytics in this project is built for small data. A real product would also
 - `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
 - A client's screen view event can also be sent as the tool's own screen or page view event.
 - Properties stay within the usual tool limits: events have few fields, at most the limit below. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
-- Forward from one place, the service's store, which holds both server and client events. The tool's tracking plan can be generated from the server events and each client's own list, the same way as this doc.
+- Forward from one place, the analytics store, which holds both server and client events. The tool's tracking plan can be generated from the server events and each client's own list, the same way as this doc.
 
 <!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit this part. -->
 

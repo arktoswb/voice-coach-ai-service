@@ -64,7 +64,7 @@ GET /health
 
 ## POST /telemetry/events
 
-Send a batch of telemetry events. Each event is checked against `configs/telemetry/`: matching events are stored, the rest are rejected with reasons. `200` when all were accepted, `422` when any was rejected, `413` with code `telemetry_too_many_events` when the batch is too big. An event whose `event_id` is already stored is accepted and not stored again, so a batch can be resent after a failed request. The event format and the full list of events are in `TELEMETRY.md`.
+Send a batch of telemetry events. Each event is checked against `configs/telemetry/`: matching events are stored, the rest are rejected with reasons. `200` when all were accepted, `422` when any was rejected, `413` with code `telemetry_too_many_events` when the batch is too big. A batch can be resent after a failed request: an event sent again with the same `event_id` is stored once. The event format and the full list of events are in `TELEMETRY.md`.
 
 ```http
 POST /telemetry/events

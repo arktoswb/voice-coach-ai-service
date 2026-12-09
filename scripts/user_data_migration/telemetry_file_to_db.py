@@ -1,13 +1,13 @@
-"""Move telemetry events from the old JSON Lines file into the DB.
+"""Move telemetry events from the old JSON Lines file into the change feed.
 
     uv run python scripts/user_data_migration/telemetry_file_to_db.py FILE
 
 FILE is the old file, data/telemetry.jsonl by default then. Telemetry used to
-be stored there, one record per line. It is now the telemetry_events table.
-This reads each record of the file, migrates the DB
-to the latest schema, and stores the records there, each with its change for
-the change feed. Records already stored, by event_id, are skipped, so it can
-run twice. The file is left as it is: delete it once the events are in.
+be stored there, one record per line. Events now go to analytics through the
+change feed only. This reads each record of the file, migrates the DB to the
+latest schema, and puts the records in the feed. Running it twice puts them in
+twice, under the same event_ids, and analytics stores each once. The file is
+left as it is: delete it once analytics has read the events.
 """
 
 import argparse
@@ -46,11 +46,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     engine = make_engine(config.database.resolved_url)
     upgrade(engine)
     store = TelemetryStore(config, make_session_factory(engine))
-    before = len(store.read())
     store.append(records)
-    added = len(store.read()) - before
     engine.dispose()
-    print(f"Read {len(records)} events, stored {added} new ones.")
+    print(f"Put {len(records)} events in the change feed.")
     return 0
 
 

@@ -21,7 +21,7 @@ from app.core.database import (
 )
 from app.core.errors import ApiError
 from app.main import create_app
-from app.models import Change, ChangeFeedState, User
+from app.models import AnalyticsChange, AnalyticsFeedState, User
 from app.services.agents.core import run_agent
 from app.services.change_feed import service
 from app.services.change_feed.recorder import check_entities
@@ -66,8 +66,8 @@ def _register(client: TestClient, headers: dict[str, str], name: str) -> int:
     return user_id
 
 
-def _changes(db: Session) -> list[Change]:
-    return list(db.scalars(select(Change).order_by(Change.sequence)))
+def _changes(db: Session) -> list[AnalyticsChange]:
+    return list(db.scalars(select(AnalyticsChange).order_by(AnalyticsChange.sequence)))
 
 
 def test_integration_script(feed_client: TestClient, keyed: AppConfig) -> None:
@@ -99,7 +99,7 @@ def test_a_change_is_written_with_the_write_and_only_when_it_changes(
     )
     assert response.status_code == 200, response.text
     users = [c for c in _changes(db)[before:] if c.entity == "users"]
-    assert [(c.entity_id, c.operation) for c in users] == [(user_id, "upsert")]
+    assert [(c.entity_id, c.operation) for c in users] == [(str(user_id), "upsert")]
     assert service.payload_of(users[0])["theme"] == theme  # type: ignore[index]
 
     count = len(_changes(db))
@@ -118,7 +118,9 @@ def test_a_payload_holds_only_the_entitys_fields(
     content = {"title": "Stretch", "steps": ["Reach up. 30 seconds"]}
     feed_client.post("/artifacts", json=content, headers=auth)
     entities = keyed.change_feed.entities
-    for change in _changes(db):
+    rows = [c for c in _changes(db) if c.entity in entities]
+    assert {c.entity for c in rows} == {"users", "artifacts"}
+    for change in rows:
         payload = service.payload_of(change)
         assert payload is not None
         assert list(payload) == entities[change.entity].fields
@@ -167,7 +169,7 @@ def test_an_agent_call_is_in_the_feed(
         db, keyed, {"openai": FakeProvider()}, "provider_check", {"question": "Why?"}
     )
     [change] = [c for c in _changes(db) if c.entity == "agent_calls"]
-    assert change.entity_id == result.call_id
+    assert change.entity_id == str(result.call_id)
     payload = service.payload_of(change)
     assert payload is not None and payload["input"] == {"question": "Why?"}
 
@@ -243,8 +245,8 @@ def test_sequence_numbers_are_not_reused_after_a_prune(
     assert _changes(db)[0].sequence == latest + 1
 
 
-def test_telemetry_resent_is_stored_once(
-    feed_client: TestClient, headers: dict[str, str], db: Session
+def test_telemetry_events_are_kept_only_in_the_feed_by_event_id(
+    feed_client: TestClient, headers: dict[str, str], keyed: AppConfig, db: Session
 ) -> None:
     event: dict[str, Any] = {
         "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
@@ -258,13 +260,20 @@ def test_telemetry_resent_is_stored_once(
             "/telemetry/events", json={"events": [event, event]}, headers=headers
         )
         assert response.status_code == 200, response.text
-    stored = feed_client.app.state.telemetry_store.read()  # type: ignore[attr-defined]
-    assert [str(r.event_id) for r in stored] == [event["event_id"]]
-    changes = [c for c in _changes(db) if c.entity == "telemetry_events"]
-    assert len(changes) == 1
+    entity = keyed.change_feed.telemetry.entity
+    changes = [c for c in _changes(db) if c.entity == entity]
+    # Once per batch; a resent batch is the same upsert again.
+    assert [c.entity_id for c in changes] == [event["event_id"]] * 2
     payload = service.payload_of(changes[0])
     assert payload is not None
     assert payload["time_user"] == "2026-12-07T10:00:00+01:00"
+    assert entity not in service.snapshot_start(db, keyed)[1]
+
+    store = feed_client.app.state.telemetry_store  # type: ignore[attr-defined]
+    assert len(store.read()) == 2
+    later = utc_now() + timedelta(days=keyed.change_feed.retention.max_age_days + 1)
+    service.prune(db, keyed, later)
+    assert store.read() == [], "pruned from the feed, the events are gone"
 
 
 def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
@@ -281,7 +290,7 @@ def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
         )
     upgrade(engine)
     with make_session_factory(engine)() as db:
-        state = db.scalars(select(ChangeFeedState)).one()
+        state = db.scalars(select(AnalyticsFeedState)).one()
         assert state.deleted_through == 1
         with pytest.raises(ApiError) as error:
             service.read(db, config, 0, None)

@@ -17,7 +17,8 @@ router = APIRouter(dependencies=[Depends(require_analytics_key)])
 class ChangeOut(BaseModel):
     sequence: int
     entity: str
-    entity_id: int
+    # The row's id, or a telemetry event's event_id.
+    entity_id: str
     operation: ChangeOperation
     # The row after the write. Null for a delete.
     payload: dict[str, Any] | None
@@ -89,7 +90,7 @@ def snapshot(config: ConfigDep, db: DbDep) -> SnapshotResponse:
 
 
 class SnapshotRow(BaseModel):
-    entity_id: int
+    entity_id: str
     payload: dict[str, Any]
 
 
