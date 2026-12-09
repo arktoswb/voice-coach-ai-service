@@ -1,7 +1,7 @@
 {
   "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends; there is no streaming.",
   "user_request": {
-    "description": "What the user typed in the create or remake box, sent as prompt in POST /artifact-tasks/create and /artifact-tasks/remake. It becomes part of the agent's user prompt; it is not the system prompt. max_length is its longest length in characters, spaces at both ends not counted. A longer one is refused with prompt_invalid and logged at max_length_reached_log_level.",
+    "description": "What the user typed in the create or remake box, sent as prompt in POST /artifact-tasks/create and /artifact-tasks/remake. It becomes part of the agent's user prompt. max_length is its longest length in characters, spaces at both ends not counted. A longer one is refused with prompt_invalid and logged at max_length_reached_log_level.",
     "max_length": 2000,
     "max_length_reached_log_level": "ERROR"
   },
@@ -21,8 +21,8 @@
   },
   "client_polling": {
     "description": "How clients poll a task, sent to them in every pending task as client_polling, so changing it needs no client release. interval_seconds: how long to wait before polling again. give_up_after_seconds: how long after starting the task to stop waiting for it. A task goes on when its client stops waiting, and what it saves shows in the artifact list.",
-    "interval_seconds": 2,
-    "give_up_after_seconds": 300
+    "interval_seconds": 1,
+    "give_up_after_seconds": 47
   },
   "answers": {
     "prompt_invalid": {
