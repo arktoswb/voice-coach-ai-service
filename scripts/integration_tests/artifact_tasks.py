@@ -8,7 +8,7 @@ running service.
 Calls the real provider, so the service needs its key in .env, and each run
 makes two agent calls. Registers a new user, creates an artifact by hand for
 the agents to read, then starts a create task and a remake task and polls each
-as a client would, at the interval in the artifact tasks config, and undoes the
+as a client would, as each task's client_polling says, and undoes the
 remake, whether it replaced the artifact or saved a new one. Also checks
 the errors a client can get. Prints each step and exits 1 at the first check
 that fails. The tests run the same checks against the app in memory, with a
@@ -53,23 +53,24 @@ def headers_for(config: AppConfig) -> dict[str, str]:
 
 def poll(
     client: httpx2.Client,
-    config: AppConfig,
     auth: dict[str, str],
     task: dict[str, Any],
     interval: float | None = None,
 ) -> dict[str, Any]:
-    """The task once it is no longer pending. Raises CheckFailed when it
-    takes longer than clients wait."""
-    polling = config.artifact_tasks.client_polling
-    interval = polling.interval_seconds if interval is None else interval
-    deadline = time.monotonic() + polling.give_up_after_seconds
+    """The task once it is no longer pending, polled as its client_polling
+    says, or every interval when given. Raises CheckFailed when it is still
+    pending after give_up_after_seconds."""
+    polling = task["client_polling"]
+    _check(polling is not None, "a pending task says how to poll it")
+    deadline = time.monotonic() + polling["give_up_after_seconds"]
     while task["status"] == "pending":
         if time.monotonic() > deadline:
             raise CheckFailed(f"task {task['task_id']} still pending")
-        time.sleep(interval)
+        time.sleep(polling["interval_seconds"] if interval is None else interval)
         response = client.get(f"/artifact-tasks/{task['task_id']}", headers=auth)
         _check(response.status_code == 200, "poll the task", response)
         task = response.json()
+    _check(task["client_polling"] is None, "an ended task has no client_polling")
     return task
 
 
@@ -77,7 +78,7 @@ def run(
     client: httpx2.Client, config: AppConfig, interval: float | None = None
 ) -> None:
     """Every check, through client. Raises CheckFailed at the first failure.
-    interval overrides the poll interval of the config."""
+    interval overrides the poll interval the service sends."""
     headers = headers_for(config)
     limits = config.artifacts.limits
     answers = config.artifact_tasks.answers
@@ -102,7 +103,7 @@ def run(
         "start a create task",
         response,
     )
-    task = poll(client, config, auth, response.json(), interval)
+    task = poll(client, auth, response.json(), interval)
     _check(
         task["status"] == "succeeded" and task["error"] is None,
         "the create task succeeds",
@@ -131,7 +132,7 @@ def run(
         "start a remake task with a placeholder suggestion",
         response,
     )
-    task = poll(client, config, auth, response.json(), interval)
+    task = poll(client, auth, response.json(), interval)
     saved = task["artifact"]
     _check(
         task["status"] == "succeeded"

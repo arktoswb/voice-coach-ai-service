@@ -37,6 +37,7 @@ uv run pytest tests/test_health.py::test_health -v   # one test
 ## Rules
 
 - Business logic lives in `configs/`. Code is boilerplate that implements configs. No loose constants in code: a value that could change goes in a config.
+- Tests never pin config values, so configs can change without touching tests. A test reads what it expects from the loaded config, or sets up the config it needs in its own copy, as `TEST_EXPERIMENTS` in `tests/conftest.py` does. Config contents are checked by their typed models at startup, not by tests.
 - Code reads configs, `.env` and the environment only through `app/core/config.py`. Routers get the loaded config with the `ConfigDep` dependency from `app/core/deps.py`. A test fails if other code reads them directly.
 - A new config file needs a typed model and an entry in `CONFIG_FILES` in `app/core/config.py`, or a place in a folder registered there, such as `configs/telemetry/`. Startup fails on a JSON file under `configs/` without one.
 - A new secret goes in three places: `configs/secrets.json`, the `Secrets` model, and `.env.example`. Tests check they agree. Read a secret with `config.secrets.require(name)`.

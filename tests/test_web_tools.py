@@ -57,10 +57,12 @@ def test_page_is_served(tool: TestClient) -> None:
     assert "Call agent" in response.text
 
 
-def test_agents_lists_agents_providers_and_examples(tool: TestClient) -> None:
+def test_agents_lists_agents_providers_and_examples(
+    tool: TestClient, config: AppConfig
+) -> None:
     body = tool.get("/api/agents").json()
     agent = body["agents"]["provider_check"]
-    assert agent["effort"] == "low"
+    assert agent["effort"] == config.agents.root["provider_check"].effort
     [experiment] = agent["experiments"]
     assert experiment == {
         "id": "provider_check_effort",

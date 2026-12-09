@@ -6,7 +6,8 @@ from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from app.core.deps import ArtifactTasksDep, CurrentUserDep, DbDep
+from app.core.config import AppConfig
+from app.core.deps import ArtifactTasksDep, ConfigDep, CurrentUserDep, DbDep
 from app.models import Artifact, User
 from app.routers.schemas import ArtifactResponse, artifact_response
 from app.services.artifacts import service
@@ -41,6 +42,11 @@ class TaskError(BaseModel):
     message: str
 
 
+class ClientPollingResponse(BaseModel):
+    interval_seconds: float
+    give_up_after_seconds: float
+
+
 class TaskResponse(BaseModel):
     task_id: str
     kind: TaskKind
@@ -60,9 +66,13 @@ class TaskResponse(BaseModel):
     repairs: list[str]
     # Set once failed.
     error: TaskError | None
+    # While pending, how to poll it. Null once ended.
+    client_polling: ClientPollingResponse | None
 
 
-def _response(db: Session, user: User, task: ArtifactTask) -> TaskResponse:
+def _response(
+    config: AppConfig, db: Session, user: User, task: ArtifactTask
+) -> TaskResponse:
     # Read once: the worker may end the task while this runs. It fills in
     # what the task saved before it changes the status, so a status that says
     # the task ended comes with all of it.
@@ -86,6 +96,15 @@ def _response(db: Session, user: User, task: ArtifactTask) -> TaskResponse:
         artifact=artifact,
         repairs=task.repairs if ended else [],
         error=TaskError(code=error.code, message=error.message) if error else None,
+        client_polling=None if ended else _client_polling(config),
+    )
+
+
+def _client_polling(config: AppConfig) -> ClientPollingResponse:
+    polling = config.artifact_tasks.client_polling
+    return ClientPollingResponse(
+        interval_seconds=polling.interval_seconds,
+        give_up_after_seconds=polling.give_up_after_seconds,
     )
 
 
@@ -170,12 +189,13 @@ def start_create(
     user: CurrentUserDep,
     db: DbDep,
     tasks: ArtifactTasksDep,
+    config: ConfigDep,
 ) -> TaskResponse:
     """Start creating an artifact from the user's request. Poll the task."""
     task = tasks.start_create(
         db, user, body.prompt, _on_start(request), _on_finish(request)
     )
-    return _response(db, user, task)
+    return _response(config, db, user, task)
 
 
 @router.post("/artifact-tasks/remake", status_code=status.HTTP_202_ACCEPTED)
@@ -185,13 +205,14 @@ def start_remake(
     user: CurrentUserDep,
     db: DbDep,
     tasks: ArtifactTasksDep,
+    config: ConfigDep,
 ) -> TaskResponse:
     """Start remaking an artifact as the user asks. Poll the task. While a
     remake of the artifact runs, answers that task instead."""
     task = tasks.start_remake(
         db, user, body.artifact_id, body.prompt, _on_start(request), _on_finish(request)
     )
-    return _response(db, user, task)
+    return _response(config, db, user, task)
 
 
 @router.get("/artifact-tasks/{task_id}")
@@ -200,6 +221,7 @@ def get_task(
     user: CurrentUserDep,
     db: DbDep,
     tasks: ArtifactTasksDep,
+    config: ConfigDep,
 ) -> TaskResponse:
     """A task, to poll until its status is no longer pending."""
-    return _response(db, user, tasks.get(user, task_id))
+    return _response(config, db, user, tasks.get(user, task_id))

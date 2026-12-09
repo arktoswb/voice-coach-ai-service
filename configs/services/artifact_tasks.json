@@ -1,12 +1,23 @@
 {
-  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends. Tasks live in the service's memory: a restart forgets them, and the client then gets task_not_found. A finished task is kept for keep_finished_seconds. At most one remake runs per artifact: asking again while one runs answers the running task. The agent reads at most max_context_artifacts of the user's artifacts with ai_can_read on, newest first. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile.",
+  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends; there is no streaming. prompt_max_length is the longest request a user can type, in characters. A longer one is refused and logged at prompt_max_length_reached_log_level.",
   "prompt_max_length": 2000,
-  "max_context_artifacts": 20,
-  "max_parallel_tasks": 4,
-  "keep_finished_seconds": 3600,
-  "failure_log_level": "WARNING",
+  "prompt_max_length_reached_log_level": "ERROR",
+  "context": {
+    "description": "The user's artifacts the agent reads, to fit what the user already has: those with ai_can_read on, other than the artifact being remade, newest first. max_artifacts caps the list after that filter, so the agent reads the newest max_artifacts readable artifacts. The artifact being remade is read whatever its ai_can_read, and does not count. When the user has more readable artifacts than that, the task is logged at max_artifacts_reached_log_level.",
+    "max_artifacts": 50,
+    "max_artifacts_reached_log_level": "WARNING"
+  },
+  "running": {
+    "description": "Each service process runs tasks in its own worker threads, shared by all its users: at most max_parallel_tasks at once. More tasks wait, still pending, and start in the order they came. There is no limit per user. At most one remake runs per artifact: asking again while one runs answers the running task.",
+    "max_parallel_tasks": 4
+  },
+  "finished": {
+    "description": "Tasks live in the memory of the service process: a restart forgets them, and polling one then answers task_not_found. A finished task can still be polled for keep_seconds, then it is forgotten the same way; what it saved stays. failure_log_level logs a task that failed for an expected reason: the agent call failed, its answer had nothing playable, or the artifact changed or was deleted meanwhile. Crashes are always logged as errors.",
+    "keep_seconds": 3600,
+    "failure_log_level": "ERROR"
+  },
   "client_polling": {
-    "description": "How often clients poll a task, and when they stop waiting. A task that is still running when a client stops goes on, and its result is saved.",
+    "description": "How clients poll a task, sent to them in every pending task as client_polling, so changing it needs no client release. interval_seconds: how long to wait before polling again. give_up_after_seconds: how long after starting the task to stop waiting for it. A task goes on when its client stops waiting, and what it saves shows in the artifact list.",
     "interval_seconds": 2,
     "give_up_after_seconds": 300
   },

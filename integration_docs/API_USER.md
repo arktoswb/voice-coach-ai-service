@@ -444,8 +444,9 @@ Emits `artifact_ai_access_changed` when the value changed.
 
 The user types what they want, and an agent writes the artifact. This runs as a task: the start call answers `202` at once with a pending task, and the client polls it until it ends. There is no streaming. Every call needs login, and a user sees only their own tasks.
 
-- Poll every 2 seconds. Stop waiting after 300 seconds: the task goes on, and its result is saved, so the artifact list shows it later. Both values are in `configs/services/artifact_tasks.json`.
-- The agent reads the user's artifacts with `ai_can_read` on, at most 20, newest first, to fit what the user already has. It never reads artifacts with `ai_can_read` off, nor another user's. The artifact being remade is read whatever its `ai_can_read`.
+- Poll as the task's `client_polling` says: every `interval_seconds`, and stop waiting `give_up_after_seconds` after starting the task. The task goes on when the client stops waiting, and its result is saved, so the artifact list shows it later.
+- The agent reads the user's newest artifacts with `ai_can_read` on, at most 50 of them, to fit what the user already has. It never reads artifacts with `ai_can_read` off, nor another user's. The artifact being remade is read whatever its `ai_can_read`, and does not count toward the 50.
+- Each service process runs at most 4 tasks at once, for all users together. More tasks stay `pending` until a slot frees, in the order they came.
 - The agent writes the whole document, including `remake_placeholders`: example requests for the remake box, only for changes a remake can make within the limits in `COACH_ARTIFACT_SCHEMA.md`. Show them as placeholder text, and a picked one can be sent as the next remake's `prompt`.
 - The agent's answer is repaired like content a client sends, and the task lists the repairs.
 - Tasks live in the service's memory. After a restart, polling an old task answers `404`, code `artifact_task_not_found`: nothing was saved by it unless the artifact list shows it. A finished task can be polled for an hour.
@@ -461,6 +462,7 @@ A task in an answer:
 - `saved_artifact_id`: once `succeeded`, the artifact saved: the new one, or the one replaced. Null otherwise.
 - `artifact`: once `succeeded`, the saved artifact as stored now, as `GET /artifacts/{id}` answers it. Null before, on failure, and if the artifact was deleted since. Open this one after a remake: it may not be the one remade.
 - `repairs`: what the repair changed or dropped in the agent's answer. Also set on a failure with code `artifact_no_steps`.
+- `client_polling`: while `pending`, how to poll the task: `{"interval_seconds", "give_up_after_seconds"}`. Null once the task ended. Use the values of each answer, since the service can change them.
 - `error`: once `failed`, `{"code", "message"}`. Null otherwise. Codes:
   - `artifact_task_agent_failed`: the agent call failed. Try again.
   - `artifact_no_steps`, `artifact_title_invalid`: the agent's answer had nothing playable. Try again, perhaps with other words.
@@ -492,7 +494,8 @@ Authorization: Bearer 1
   "saved_artifact_id": null,
   "artifact": null,
   "repairs": [],
-  "error": null
+  "error": null,
+  "client_polling": {"interval_seconds": 2, "give_up_after_seconds": 300}
 }
 ```
 
@@ -524,7 +527,8 @@ Authorization: Bearer 1
   "saved_artifact_id": null,
   "artifact": null,
   "repairs": [],
-  "error": null
+  "error": null,
+  "client_polling": {"interval_seconds": 2, "give_up_after_seconds": 300}
 }
 ```
 
@@ -577,7 +581,8 @@ Authorization: Bearer 1
     "can_undo": true
   },
   "repairs": [],
-  "error": null
+  "error": null,
+  "client_polling": null
 }
 ```
 

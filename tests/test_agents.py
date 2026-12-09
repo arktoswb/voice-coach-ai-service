@@ -173,8 +173,8 @@ def test_dotted_placeholders_reach_inside_fields(config: AppConfig) -> None:
         (REPO_ROOT / "scripts/call_agent/examples/create_artifact.json").read_text()
     )
     rendered = render_prompt(agent, None, spec.input_model.model_validate(data))
-    limits = config.artifacts.limits
-    assert rendered.user == f"{limits.max_steps} of {json.dumps(limits.model_dump())}"
+    limits = data["rules"]["limits"]
+    assert rendered.user == f"{limits['max_steps']} of {json.dumps(limits)}"
 
 
 def test_output_models_make_strict_schemas() -> None:

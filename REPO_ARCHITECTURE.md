@@ -34,7 +34,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
     - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, error answers.
-    - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, client polling, error answers.
+    - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: request length, how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, how clients poll (sent to them in each task), log levels, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, and the default.
     - `example_prompts.json`. Example prompts for the create box, one per use case.

@@ -149,15 +149,6 @@ def test_a_file_reference_is_the_files_text(configs_copy: Path) -> None:
     assert agent.description == "Line one.\n\nLine two."
 
 
-def test_agent_prompts_are_read_from_their_files(config: AppConfig) -> None:
-    folder = REPO_ROOT / "configs" / "agents"
-    for name in ("create_artifact", "remake_artifact"):
-        agent = config.agents.root[name]
-        parts = [f"{name}.system.md", "create_or_remake_artifact_common.system.md"]
-        texts = [(folder / part).read_text().removesuffix("\n") for part in parts]
-        assert agent.system_prompt == "\n\n".join(texts)
-
-
 def test_a_list_of_file_references_joins_the_files(configs_copy: Path) -> None:
     (configs_copy / "agents" / "one.md").write_text("Part one.\n")
     (configs_copy / "agents" / "two.md").write_text("Part two.\n")

@@ -353,13 +353,6 @@ def test_example_prompts(
     assert response.status_code == 200
     ids = [p["id"] for p in response.json()["prompts"]]
     assert ids == [p.id for p in config.example_prompts.prompts]
-    assert set(ids) == {
-        "twister",
-        "exercise_routine",
-        "yoga_flow",
-        "language_practice",
-        "trigonometry_questions",
-    }
 
 
 def test_deleting_a_user_deletes_their_artifacts(

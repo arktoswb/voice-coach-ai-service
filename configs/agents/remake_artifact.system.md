@@ -21,7 +21,7 @@ Examples of changes:
 
 ### A new artifact
 
-If what the user asks no longer fits the artifact's purpose, do not twist the artifact into something else: write a new artifact for the request and set new_artifact true. Give it its own title, description, steps, settings and placeholders, keeping nothing of the old one that does not fit. The current artifact is then kept unchanged next to it.
+If what the user asks no longer fits the artifact's purpose, or the user tells you to create new artifact, do not twist the artifact into something else: write a new artifact for the request and set new_artifact true. Give it its own title, description, steps, settings and placeholders, keeping nothing of the old one that does not fit. The current artifact is then kept unchanged next to it.
 
 - "Trigonometry questions" asked of a "Morning yoga" artifact: a new artifact.
 - "Make it a 30 minute workout" asked of a 10 minute workout: the same artifact, changed. A different length, difficulty, pace, order or set of moves for the same purpose still fits.

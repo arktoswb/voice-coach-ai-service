@@ -12,7 +12,7 @@ be undone (see service.py). A replacing remake is saved only if the
 artifact's content has not changed since it was asked for (service.remake()).
 
 Tasks live in memory, in the ArtifactTasks the app keeps: a restart forgets
-them. A finished task is kept for keep_finished_seconds. At most one remake
+them. A finished task is kept for finished.keep_seconds. At most one remake
 runs per artifact; asking again answers the running task. No streaming.
 """
 
@@ -47,6 +47,10 @@ from app.services.artifacts.document import (
 from app.services.artifacts.service import RemakeSavedAs, Saved
 
 logger = logging.getLogger(__name__)
+
+
+def _level(name: str) -> int:
+    return logging.getLevelNamesMapping()[name]
 
 
 class TaskKind(StrEnum):
@@ -112,7 +116,7 @@ class ArtifactTasks:
         self._providers = providers
         self._settings = config.artifact_tasks
         self._executor = ThreadPoolExecutor(
-            max_workers=self._settings.max_parallel_tasks,
+            max_workers=self._settings.running.max_parallel_tasks,
             thread_name_prefix="artifact-task",
         )
         self._lock = threading.Lock()
@@ -194,7 +198,15 @@ class ArtifactTasks:
 
     def _check_prompt(self, prompt: str) -> str:
         text = prompt.strip()
-        if not text or len(text) > self._settings.prompt_max_length:
+        too_long = len(text) > self._settings.prompt_max_length
+        if too_long:
+            logger.log(
+                _level(self._settings.prompt_max_length_reached_log_level),
+                "Artifact task prompt of %d characters is over the limit of %d",
+                len(text),
+                self._settings.prompt_max_length,
+            )
+        if not text or too_long:
             raise ApiError(
                 self._settings.answers.prompt_invalid,
                 max_length=self._settings.prompt_max_length,
@@ -204,10 +216,24 @@ class ArtifactTasks:
     def _context(
         self, db: Session, user: User, exclude_id: int | None
     ) -> list[ArtifactDraft]:
+        settings = self._settings.context
+        # One more than the limit, to tell whether the limit cut the list.
         readable = service.ai_readable(
-            db, user, exclude_id, limit=self._settings.max_context_artifacts
+            db, user, exclude_id, limit=settings.max_artifacts + 1
         )
-        return [ArtifactDraft.of(document) for _, document in readable]
+        if len(readable) > settings.max_artifacts:
+            logger.log(
+                _level(settings.max_artifacts_reached_log_level),
+                "User %s has more than %d artifacts the agent can read; "
+                "it reads the newest %d",
+                user.id,
+                settings.max_artifacts,
+                settings.max_artifacts,
+            )
+        return [
+            ArtifactDraft.of(document)
+            for _, document in readable[: settings.max_artifacts]
+        ]
 
     def _rules(self) -> ArtifactRules:
         return ArtifactRules.of(self._config.artifacts)
@@ -230,10 +256,10 @@ class ArtifactTasks:
         )
 
     def _forget_old(self) -> None:
-        """Drop finished tasks older than keep_finished_seconds. Call with the
+        """Drop finished tasks older than finished.keep_seconds. Call with the
         lock held."""
         now = time.monotonic()
-        keep = self._settings.keep_finished_seconds
+        keep = self._settings.finished.keep_seconds
         old = [
             task_id
             for task_id, task in self._tasks.items()
@@ -263,7 +289,9 @@ class ArtifactTasks:
             task.error = error.answer
             task.repairs = error.details.get("repairs", task.repairs)
             logger.log(
-                logging.getLevelNamesMapping()[self._settings.failure_log_level],
+                logging.getLevelNamesMapping()[
+                    self._settings.finished.failure_log_level
+                ],
                 "Artifact %s task %s failed: %s %s",
                 task.kind,
                 task.id,

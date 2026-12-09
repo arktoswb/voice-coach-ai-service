@@ -88,9 +88,11 @@ def _create_by_hand(client: TestClient, auth: dict[str, str], title: str) -> int
 def _wait(client: TestClient, auth: dict[str, str], task: dict[str, Any]) -> Any:
     deadline = time.monotonic() + 5
     while task["status"] == "pending":
+        assert task["client_polling"] is not None
         assert time.monotonic() < deadline, "task did not finish"
         time.sleep(0.01)
         task = client.get(f"/artifact-tasks/{task['task_id']}", headers=auth).json()
+    assert task["client_polling"] is None
     return task
 
 
@@ -169,6 +171,7 @@ def test_agents_see_only_artifacts_with_ai_can_read_on(
 
 
 def test_context_artifacts_are_capped(
+    caplog: pytest.LogCaptureFixture,
     configs_copy: Path,
     config: AppConfig,
     telemetry_store: TelemetryStore,
@@ -177,7 +180,7 @@ def test_context_artifacts_are_capped(
 ) -> None:
     path = configs_copy / "services" / "artifact_tasks.json"
     data = json.loads(path.read_text())
-    data["max_context_artifacts"] = 1
+    data["context"]["max_artifacts"] = 1
     path.write_text(json.dumps(data))
     capped = load_config(configs_copy, env_file=None).model_copy(
         update={"database": config.database}
@@ -189,6 +192,9 @@ def test_context_artifacts_are_capped(
         _wait(client, auth, _start_create(client, auth))
     prompt = _agent_input(fake)
     assert "Newer yoga" in prompt and "Older yoga" not in prompt
+    [record] = [r for r in caplog.records if "more than 1 artifacts" in r.getMessage()]
+    level = capped.artifact_tasks.context.max_artifacts_reached_log_level
+    assert record.levelname == level
 
 
 def test_the_agents_answer_is_repaired(
@@ -335,6 +341,40 @@ def test_one_remake_runs_per_artifact(
     _wait(client, auth, third)
 
 
+def test_a_pending_task_says_when_to_poll(
+    client: TestClient, config: AppConfig, headers: dict[str, str], fake: FakeProvider
+) -> None:
+    auth = _register(client, headers, "Anna")
+    release = threading.Event()
+    fake.before_answer = lambda: release.wait(5)
+    task = _start_create(client, auth)
+    release.set()
+    assert task["status"] == "pending"
+    polling = config.artifact_tasks.client_polling
+    assert task["client_polling"] == {
+        "interval_seconds": polling.interval_seconds,
+        "give_up_after_seconds": polling.give_up_after_seconds,
+    }
+    _wait(client, auth, task)
+
+
+def test_a_prompt_over_the_limit_is_logged(
+    client: TestClient,
+    config: AppConfig,
+    headers: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    auth = _register(client, headers, "Anna")
+    settings = config.artifact_tasks
+    prompt = "x" * (settings.prompt_max_length + 1)
+    response = client.post(
+        "/artifact-tasks/create", json={"prompt": prompt}, headers=auth
+    )
+    assert response.status_code == settings.answers.prompt_invalid.status
+    [record] = [r for r in caplog.records if "over the limit" in r.getMessage()]
+    assert record.levelname == settings.prompt_max_length_reached_log_level
+
+
 def _during_the_agent_call(
     fake: FakeProvider, client: TestClient, change: Callable[[Any, User], object]
 ) -> None:
@@ -459,7 +499,7 @@ def test_finished_tasks_are_forgotten(
 ) -> None:
     path = configs_copy / "services" / "artifact_tasks.json"
     data = json.loads(path.read_text())
-    data["keep_finished_seconds"] = 0
+    data["finished"]["keep_seconds"] = 0
     path.write_text(json.dumps(data))
     forgetful = load_config(configs_copy, env_file=None).model_copy(
         update={"database": config.database}
@@ -518,7 +558,7 @@ def test_an_enabled_experiment_runs_its_variants(
     routes = config.providers.routes.by_effort
     for agent, rows in by_agent.items():
         control = routes[config.agents.root[agent].effort]
-        assert rows == [("control", control), ("high_route", "openai_high")], agent
+        assert rows == [("control", control), ("low_route", "openai_low")], agent
 
 
 def test_integration_script(
@@ -760,7 +800,7 @@ def test_undo_needs_the_users_own_changed_artifact(
 
 
 def test_a_task_that_ends_while_answered_is_answered_consistently(
-    client: TestClient, headers: dict[str, str]
+    client: TestClient, headers: dict[str, str], config: AppConfig
 ) -> None:
     """The worker can end a task while a poll builds its answer. The answer
     shows one status, with what goes with it."""
@@ -793,6 +833,7 @@ def test_a_task_that_ends_while_answered_is_answered_consistently(
     )
     factory = client.app.state.session_factory  # type: ignore[attr-defined]
     with factory() as db:
-        answer = _response(db, db.get(User, 1), racing)
+        answer = _response(config, db, db.get(User, 1), racing)
     assert answer.status is TaskStatus.PENDING
     assert answer.saved_artifact_id is None and answer.artifact is None
+    assert answer.client_polling is not None

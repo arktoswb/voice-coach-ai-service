@@ -476,6 +476,23 @@ class ArtifactsConfig(_Model):
         return self
 
 
+class ArtifactTaskContext(_Model):
+    description: str
+    max_artifacts: int = Field(ge=0)
+    max_artifacts_reached_log_level: LogLevel
+
+
+class ArtifactTaskRunning(_Model):
+    description: str
+    max_parallel_tasks: int = Field(ge=1)
+
+
+class ArtifactTaskFinished(_Model):
+    description: str
+    keep_seconds: float = Field(ge=0)
+    failure_log_level: LogLevel
+
+
 class ClientPolling(_Model):
     description: str
     interval_seconds: float = Field(gt=0)
@@ -495,12 +512,10 @@ class ArtifactTasksConfig(_Model):
 
     description: str
     prompt_max_length: int = Field(ge=1)
-    max_context_artifacts: int = Field(ge=0)
-    max_parallel_tasks: int = Field(ge=1)
-    keep_finished_seconds: float = Field(ge=0)
-    # A task that failed for an expected reason: the agent call failed, its
-    # answer had nothing playable, or the artifact changed meanwhile.
-    failure_log_level: LogLevel
+    prompt_max_length_reached_log_level: LogLevel
+    context: ArtifactTaskContext
+    running: ArtifactTaskRunning
+    finished: ArtifactTaskFinished
     client_polling: ClientPolling
     answers: ArtifactTaskAnswers
 
