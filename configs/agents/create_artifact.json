@@ -1,6 +1,6 @@
 {
   "description": "Writes a new coach artifact from what the user asked for in the create box, with remake placeholders. Reads only the user's artifacts with ai_can_read on.",
-  "effort": "medium",
+  "effort": "high",
   "system_prompt": {
     "$file": "create_artifact.system.md"
   },
