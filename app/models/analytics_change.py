@@ -4,8 +4,8 @@ A change is one write to an analytics entity, as the change feed config
 lists them: an upsert with the entity's analytics fields after the write, or a
 delete with only the id. A telemetry event is a change too, and is stored
 nowhere else: analytics keeps it once read. The services write them, in the
-transaction of the write, with app/services/change_feed/recorder.py.
-Analytics reads them in sequence order (see app/services/change_feed/service.py).
+transaction of the write, with app/services/analytics_change_feed/recorder.py.
+Analytics reads them in sequence order: see service.py there.
 
 Sequence numbers are in commit order because SQLite runs one write
 transaction at a time. A DB that commits writes in parallel needs another way

@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import SessionLog, User
+from app.services.analytics_change_feed.recorder import record_delete, record_upsert
 from app.services.artifacts import service as artifacts
-from app.services.change_feed.recorder import record_delete, record_upsert
 
 
 def add(

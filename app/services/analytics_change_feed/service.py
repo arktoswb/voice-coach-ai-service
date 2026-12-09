@@ -30,7 +30,7 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import AnalyticsChange, AnalyticsFeedState
-from app.services.change_feed.recorder import mapper_of, payload, row_id
+from app.services.analytics_change_feed.recorder import mapper_of, payload, row_id
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +70,12 @@ def _latest(db: Session, state: AnalyticsFeedState) -> int:
 
 
 def _page_size(config: AppConfig, limit: int | None) -> int:
-    page = config.change_feed.page
+    page = config.analytics_change_feed.page
     size = page.default_size if limit is None else limit
     if not 1 <= size <= page.max_size:
         raise ApiError(
-            config.change_feed.answers.page_size_invalid, max_size=page.max_size
+            config.analytics_change_feed.answers.page_size_invalid,
+            max_size=page.max_size,
         )
     return size
 
@@ -82,7 +83,7 @@ def _page_size(config: AppConfig, limit: int | None) -> int:
 def _check_position(
     config: AppConfig, state: AnalyticsFeedState, latest: int, sequence: int
 ) -> None:
-    answers = config.change_feed.answers
+    answers = config.analytics_change_feed.answers
     if sequence > latest:
         raise ApiError(answers.sequence_ahead, latest_sequence=latest)
     if sequence < state.deleted_through:
@@ -117,7 +118,7 @@ def acknowledge(
     latest = _latest(db, state)
     if through > latest:
         raise ApiError(
-            config.change_feed.answers.sequence_ahead, latest_sequence=latest
+            config.analytics_change_feed.answers.sequence_ahead, latest_sequence=latest
         )
     state.acknowledged_through = max(state.acknowledged_through, through)
     db.commit()
@@ -128,7 +129,7 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
     """Delete the changes the retention rules let go: acknowledged ones older
     than acknowledged_keep_seconds, and any older than max_age_days. Returns
     how many were deleted."""
-    retention = config.change_feed.retention
+    retention = config.analytics_change_feed.retention
     now = now or utc_now()
     state = _state(db)
     acknowledged = (AnalyticsChange.sequence <= state.acknowledged_through) & (
@@ -165,7 +166,7 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
 def snapshot_start(db: Session, config: AppConfig) -> tuple[int, list[str]]:
     """The sequence number to read the feed after once the snapshot is copied,
     and the entities to copy."""
-    return _latest(db, _state(db)), list(config.change_feed.entities)
+    return _latest(db, _state(db)), list(config.analytics_change_feed.entities)
 
 
 def snapshot_page(
@@ -174,10 +175,10 @@ def snapshot_page(
     """The entity as it is now: its rows with ids after after_id, by id, each
     with its id and payload as changes give them."""
     size = _page_size(config, limit)
-    found = config.change_feed.entities.get(entity)
+    found = config.analytics_change_feed.entities.get(entity)
     mapper = mapper_of(found.table) if found else None
     if mapper is None:
-        raise ApiError(config.change_feed.answers.entity_unknown)
+        raise ApiError(config.analytics_change_feed.answers.entity_unknown)
     key = mapper.primary_key[0]
     query = select(mapper).where(key > after_id).order_by(key).limit(size + 1)
     rows = list(db.scalars(query))

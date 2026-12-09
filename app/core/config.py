@@ -215,7 +215,7 @@ class WebToolsConfig(_Model):
     port: int = Field(ge=1, le=65535)
 
 
-class ChangeFeedPage(_Model):
+class AnalyticsChangeFeedPage(_Model):
     description: str
     default_size: int = Field(ge=1)
     max_size: int = Field(ge=1)
@@ -227,7 +227,7 @@ class ChangeFeedPage(_Model):
         return self
 
 
-class ChangeFeedRetention(_Model):
+class AnalyticsChangeFeedRetention(_Model):
     description: str
     acknowledged_keep_seconds: float = Field(ge=0)
     max_age_days: float = Field(gt=0)
@@ -235,7 +235,7 @@ class ChangeFeedRetention(_Model):
     expired_log_level: LogLevel
 
 
-class ChangeFeedAnswers(_Model):
+class AnalyticsChangeFeedAnswers(_Model):
     not_configured: ErrorAnswer
     key_invalid: ErrorAnswer
     fell_behind: ErrorAnswer
@@ -244,7 +244,7 @@ class ChangeFeedAnswers(_Model):
     entity_unknown: ErrorAnswer
 
 
-class ChangeFeedEntity(_Model):
+class AnalyticsChangeFeedEntity(_Model):
     """An entity analytics reads: a table, and the columns analytics gets.
     The entity id, the table's primary key, is always sent apart from them."""
 
@@ -259,24 +259,24 @@ class ChangeFeedEntity(_Model):
         return self
 
 
-class ChangeFeedTelemetry(_Model):
+class AnalyticsChangeFeedTelemetry(_Model):
     """Telemetry events, sent only through the feed, under this entity name."""
 
     description: str
     entity: str
 
 
-class ChangeFeedConfig(_Model):
-    """configs/system/change_feed.json"""
+class AnalyticsChangeFeedConfig(_Model):
+    """configs/system/analytics_change_feed.json"""
 
     description: str
     key_header: str
     key_secret: str
-    entities: dict[str, ChangeFeedEntity] = Field(min_length=1)
-    telemetry: ChangeFeedTelemetry
-    page: ChangeFeedPage
-    retention: ChangeFeedRetention
-    answers: ChangeFeedAnswers
+    entities: dict[str, AnalyticsChangeFeedEntity] = Field(min_length=1)
+    telemetry: AnalyticsChangeFeedTelemetry
+    page: AnalyticsChangeFeedPage
+    retention: AnalyticsChangeFeedRetention
+    answers: AnalyticsChangeFeedAnswers
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -1059,7 +1059,7 @@ class AppConfig(_Model):
     database: DatabaseConfig
     api: ApiConfig
     web_tools: WebToolsConfig
-    change_feed: ChangeFeedConfig
+    analytics_change_feed: AnalyticsChangeFeedConfig
     telemetry: TelemetryConfig
     users: UsersConfig
     artifacts: ArtifactsConfig
@@ -1079,10 +1079,9 @@ class AppConfig(_Model):
             raise ValueError(
                 f"speech: unknown secret {self.speech.provider.api_key_secret}"
             )
-        if self.change_feed.key_secret not in Secrets.model_fields:
-            raise ValueError(
-                f"change_feed: unknown secret {self.change_feed.key_secret}"
-            )
+        feed_secret = self.analytics_change_feed.key_secret
+        if feed_secret not in Secrets.model_fields:
+            raise ValueError(f"analytics_change_feed: unknown secret {feed_secret}")
         for name, provider in self.providers.routes.providers.items():
             secret = provider.api_key_secret
             if secret is not None and secret not in Secrets.model_fields:
@@ -1123,7 +1122,10 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
     "web_tools": ("system/web_tools.json", WebToolsConfig),
-    "change_feed": ("system/change_feed.json", ChangeFeedConfig),
+    "analytics_change_feed": (
+        "system/analytics_change_feed.json",
+        AnalyticsChangeFeedConfig,
+    ),
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),

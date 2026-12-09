@@ -2,7 +2,7 @@
 
 The analytics service keeps its own DB and never reads this service's DB. This service feeds it the changes to analytics data: when a service writes an analytics entity, such as an artifact, it also writes a change in the same transaction. Telemetry events go through the feed too, and the service keeps no other copy of them. Analytics reads only the changes since its last read and applies them to its current snapshot. Every change has a time, so analytics can also keep historical snapshots, such as one per day, that later changes do not touch: deleting an artifact today takes it out of the current snapshot, and yesterday's counts keep it.
 
-Base URL when run locally: `http://127.0.0.1:8000`. Settings are in `configs/system/change_feed.json`.
+Base URL when run locally: `http://127.0.0.1:8000`. Settings are in `configs/system/analytics_change_feed.json`.
 
 ## Headers
 
@@ -18,7 +18,7 @@ Errors:
 
 ## Entities
 
-The entities and the fields analytics gets are listed in `entities` of `configs/system/change_feed.json`. Each is a table of the service and some of its columns. Columns left out never reach analytics, such as the casefolded user name or the artifact changes kept to undo, and a write that changes only those writes no change. Today:
+The entities and the fields analytics gets are listed in `entities` of `configs/system/analytics_change_feed.json`. Each is a table of the service and some of its columns. Columns left out never reach analytics, such as the casefolded user name or the artifact changes kept to undo, and a write that changes only those writes no change. Today:
 
 - `users`: `created_at`, `name`, `theme`, `voice_id`.
 - `artifacts`: `user_id`, `created_at`, `updated_at`, `document`.
@@ -245,6 +245,6 @@ Errors:
 
 ## Changing entities
 
-Adding an entity or a field is a change to `configs/system/change_feed.json`, plus the services that write the entity recording its changes. Changes written before keep the old fields; when analytics needs the new ones for every entity, it rebuilds its current snapshot. A script in `scripts/user_data_migration/` that rewrites analytics fields records changes for them like any other write, or says in its notes that analytics must rebuild.
+Adding an entity or a field is a change to `configs/system/analytics_change_feed.json`, plus the services that write the entity recording its changes. Changes written before keep the old fields; when analytics needs the new ones for every entity, it rebuilds its current snapshot. A script in `scripts/user_data_migration/` that rewrites analytics fields records changes for them like any other write, or says in its notes that analytics must rebuild.
 
 Writes made outside the service, such as SQL typed by hand, write no changes. Rebuild analytics from the snapshot after one.

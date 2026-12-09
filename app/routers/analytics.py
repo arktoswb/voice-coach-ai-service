@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.core.deps import ConfigDep, DbDep, require_analytics_key
 from app.models import ChangeOperation
-from app.services.change_feed import service
+from app.services.analytics_change_feed import service
 
 router = APIRouter(dependencies=[Depends(require_analytics_key)])
 

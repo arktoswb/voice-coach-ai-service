@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import ContactMessage, FeatureRequest, User
-from app.services.change_feed.recorder import record_upsert
+from app.services.analytics_change_feed.recorder import record_upsert
 
 
 def _message(config: AppConfig, text: str, max_length: int) -> str:

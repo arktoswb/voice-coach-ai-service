@@ -15,7 +15,7 @@ from starlette.requests import Request
 
 from app.core.config import AppConfig
 from app.models import AnalyticsChange
-from app.services.change_feed.recorder import record_telemetry
+from app.services.analytics_change_feed.recorder import record_telemetry
 from app.services.telemetry.events import TelemetryRecord, record_from_server
 
 
@@ -41,7 +41,7 @@ class TelemetryStore:
 
     def read(self) -> list[TelemetryRecord]:
         """The events still in the feed, oldest first."""
-        entity = self.config.change_feed.telemetry.entity
+        entity = self.config.analytics_change_feed.telemetry.entity
         with self.session_factory() as db:
             query = (
                 select(AnalyticsChange.payload)

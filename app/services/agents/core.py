@@ -44,7 +44,7 @@ from app.services.agents.providers import (
 )
 from app.services.agents.registry import get_agent
 from app.services.agents.spec import AgentSpec, render_prompt
-from app.services.change_feed.recorder import record_upsert
+from app.services.analytics_change_feed.recorder import record_upsert
 
 logger = logging.getLogger(__name__)
 

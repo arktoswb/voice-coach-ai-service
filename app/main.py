@@ -22,9 +22,9 @@ from app.routers import (
     users,
 )
 from app.services.agents.providers import Providers, make_providers
+from app.services.analytics_change_feed.pruner import AnalyticsChangeFeedPruner
+from app.services.analytics_change_feed.recorder import check_entities
 from app.services.artifacts.tasks import ArtifactTasks
-from app.services.change_feed.pruner import ChangeFeedPruner
-from app.services.change_feed.recorder import check_entities
 from app.services.speech.google import GoogleSpeech, Synthesizer
 from app.services.speech.service import SpeechService
 from app.services.telemetry.store import TelemetryStore
@@ -52,9 +52,9 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         upgrade(engine)
-        app.state.change_feed_pruner.start()
+        app.state.analytics_change_feed_pruner.start()
         yield
-        app.state.change_feed_pruner.stop()
+        app.state.analytics_change_feed_pruner.stop()
         app.state.artifact_tasks.shutdown()
         app.state.speech.close()
         engine.dispose()
@@ -77,7 +77,9 @@ def create_app(
     app.state.telemetry_store = telemetry_store or TelemetryStore(
         config, app.state.session_factory
     )
-    app.state.change_feed_pruner = ChangeFeedPruner(config, app.state.session_factory)
+    app.state.analytics_change_feed_pruner = AnalyticsChangeFeedPruner(
+        config, app.state.session_factory
+    )
 
     # Starlette runs the last added middleware first: CORS answers preflight
     # requests before the version check sees them.

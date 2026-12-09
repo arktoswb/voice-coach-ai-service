@@ -1,8 +1,8 @@
 """End-to-end test of the change feed against a running service.
 
     uv run serve
-    uv run python scripts/integration_tests/change_feed.py
-    uv run python scripts/integration_tests/change_feed.py --base-url http://host:port
+    uv run python scripts/integration_tests/analytics_change_feed.py
+    uv run python scripts/integration_tests/analytics_change_feed.py --base-url http://host:port
 
 Needs ANALYTICS_API_KEY in .env, the same as the service's. Notes where the
 feed is now with the snapshot, then writes as a user would: registers, creates
@@ -64,7 +64,7 @@ def headers_for(config: AppConfig) -> dict[str, str]:
 def analytics_headers(config: AppConfig) -> dict[str, str]:
     """The headers analytics sends: the version headers and the key."""
     check = config.api.version_check
-    feed = config.change_feed
+    feed = config.analytics_change_feed
     return {
         check.requested_api_version_header: config.versions.current.version,
         check.client_version_header: "integration-test",
@@ -107,10 +107,12 @@ def _latest(
 
 def run(client: httpx2.Client, config: AppConfig) -> None:
     """Every check, through client. Raises CheckFailed at the first failure."""
-    answers = config.change_feed.answers
+    answers = config.analytics_change_feed.answers
     feed_headers = analytics_headers(config)
     no_key = {
-        k: v for k, v in feed_headers.items() if k != config.change_feed.key_header
+        k: v
+        for k, v in feed_headers.items()
+        if k != config.analytics_change_feed.key_header
     }
 
     response = client.get("/analytics/snapshot", headers=no_key)
@@ -120,7 +122,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         "a call without the analytics key is refused",
         response,
     )
-    wrong = {**feed_headers, config.change_feed.key_header: "wrong"}
+    wrong = {**feed_headers, config.analytics_change_feed.key_header: "wrong"}
     response = client.get("/analytics/snapshot", headers=wrong)
     _check(_code(response) == answers.key_invalid.code, "a wrong key is refused")
 
@@ -130,7 +132,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     as_of = start["as_of_sequence"]
     for entity in ["users", "artifacts", "session_logs"]:
         _check(entity in start["entities"], f"the snapshot lists {entity}")
-    telemetry = config.change_feed.telemetry.entity
+    telemetry = config.analytics_change_feed.telemetry.entity
     _check(
         telemetry not in start["entities"],
         "telemetry events have no snapshot: they are only in the feed",
@@ -185,7 +187,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         and user["payload"]["name"] == name,
         "the new user is in the feed with its row",
     )
-    entities = config.change_feed.entities
+    entities = config.analytics_change_feed.entities
     artifact = _latest(changes, "artifacts", artifact_id)
     _check(
         artifact is not None
@@ -204,7 +206,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         ("contact_messages", message_id),
     ]:
         found = _latest(changes, entity, entity_id)
-        fields = config.change_feed.entities[entity].fields
+        fields = config.analytics_change_feed.entities[entity].fields
         _check(
             found is not None and list(found["payload"]) == fields,
             f"the new {entity} is in the feed with the fields analytics gets",
@@ -274,7 +276,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         response,
     )
 
-    max_size = config.change_feed.page.max_size
+    max_size = config.analytics_change_feed.page.max_size
     for limit in [0, max_size + 1]:
         response = client.get(
             "/analytics/changes",
@@ -312,7 +314,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     response = client.get(
         "/analytics/changes", params={"after": as_of}, headers=feed_headers
     )
-    if config.change_feed.retention.acknowledged_keep_seconds == 0:
+    if config.analytics_change_feed.retention.acknowledged_keep_seconds == 0:
         _check(
             response.status_code == answers.fell_behind.status
             and _code(response) == answers.fell_behind.code

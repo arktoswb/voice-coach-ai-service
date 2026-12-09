@@ -34,8 +34,8 @@ def check_entities(config: AppConfig) -> None:
     """Raise ConfigError when an entity of the config does not fit its table:
     the table must exist with one integer primary key, the entity id, and
     every field must be one of its other columns."""
-    for name, entity in config.change_feed.entities.items():
-        where = f"Change feed config, entity {name}"
+    for name, entity in config.analytics_change_feed.entities.items():
+        where = f"Analytics change feed config, entity {name}"
         mapper = mapper_of(entity.table)
         if mapper is None:
             raise ConfigError(f"{where}: no table {entity.table}")
@@ -66,7 +66,7 @@ def payload(config: AppConfig, entity: str, obj: Any) -> dict[str, Any]:
     """The entity's fields of obj, as changes and the snapshot give them."""
     mapper = inspect(obj).mapper
     result: dict[str, Any] = {}
-    for field in config.change_feed.entities[entity].fields:
+    for field in config.analytics_change_feed.entities[entity].fields:
         column = mapper.columns[field]
         key = mapper.get_property_by_column(column).key
         result[field] = _value(column, getattr(obj, key))
@@ -74,7 +74,7 @@ def payload(config: AppConfig, entity: str, obj: Any) -> dict[str, Any]:
 
 
 def _entity(config: AppConfig, obj: Any) -> str | None:
-    return config.change_feed.entity_of_table(_table(inspect(obj).mapper))
+    return config.analytics_change_feed.entity_of_table(_table(inspect(obj).mapper))
 
 
 def record_upsert(db: Session, config: AppConfig, obj: Any) -> None:
@@ -119,7 +119,7 @@ def record_telemetry(
     db.add(
         AnalyticsChange(
             created_at=utc_now(),
-            entity=config.change_feed.telemetry.entity,
+            entity=config.analytics_change_feed.telemetry.entity,
             entity_id=event_id,
             operation=ChangeOperation.UPSERT.value,
             payload=json.dumps(record),

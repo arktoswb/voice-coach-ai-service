@@ -23,7 +23,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `database.json`. DB URL. A SQLite file in `data/`.
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
     - `web_tools.json`. Host and port of the local pages in `web_tools/`.
-    - `change_feed.json`. The change feed analytics reads: the analytics entities and their fields, the key header and secret, page sizes, retention of changes, error answers.
+    - `analytics_change_feed.json`. The change feed analytics reads: the analytics entities and their fields, the key header and secret, page sizes, retention of changes, error answers.
   - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
     - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, ingest limits. Accepted events are stored in the DB.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
@@ -67,7 +67,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
     - `telemetry/`. Event check, the store that puts accepted events in the change feed, `emit()` for server events, and the doc generator.
-    - `change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
+    - `analytics_change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
     - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log of finished coach sessions (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.

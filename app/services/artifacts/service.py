@@ -33,13 +33,13 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Artifact, User
+from app.services.analytics_change_feed.recorder import record_delete, record_upsert
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
     build_document,
     read_document,
 )
-from app.services.change_feed.recorder import record_delete, record_upsert
 
 logger = logging.getLogger(__name__)
 

@@ -23,8 +23,8 @@ from app.core.errors import ApiError
 from app.main import create_app
 from app.models import AnalyticsChange, AnalyticsFeedState, User
 from app.services.agents.core import run_agent
-from app.services.change_feed import service
-from app.services.change_feed.recorder import check_entities
+from app.services.analytics_change_feed import service
+from app.services.analytics_change_feed.recorder import check_entities
 from app.services.users import service as users
 from tests.fakes import FakeProvider, FakeSynthesizer, load_module
 
@@ -34,7 +34,7 @@ KEY = "test-analytics-key"
 @pytest.fixture
 def keyed(config: AppConfig) -> AppConfig:
     """The test config with the analytics key set."""
-    name = config.change_feed.key_secret
+    name = config.analytics_change_feed.key_secret
     secrets = config.secrets.model_copy(update={name: SecretStr(KEY)})
     return config.model_copy(update={"secrets": secrets})
 
@@ -48,7 +48,7 @@ def feed_client(keyed: AppConfig) -> Iterator[TestClient]:
 
 @pytest.fixture
 def feed_headers(keyed: AppConfig, headers: dict[str, str]) -> dict[str, str]:
-    return {**headers, keyed.change_feed.key_header: KEY}
+    return {**headers, keyed.analytics_change_feed.key_header: KEY}
 
 
 @pytest.fixture
@@ -71,14 +71,16 @@ def _changes(db: Session) -> list[AnalyticsChange]:
 
 
 def test_integration_script(feed_client: TestClient, keyed: AppConfig) -> None:
-    script = load_module(REPO_ROOT / "scripts" / "integration_tests" / "change_feed.py")
+    script = load_module(
+        REPO_ROOT / "scripts" / "integration_tests" / "analytics_change_feed.py"
+    )
     script.run(feed_client, keyed)
 
 
 def test_no_key_set_answers_not_configured(
     client: TestClient, config: AppConfig, headers: dict[str, str]
 ) -> None:
-    feed = config.change_feed
+    feed = config.analytics_change_feed
     response = client.get(
         "/analytics/snapshot", headers={**headers, feed.key_header: "x"}
     )
@@ -117,7 +119,7 @@ def test_a_payload_holds_only_the_entitys_fields(
     auth = {**headers, "Authorization": f"Bearer {user_id}"}
     content = {"title": "Stretch", "steps": ["Reach up. 30 seconds"]}
     feed_client.post("/artifacts", json=content, headers=auth)
-    entities = keyed.change_feed.entities
+    entities = keyed.analytics_change_feed.entities
     rows = [c for c in _changes(db) if c.entity in entities]
     assert {c.entity for c in rows} == {"users", "artifacts"}
     for change in rows:
@@ -129,22 +131,22 @@ def test_a_payload_holds_only_the_entitys_fields(
 def test_a_table_the_config_does_not_list_records_nothing(
     feed_client: TestClient, keyed: AppConfig, db: Session
 ) -> None:
-    feed = keyed.change_feed
+    feed = keyed.analytics_change_feed
     entities = {n: e for n, e in feed.entities.items() if e.table != "users"}
     config = keyed.model_copy(
-        update={"change_feed": feed.model_copy(update={"entities": entities})}
+        update={"analytics_change_feed": feed.model_copy(update={"entities": entities})}
     )
     users.register(db, config, "Anna")
     assert _changes(db) == []
 
 
 def test_an_entity_field_that_is_not_a_column_fails(keyed: AppConfig) -> None:
-    feed = keyed.change_feed
+    feed = keyed.analytics_change_feed
     name, entity = next(iter(feed.entities.items()))
     broken = entity.model_copy(update={"fields": [*entity.fields, "no_such_column"]})
     entities = {**feed.entities, name: broken}
     config = keyed.model_copy(
-        update={"change_feed": feed.model_copy(update={"entities": entities})}
+        update={"analytics_change_feed": feed.model_copy(update={"entities": entities})}
     )
     with pytest.raises(ConfigError, match="no_such_column"):
         check_entities(config)
@@ -184,7 +186,7 @@ def test_unacknowledged_changes_expire_and_the_reader_is_told(
 ) -> None:
     _register(feed_client, headers, "Anna")
     latest = _changes(db)[-1].sequence
-    retention = keyed.change_feed.retention
+    retention = keyed.analytics_change_feed.retention
     soon = utc_now() + timedelta(days=retention.max_age_days) - timedelta(minutes=1)
     assert service.prune(db, keyed, soon) == 0
 
@@ -196,7 +198,7 @@ def test_unacknowledged_changes_expire_and_the_reader_is_told(
     ]
     assert _changes(db) == []
 
-    answer = keyed.change_feed.answers.fell_behind
+    answer = keyed.analytics_change_feed.answers.fell_behind
     response = feed_client.get(
         "/analytics/changes", params={"after": 0}, headers=feed_headers
     )
@@ -214,12 +216,14 @@ def test_unacknowledged_changes_expire_and_the_reader_is_told(
 def test_acknowledged_changes_are_kept_for_the_configured_time(
     feed_client: TestClient, headers: dict[str, str], keyed: AppConfig, db: Session
 ) -> None:
-    retention = keyed.change_feed.retention.model_copy(
+    retention = keyed.analytics_change_feed.retention.model_copy(
         update={"acknowledged_keep_seconds": 3600}
     )
     config = keyed.model_copy(
         update={
-            "change_feed": keyed.change_feed.model_copy(update={"retention": retention})
+            "analytics_change_feed": keyed.analytics_change_feed.model_copy(
+                update={"retention": retention}
+            )
         }
     )
     _register(feed_client, headers, "Anna")
@@ -232,7 +236,7 @@ def test_acknowledged_changes_are_kept_for_the_configured_time(
     assert service.prune(db, config, in_an_hour) == latest
     with pytest.raises(ApiError) as error:
         service.read(db, config, 0, None)
-    assert error.value.answer == config.change_feed.answers.fell_behind
+    assert error.value.answer == config.analytics_change_feed.answers.fell_behind
 
 
 def test_sequence_numbers_are_not_reused_after_a_prune(
@@ -260,7 +264,7 @@ def test_telemetry_events_are_kept_only_in_the_feed_by_event_id(
             "/telemetry/events", json={"events": [event, event]}, headers=headers
         )
         assert response.status_code == 200, response.text
-    entity = keyed.change_feed.telemetry.entity
+    entity = keyed.analytics_change_feed.telemetry.entity
     changes = [c for c in _changes(db) if c.entity == entity]
     # Once per batch; a resent batch is the same upsert again.
     assert [c.entity_id for c in changes] == [event["event_id"]] * 2
@@ -271,7 +275,9 @@ def test_telemetry_events_are_kept_only_in_the_feed_by_event_id(
 
     store = feed_client.app.state.telemetry_store  # type: ignore[attr-defined]
     assert len(store.read()) == 2
-    later = utc_now() + timedelta(days=keyed.change_feed.retention.max_age_days + 1)
+    later = utc_now() + timedelta(
+        days=keyed.analytics_change_feed.retention.max_age_days + 1
+    )
     service.prune(db, keyed, later)
     assert store.read() == [], "pruned from the feed, the events are gone"
 
@@ -294,7 +300,7 @@ def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
         assert state.deleted_through == 1
         with pytest.raises(ApiError) as error:
             service.read(db, config, 0, None)
-        assert error.value.answer == config.change_feed.answers.fell_behind
+        assert error.value.answer == config.analytics_change_feed.answers.fell_behind
         assert service.snapshot_start(db, config)[0] == 1
         users.register(db, config, "Ben")
         assert [c.sequence for c in service.read(db, config, 1, None).changes] == [2]

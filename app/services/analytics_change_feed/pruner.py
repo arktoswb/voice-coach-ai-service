@@ -7,12 +7,12 @@ import threading
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig
-from app.services.change_feed.service import prune
+from app.services.analytics_change_feed.service import prune
 
 logger = logging.getLogger(__name__)
 
 
-class ChangeFeedPruner:
+class AnalyticsChangeFeedPruner:
     def __init__(self, config: AppConfig, session_factory: sessionmaker[Session]):
         self.config = config
         self.session_factory = session_factory
@@ -32,7 +32,7 @@ class ChangeFeedPruner:
             self._thread.join()
 
     def _run(self) -> None:
-        interval = self.config.change_feed.retention.prune_interval_seconds
+        interval = self.config.analytics_change_feed.retention.prune_interval_seconds
         while not self._stop.is_set():
             try:
                 with self.session_factory() as db:

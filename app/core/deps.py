@@ -97,7 +97,7 @@ OptionalUserDep = Annotated[User | None, Depends(get_optional_user)]
 
 def require_analytics_key(config: ConfigDep, request: Request) -> None:
     """Refuse a call that does not send the analytics key."""
-    feed = config.change_feed
+    feed = config.analytics_change_feed
     try:
         expected = config.secrets.require(feed.key_secret)
     except ConfigError as error:
