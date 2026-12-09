@@ -95,7 +95,7 @@ def test_events(
     row = client.post("/session-log", json=_session(artifact_id), headers=auth).json()
     client.delete(f"/session-log/{row['id']}", headers=auth)
     records = [r for r in telemetry_store.read() if r.event.startswith("session_log")]
-    assert [(r.event, r.data) for r in records] == [
+    assert [(r.event, r.event_data) for r in records] == [
         (
             "session_logged",
             {

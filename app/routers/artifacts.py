@@ -69,7 +69,7 @@ def create_artifact(
         request,
         "artifact_created",
         user_id=str(user.id),
-        data={
+        event_data={
             "artifact_id": str(saved.artifact.id),
             "origin": "manual",
             "step_count": len(saved.document.steps),
@@ -95,7 +95,7 @@ def update_artifact(
             request,
             "artifact_updated",
             user_id=str(user.id),
-            data={
+            event_data={
                 "artifact_id": str(artifact_id),
                 "origin": "manual",
                 "step_count_before": len(saved.before.steps),
@@ -118,7 +118,7 @@ def delete_artifact(
         request,
         "artifact_deleted",
         user_id=str(user.id),
-        data={"artifact_id": str(artifact_id)},
+        event_data={"artifact_id": str(artifact_id)},
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -140,7 +140,10 @@ def set_ai_access(
             request,
             "artifact_ai_access_changed",
             user_id=str(user.id),
-            data={"artifact_id": str(artifact_id), "ai_can_read": body.ai_can_read},
+            event_data={
+                "artifact_id": str(artifact_id),
+                "ai_can_read": body.ai_can_read,
+            },
         )
     return artifact_response(saved.artifact, saved.document)
 
@@ -164,20 +167,20 @@ def undo(
     """Undo the artifact's newest content change, by hand or by AI."""
     undone = service.undo(db, config, user, artifact_id)
     user_id = str(user.id)
-    data: dict[str, Any] = {
+    event_data: dict[str, Any] = {
         "artifact_id": str(artifact_id),
         "undone_origin": undone.origin.value,
     }
     if undone.task_id is not None:
-        data["task_id"] = undone.task_id
-    emit(request, "change_undone", user_id=user_id, data=data)
+        event_data["task_id"] = undone.task_id
+    emit(request, "change_undone", user_id=user_id, event_data=event_data)
     saved = undone.saved
     if saved is None:
         emit(
             request,
             "artifact_deleted",
             user_id=user_id,
-            data={"artifact_id": str(artifact_id)},
+            event_data={"artifact_id": str(artifact_id)},
         )
         return UndoResponse(undone_origin=undone.origin, artifact=None)
     if saved.before is not None and saved.document != saved.before:
@@ -185,7 +188,7 @@ def undo(
             request,
             "artifact_updated",
             user_id=user_id,
-            data={
+            event_data={
                 "artifact_id": str(artifact_id),
                 "origin": "undo",
                 "step_count_before": len(saved.before.steps),

@@ -11,6 +11,7 @@ run twice. The file is left as it is: delete it once the events are in.
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,11 +22,19 @@ from app.services.telemetry.events import TelemetryRecord
 from app.services.telemetry.store import TelemetryStore
 
 
+def _record(line: str) -> TelemetryRecord:
+    raw = json.loads(line)
+    # The file was written before data was renamed event_data.
+    if "data" in raw:
+        raw["event_data"] = raw.pop("data")
+    return TelemetryRecord.model_validate(raw)
+
+
 def read_file(path: Path) -> list[TelemetryRecord]:
     # Split on newlines only, not splitlines(): JSON keeps characters such as
     # U+2028 unescaped inside strings.
     lines = path.read_text(encoding="utf-8").split("\n")
-    return [TelemetryRecord.model_validate_json(line) for line in lines if line]
+    return [_record(line) for line in lines if line]
 
 
 def main(argv: Sequence[str] | None = None) -> int:

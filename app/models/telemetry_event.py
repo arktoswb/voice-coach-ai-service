@@ -33,4 +33,4 @@ class TelemetryEvent(Base):
     api_version: Mapped[str] = mapped_column(String)
     state_before: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     state_after: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    event_data: Mapped[dict[str, Any]] = mapped_column(JSON)

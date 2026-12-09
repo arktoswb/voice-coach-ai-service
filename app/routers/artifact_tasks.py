@@ -110,18 +110,18 @@ def _client_polling(config: AppConfig) -> ClientPollingResponse:
 
 def _on_start(request: Request) -> OnStart:
     def started(task: ArtifactTask) -> None:
-        data: dict[str, Any] = {
+        event_data: dict[str, Any] = {
             "task_id": task.id,
             "prompt": task.prompt,
             "context_artifact_count": task.context_artifact_count,
         }
         if task.artifact_id is not None:
-            data["artifact_id"] = str(task.artifact_id)
+            event_data["artifact_id"] = str(task.artifact_id)
         emit(
             request,
             f"{task.kind.value}_requested",
             user_id=str(task.user_id),
-            data=data,
+            event_data=event_data,
         )
 
     return started
@@ -138,7 +138,7 @@ def _on_finish(request: Request) -> OnFinish:
                 request,
                 "artifact_created",
                 user_id=user_id,
-                data={
+                event_data={
                     "artifact_id": str(saved.artifact.id),
                     "origin": "ai",
                     "step_count": len(saved.document.steps),
@@ -151,7 +151,7 @@ def _on_finish(request: Request) -> OnFinish:
                 request,
                 "artifact_updated",
                 user_id=user_id,
-                data={
+                event_data={
                     "artifact_id": str(saved.artifact.id),
                     "origin": "ai",
                     "step_count_before": len(saved.before.steps),
@@ -159,25 +159,30 @@ def _on_finish(request: Request) -> OnFinish:
                     "task_id": task.id,
                 },
             )
-        data: dict[str, Any] = {
+        event_data: dict[str, Any] = {
             "task_id": task.id,
             "task_status": status.value,
             "duration_ms": task.duration_ms,
         }
         if task.kind is TaskKind.REMAKE:
-            data["artifact_id"] = str(task.artifact_id)
+            event_data["artifact_id"] = str(task.artifact_id)
             if task.saved_as is RemakeSavedAs.NEW:
-                data["new_artifact_id"] = str(task.saved_artifact_id)
+                event_data["new_artifact_id"] = str(task.saved_artifact_id)
         elif task.saved_artifact_id is not None:
-            data["artifact_id"] = str(task.saved_artifact_id)
+            event_data["artifact_id"] = str(task.saved_artifact_id)
         if task.agent_call_id is not None:
-            data["agent_call_id"] = str(task.agent_call_id)
+            event_data["agent_call_id"] = str(task.agent_call_id)
         if saved is not None:
-            data["repair_count"] = len(saved.repairs)
+            event_data["repair_count"] = len(saved.repairs)
         if task.error is not None:
-            data["error_code"] = task.error.code
-            data["error_message"] = task.error.message
-        emit(request, f"{task.kind.value}_finished", user_id=user_id, data=data)
+            event_data["error_code"] = task.error.code
+            event_data["error_message"] = task.error.message
+        emit(
+            request,
+            f"{task.kind.value}_finished",
+            user_id=user_id,
+            event_data=event_data,
+        )
 
     return finished
 

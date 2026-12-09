@@ -289,7 +289,7 @@ def test_events(
     client.put(f"{url}/ai-access", json={"ai_can_read": False}, headers=auth)
     client.delete(url, headers=auth)
     records = telemetry_store.read()[1:]  # after user_registered
-    assert [(r.event, r.data) for r in records] == [
+    assert [(r.event, r.event_data) for r in records] == [
         (
             "artifact_created",
             {"artifact_id": str(artifact_id), "origin": "manual", "step_count": 2},

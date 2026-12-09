@@ -30,7 +30,7 @@ def _row(record: TelemetryRecord) -> TelemetryEvent:
         api_version=record.api_version,
         state_before=record.state_before,
         state_after=record.state_after,
-        data=record.data,
+        event_data=record.event_data,
     )
 
 
@@ -49,7 +49,7 @@ def _record(row: TelemetryEvent) -> TelemetryRecord:
             "api_version": row.api_version,
             "state_before": row.state_before,
             "state_after": row.state_after,
-            "data": row.data,
+            "event_data": row.event_data,
         }
     )
 
@@ -97,7 +97,7 @@ def emit(
     user_id: str | None,
     state_before: dict[str, Any] | None = None,
     state_after: dict[str, Any] | None = None,
-    data: dict[str, Any] | None = None,
+    event_data: dict[str, Any] | None = None,
 ) -> TelemetryRecord:
     """Emit a server event for this request and store it."""
     config: AppConfig = request.app.state.config
@@ -109,7 +109,7 @@ def emit(
         user_id=user_id,
         state_before=state_before,
         state_after=state_after,
-        data=data,
+        event_data=event_data,
     )
     store.append([record])
     return record

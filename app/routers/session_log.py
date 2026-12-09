@@ -78,7 +78,7 @@ def add_session(
         request,
         "session_logged",
         user_id=str(user.id),
-        data={
+        event_data={
             "session_log_id": str(row.id),
             "artifact_id": str(row.artifact_id),
             "duration_seconds": row.duration_seconds,
@@ -101,6 +101,6 @@ def delete_session(
         request,
         "session_log_deleted",
         user_id=str(user.id),
-        data={"session_log_id": str(row_id)},
+        event_data={"session_log_id": str(row_id)},
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

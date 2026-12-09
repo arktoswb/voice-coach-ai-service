@@ -1,5 +1,5 @@
 {
-  "description": "Draft of the website's own telemetry list, written while defining the telemetry format. Screens list the fields that describe their state; each event lists its data fields. The website repo moves it into its own config. Not read by the service.",
+  "description": "Draft of the website's own telemetry list, written while defining the telemetry format. Screens list the fields that describe their state; each event lists its event_data fields. The website repo moves it into its own config. Not read by the service.",
   "screens": {
     "artifact": {
       "description": "One open artifact: its steps, the remake box and the AI permission switch.",
@@ -181,7 +181,7 @@
     },
     {
       "name": "voice_previewed",
-      "description": "The user played a sample of a coach voice. state_before holds the voice in use, data the one previewed.",
+      "description": "The user played a sample of a coach voice. state_before holds the voice in use, event_data the one previewed.",
       "requires_user": true,
       "state_before": {
         "screens": [

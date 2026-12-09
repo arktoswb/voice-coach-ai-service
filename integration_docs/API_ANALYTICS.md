@@ -33,7 +33,7 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 A payload holds the entity's fields, in the config's order:
 
 - Times are ISO 8601. Columns kept in UTC come with an offset of `+00:00`; `telemetry_events.time_user` keeps the user's offset.
-- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`, and `telemetry_events.client_system`, `state_before`, `state_after` and `data`. `agent_calls.output` is the provider's raw text, which may not be JSON.
+- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`, and `telemetry_events.client_system`, `state_before`, `state_after` and `event_data`. `agent_calls.output` is the provider's raw text, which may not be JSON.
 - What each field means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
 
 ## Changes
@@ -109,7 +109,7 @@ X-Analytics-Key: ...
         "api_version": "0.1.0",
         "state_before": null,
         "state_after": null,
-        "data": {"artifact_id": "7", "origin": "manual", "step_count_before": 1, "step_count_after": 1}
+        "event_data": {"artifact_id": "7", "origin": "manual", "step_count_before": 1, "step_count_after": 1}
       },
       "time": "2026-12-09T07:05:00.131000Z"
     },

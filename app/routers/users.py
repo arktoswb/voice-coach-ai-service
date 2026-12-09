@@ -127,7 +127,7 @@ def update_settings(
             request,
             "settings_changed",
             user_id=str(user.id),
-            data={
+            event_data={
                 "theme_before": before.theme,
                 "theme_after": after.theme,
                 "voice_id_before": before.voice_id,

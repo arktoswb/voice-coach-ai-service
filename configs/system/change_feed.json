@@ -97,7 +97,7 @@
         "api_version",
         "state_before",
         "state_after",
-        "data"
+        "event_data"
       ]
     }
   },

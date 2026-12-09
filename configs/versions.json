@@ -38,6 +38,7 @@
         "POST /feature-requests and POST /contact-messages (also before login), each saved to its own table.",
         "Server events session_logged, session_log_deleted, speech_served, feature_request_submitted, contact_message_submitted.",
         "Telemetry events are stored in the DB table telemetry_events, not a file; a resent event_id is dropped. scripts/user_data_migration/telemetry_file_to_db.py moves the old file in.",
+        "Telemetry: an event's own fields are event_data, not data, for clients and in stored events.",
         "Change feed for analytics, in integration_docs/API_ANALYTICS.md: a write that changes an analytics entity's fields, as listed in configs/system/change_feed.json, also writes a dated change (upsert with those fields, or delete with only the id) in the same transaction. GET /analytics/changes, POST /analytics/changes/acknowledge, GET /analytics/snapshot, GET /analytics/snapshot/{entity}, with the key in X-Analytics-Key.",
         "Changes are deleted when acknowledged, and after a maximum age even if not, by configs/system/change_feed.json; a reader behind deleted changes gets 410 and rebuilds from the snapshot."
       ],

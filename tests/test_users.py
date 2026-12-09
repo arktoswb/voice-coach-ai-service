@@ -159,7 +159,7 @@ def test_update_settings(
     # Saving the same values changes nothing and emits nothing.
     client.patch("/users/me/settings", json={"theme": theme}, headers=auth)
     changes = [r for r in telemetry_store.read() if r.event == "settings_changed"]
-    assert [r.data for r in changes] == [
+    assert [r.event_data for r in changes] == [
         {
             "theme_before": before["theme"],
             "theme_after": theme,

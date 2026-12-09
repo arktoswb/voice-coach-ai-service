@@ -24,7 +24,7 @@ def speak(
         request,
         "speech_served",
         user_id=str(user.id),
-        data={
+        event_data={
             "voice_id": body.voice_id,
             "character_count": len(spoken.text),
             "cached": spoken.cached,

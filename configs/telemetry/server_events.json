@@ -1,5 +1,5 @@
 {
-  "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own data fields. Server events have no state: the server has no screen.",
+  "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields. Server events have no state: the server has no screen.",
   "events": [
     {
       "name": "user_registered",
@@ -21,7 +21,7 @@
     },
     {
       "name": "settings_changed",
-      "description": "The user saved settings that differ from the ones before. data holds all settings before and after.",
+      "description": "The user saved settings that differ from the ones before. event_data holds all settings before and after.",
       "requires_user": true,
       "fields": {
         "theme_before": {

@@ -27,7 +27,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
     - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, ingest limits. Accepted events are stored in the DB.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
-    - `server_events.json`. The closed list of server events, each with its own data fields. An event is added with the server code that emits it.
+    - `server_events.json`. The closed list of server events, each with its own `event_data` fields. An event is added with the server code that emits it.
   - `providers/`
     - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.

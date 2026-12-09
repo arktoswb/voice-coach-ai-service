@@ -61,7 +61,7 @@ class ClientEvent(BaseModel):
     user_id: str | None = None
     state_before: Part = None
     state_after: Part = None
-    data: dict[str, Any] = Field(default_factory=dict)
+    event_data: dict[str, Any] = Field(default_factory=dict)
 
 
 class TelemetryRecord(BaseModel):
@@ -81,7 +81,7 @@ class TelemetryRecord(BaseModel):
     api_version: str
     state_before: Part
     state_after: Part
-    data: dict[str, Any]
+    event_data: dict[str, Any]
 
 
 def _check_value(
@@ -129,7 +129,7 @@ def _check_fields(
 def _check_client_part(
     telemetry: TelemetryConfig, label: str, value: Part, *, state: bool
 ) -> list[str]:
-    """Format errors of a client event's state or data. The service does not
+    """Format errors of a client event's state or event_data. The service does not
     know the client's fields, only what any field may look like."""
     if value is None:
         return []
@@ -158,10 +158,10 @@ def _check_client_part(
     return errors
 
 
-def _check_server_data(
+def _check_server_event_data(
     telemetry: TelemetryConfig, spec: TelemetryServerEvent, value: Part
 ) -> list[str]:
-    label = "data"
+    label = "event_data"
     value = value or {}
     fields: dict[str, TelemetryField] = dict(spec.fields)
     required = [k for k, f in spec.fields.items() if f.required]
@@ -177,11 +177,11 @@ def check_event(
     user_id: str | None,
     state_before: Part,
     state_after: Part,
-    data: Part,
+    event_data: Part,
 ) -> list[str]:
     """Why the event does not match the config. Empty when it does.
 
-    A server event must be one of the server events, with their data fields.
+    A server event must be one of the server events, with their event_data fields.
     A client event must follow the format; its names belong to the client."""
     spec = telemetry.find_server_event(event)
     if emitter == telemetry.contract.server_emitter:
@@ -192,7 +192,7 @@ def check_event(
             errors.append(f"{event} needs user_id")
         if state_before or state_after:
             errors.append("server events have no state")
-        return errors + _check_server_data(telemetry, spec, data)
+        return errors + _check_server_event_data(telemetry, spec, event_data)
     if spec is not None:
         return [f"{event} is a server event; clients may not emit it"]
     pattern = re.compile(telemetry.contract.name_pattern)
@@ -201,7 +201,7 @@ def check_event(
         errors.append(f"event name {event!r} does not match {pattern.pattern}")
     errors += _check_client_part(telemetry, "state_before", state_before, state=True)
     errors += _check_client_part(telemetry, "state_after", state_after, state=True)
-    return errors + _check_client_part(telemetry, "data", data, state=False)
+    return errors + _check_client_part(telemetry, "event_data", event_data, state=False)
 
 
 def check_client_system(telemetry: TelemetryConfig, value: Any) -> list[str]:
@@ -231,7 +231,7 @@ def record_from_client(
         user_id=event.user_id,
         state_before=event.state_before,
         state_after=event.state_after,
-        data=event.data,
+        event_data=event.event_data,
     )
     if errors:
         return None, errors
@@ -275,7 +275,7 @@ def record_from_server(
     user_id: str | None,
     state_before: Part = None,
     state_after: Part = None,
-    data: Part = None,
+    event_data: Part = None,
 ) -> TelemetryRecord:
     """A server event for the request that caused it. Raises TelemetryError when
     the event does not match the config: that is a bug in the service."""
@@ -287,7 +287,7 @@ def record_from_server(
         user_id=user_id,
         state_before=state_before,
         state_after=state_after,
-        data=data,
+        event_data=event_data,
     )
     if errors:
         raise TelemetryError("; ".join(errors))
@@ -307,5 +307,5 @@ def record_from_server(
         api_version=request.state.api_version,
         state_before=state_before or None,
         state_after=state_after or None,
-        data=data or {},
+        event_data=event_data or {},
     )

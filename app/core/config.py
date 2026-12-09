@@ -401,7 +401,7 @@ class TelemetryContract(_Model):
 
 
 class TelemetryEventField(TelemetryField):
-    """A field of one server event's data."""
+    """A field of one server event's event_data."""
 
     required: bool
 

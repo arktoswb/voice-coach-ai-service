@@ -42,7 +42,7 @@ def submit_feature_request(
         request,
         "feature_request_submitted",
         user_id=str(user.id),
-        data={"feature_request_id": str(row.id), "message": row.message},
+        event_data={"feature_request_id": str(row.id), "message": row.message},
     )
     return SubmittedResponse(id=row.id, created_at=row.created_at)
 
@@ -63,6 +63,6 @@ def submit_contact_message(
         request,
         "contact_message_submitted",
         user_id=str(user.id) if user else None,
-        data={"contact_message_id": str(row.id), "message": row.message},
+        event_data={"contact_message_id": str(row.id), "message": row.message},
     )
     return SubmittedResponse(id=row.id, created_at=row.created_at)

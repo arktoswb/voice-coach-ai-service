@@ -89,7 +89,7 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         "- The name is not one of the server events below.",
         "- `state_before` and `state_after` are absent or objects with `screen`, "
         "the name of the client's screen.",
-        "- `state_before`, `state_after` and `data` are flat objects, at most "
+        "- `state_before`, `state_after` and `event_data` are flat objects, at most "
         f"{client.max_fields} fields each. A value is a string of at most "
         f"{client.max_string_length} characters, a number or a boolean.",
         "",
@@ -107,7 +107,7 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
         lines += [f"### `{event.name}`", "", event.description, ""]
         needs = "required" if event.requires_user else "may be null"
         lines.append(f"- `user_id`: {needs}")
-        lines.append("- Data:")
+        lines.append("- `event_data`:")
         for name, field in event.fields.items():
             need = "required" if field.required else "optional"
             lines.append(f"  {_field(name, field)} {need.capitalize()}.")
