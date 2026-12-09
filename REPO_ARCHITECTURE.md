@@ -48,7 +48,6 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `TELEMETRY.md`. An intro kept in the file, and a part generated from `configs/telemetry/` with `uv run telemetry-doc`. A test fails when they disagree.
 - `strategy_docs/`. Strategy, decisions and implementation plans.
   - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
-  - `server_telemetry_draft.json`. A first list of server events. Each moves into `configs/telemetry/server_events.json` when the code that emits it is written.
 - `scripts/`
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy.

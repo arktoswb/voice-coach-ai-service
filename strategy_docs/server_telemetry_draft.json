@@ -1,4 +1,0 @@
-{
-  "description": "Draft of the server events, written while defining the telemetry format. Each moves into configs/telemetry/server_events.json when the server code that emits it is written. Not read by the service.",
-  "events": []
-}
