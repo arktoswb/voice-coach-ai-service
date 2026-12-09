@@ -7,6 +7,7 @@ import pytest
 from alembic import command
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -211,6 +212,108 @@ def test_unacknowledged_changes_expire_and_the_reader_is_told(
     )
     assert response.status_code == 200
     assert response.json()["changes"] == []
+
+
+def test_a_prune_between_the_check_and_the_page_is_caught(
+    feed_client: TestClient,
+    headers: dict[str, str],
+    keyed: AppConfig,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prune that commits after read() checked the position, but before it
+    fetched the page, must not hand the reader a page with a gap."""
+    _register(feed_client, headers, "Anna")
+    factory = feed_client.app.state.session_factory  # type: ignore[attr-defined]
+    later = utc_now() + timedelta(
+        days=keyed.analytics_change_feed.retention.max_age_days, minutes=1
+    )
+    check = service._check_position
+
+    def check_then_prune(*args: Any) -> None:
+        check(*args)
+        with factory() as other:
+            assert service.prune(other, keyed, later) > 0
+
+    monkeypatch.setattr(service, "_check_position", check_then_prune)
+    with pytest.raises(ApiError) as error:
+        service.read(db, keyed, 0, None)
+    assert error.value.answer == keyed.analytics_change_feed.answers.fell_behind
+
+
+def _feed_state(db: Session) -> AnalyticsFeedState:
+    db.expire_all()
+    return db.scalars(select(AnalyticsFeedState)).one()
+
+
+def test_overlapping_acknowledgements_never_lower_the_checkpoint(
+    feed_client: TestClient,
+    headers: dict[str, str],
+    keyed: AppConfig,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A higher acknowledgement commits while a lower one is in flight: the
+    lower one must not write its value over it."""
+    _register(feed_client, headers, "Anna")
+    _register(feed_client, headers, "Ben")
+    high = _changes(db)[-1].sequence
+    low = 1
+    factory = feed_client.app.state.session_factory  # type: ignore[attr-defined]
+    latest = service._latest
+    overlapped: list[bool] = []
+
+    def latest_then_overlap(*args: Any) -> int:
+        result = latest(*args)
+        if not overlapped:
+            overlapped.append(True)
+            with factory() as other:
+                service.acknowledge(other, keyed, high)
+        return result
+
+    monkeypatch.setattr(service, "_latest", latest_then_overlap)
+    service.acknowledge(db, keyed, low)
+    assert _feed_state(db).acknowledged_through == high
+
+
+def test_overlapping_prunes_never_lower_the_deleted_watermark(
+    feed_client: TestClient,
+    keyed: AppConfig,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prune that deletes more commits while one that deletes less is in
+    flight: the smaller one must not write its watermark over it."""
+    max_age = timedelta(days=keyed.analytics_change_feed.retention.max_age_days)
+    now = utc_now()
+    for age in (max_age + timedelta(days=10), max_age + timedelta(days=5)):
+        db.add(
+            AnalyticsChange(
+                created_at=now - age,
+                entity="users",
+                entity_id="1",
+                operation="delete",
+                payload=None,
+            )
+        )
+    db.commit()
+    older, newer = (c.sequence for c in _changes(db))
+    factory = feed_client.app.state.session_factory  # type: ignore[attr-defined]
+    real_delete = sa_delete
+    overlapped: list[bool] = []
+
+    def overlap_then_delete(*args: Any) -> Any:
+        if not overlapped:
+            overlapped.append(True)
+            with factory() as other:
+                # Now: both changes are past max_age.
+                assert service.prune(other, keyed, now) == 2
+        return real_delete(*args)
+
+    monkeypatch.setattr(service, "delete", overlap_then_delete)
+    # Seven days ago, only the older change was past max_age.
+    service.prune(db, keyed, now - timedelta(days=7))
+    assert _feed_state(db).deleted_through == newer > older
 
 
 def test_acknowledged_changes_are_kept_for_the_configured_time(

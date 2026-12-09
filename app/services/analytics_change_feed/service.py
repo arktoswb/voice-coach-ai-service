@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.config import AppConfig
 from app.core.database import utc_now
@@ -58,12 +58,38 @@ def payload_of(change: AnalyticsChange) -> dict[str, Any] | None:
     return payload
 
 
-def _state(db: Session) -> AnalyticsFeedState:
+@dataclass(frozen=True)
+class FeedState:
+    """The feed's state as read now."""
+
+    deleted_through: int
+    acknowledged_through: int
+
+
+def _state(db: Session) -> FeedState:
+    """The state, read from the DB, not from the session's copy of the row."""
     # Raises when the row is missing or not alone: the migration writes it.
-    return db.scalars(select(AnalyticsFeedState)).one()
+    deleted, acknowledged = db.execute(
+        select(
+            AnalyticsFeedState.deleted_through,
+            AnalyticsFeedState.acknowledged_through,
+        )
+    ).one()
+    return FeedState(deleted, acknowledged)
 
 
-def _latest(db: Session, state: AnalyticsFeedState) -> int:
+def _raise_to(db: Session, column: InstrumentedAttribute[int], value: int) -> None:
+    """Set a state column to value unless it is already higher, in one
+    statement, so overlapping requests cannot lower it whatever order they
+    commit in."""
+    db.execute(
+        update(AnalyticsFeedState)
+        .values({column.key: case((column < value, value), else_=column)})
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _latest(db: Session, state: FeedState) -> int:
     """The highest sequence number given out so far."""
     newest = db.scalar(select(func.max(AnalyticsChange.sequence))) or 0
     return max(newest, state.deleted_through)
@@ -81,7 +107,7 @@ def _page_size(config: AppConfig, limit: int | None) -> int:
 
 
 def _check_position(
-    config: AppConfig, state: AnalyticsFeedState, latest: int, sequence: int
+    config: AppConfig, state: FeedState, latest: int, sequence: int
 ) -> None:
     answers = config.analytics_change_feed.answers
     if sequence > latest:
@@ -103,6 +129,15 @@ def read(db: Session, config: AppConfig, after: int, limit: int | None) -> Chang
         .limit(size + 1)
     )
     changes = list(db.scalars(query))
+    # The check and the query are separate reads, and a prune may commit
+    # between them. deleted_through only goes up: if it is still at most
+    # after, nothing after it was deleted, so the page has no gap.
+    deleted_through = _state(db).deleted_through
+    if after < deleted_through:
+        raise ApiError(
+            config.analytics_change_feed.answers.fell_behind,
+            deleted_through=deleted_through,
+        )
     has_more = len(changes) > size
     changes = changes[:size]
     next_after = changes[-1].sequence if changes else after
@@ -120,7 +155,7 @@ def acknowledge(
         raise ApiError(
             config.analytics_change_feed.answers.sequence_ahead, latest_sequence=latest
         )
-    state.acknowledged_through = max(state.acknowledged_through, through)
+    _raise_to(db, AnalyticsFeedState.acknowledged_through, through)
     db.commit()
     return prune(db, config, now)
 
@@ -150,7 +185,7 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
         )
     )
     db.execute(delete(AnalyticsChange).where(gone))
-    state.deleted_through = max(state.deleted_through, highest)
+    _raise_to(db, AnalyticsFeedState.deleted_through, highest)
     db.commit()
     if unread:
         logger.log(
