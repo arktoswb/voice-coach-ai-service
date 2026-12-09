@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.agents.providers import ProviderAnswer, ProviderError, ProviderRequest
+from app.services.speech.google import SpeechProviderError
 
 
 class FakeProvider:
@@ -33,6 +34,24 @@ class FakeProvider:
             raise self.error
         text = self.texts.get(request.output_schema.__name__, self.text)
         return ProviderAnswer(text=text, tokens_input=11, tokens_output=3)
+
+
+class FakeSynthesizer:
+    """Answers each text with fake audio that names the voice and text, or
+    raises error, if set. Keeps every call as (text, voice_name)."""
+
+    def __init__(self) -> None:
+        self.error: SpeechProviderError | None = None
+        self.calls: list[tuple[str, str]] = []
+
+    def synthesize(self, text: str, voice_name: str) -> bytes:
+        self.calls.append((text, voice_name))
+        if self.error is not None:
+            raise self.error
+        return f"audio:{voice_name}:{text}".encode()
+
+    def close(self) -> None:
+        pass
 
 
 def load_module(path: Path) -> Any:

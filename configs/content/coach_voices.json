@@ -1,5 +1,5 @@
 {
-  "description": "The coach voices a user can pick. Each id is a Google Cloud text to speech voice of the Chirp 3 HD family. default is the voice of a new user.",
+  "description": "The coach voices a user can pick, and the default. Each id is a Google Cloud text to speech voice of the Chirp 3 HD family; configs/services/speech.json turns it into the provider's voice name. name is what the voice picker shows; left out, it is the id. default is the voice of a new user.",
   "default": "Leda",
   "voices": [
     {"id": "Leda"},

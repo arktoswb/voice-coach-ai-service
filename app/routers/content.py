@@ -25,3 +25,24 @@ def example_prompts(config: ConfigDep) -> ExamplePromptsResponse:
             for p in config.example_prompts.prompts
         ]
     )
+
+
+class VoiceResponse(BaseModel):
+    id: str
+    name: str
+
+
+class VoicesResponse(BaseModel):
+    # The voice of a new user.
+    default: str
+    voices: list[VoiceResponse]
+
+
+@router.get("/content/voices")
+def voices(config: ConfigDep) -> VoicesResponse:
+    """The coach voices a user can pick."""
+    catalog = config.coach_voices
+    return VoicesResponse(
+        default=catalog.default,
+        voices=[VoiceResponse(id=v.id, name=v.display_name) for v in catalog.voices],
+    )

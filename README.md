@@ -1,6 +1,6 @@
 # Voice Coach AI service
 
-DB and API service for Voice Coach AI: users, coach artifacts, the agents that create and remake them, and the Session Log. Clients are the website and the analytics service, in their own repos. Runs on your own computer.
+DB and API service for Voice Coach AI: users, coach artifacts, the agents that create and remake them, the Session Log, coach voices with text to speech, and feature requests and contact messages. Clients are the website and the analytics service, in their own repos. Runs on your own computer.
 
 Status: in development. See `configs/versions.json` for what is done.
 

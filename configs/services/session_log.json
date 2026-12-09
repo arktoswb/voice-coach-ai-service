@@ -1,0 +1,19 @@
+{
+  "description": "The Session Log: one row per finished coach session, which the client sends when the player ends. A row names the artifact played, and keeps its title as it was then, so the row still reads well after the artifact is renamed or deleted. steps_done counts steps finished, so it can pass the artifact's step count when the playlist repeats.",
+  "limits": {
+    "max_duration_seconds": 86400,
+    "max_steps_done": 100000
+  },
+  "answers": {
+    "not_found": {
+      "status": 404,
+      "code": "session_log_not_found",
+      "message": "The user has no Session Log row with this id."
+    },
+    "invalid": {
+      "status": 422,
+      "code": "session_log_invalid",
+      "message": "The duration or steps done are below zero or over the limit, or the start time has no time zone."
+    }
+  }
+}

@@ -14,6 +14,7 @@ dependencies = [
     "sqlalchemy>=2.0",
     "alembic>=1.16",
     "openai>=3.66.0",
+    "httpx2>=2.17.1",
 ]
 
 [project.scripts]
@@ -23,7 +24,6 @@ telemetry-doc = "app.services.telemetry.doc:main"
 [dependency-groups]
 dev = [
     "codespell>=2.3",
-    "httpx2>=2.17.1",
     "mypy>=1.13",
     "pytest>=8.3",
     "ruff>=0.8",

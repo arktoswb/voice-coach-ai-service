@@ -11,6 +11,7 @@ from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import User
 from app.services.artifacts.tasks import ArtifactTasks
+from app.services.speech.service import SpeechService
 from app.services.telemetry.store import TelemetryStore
 from app.services.users.service import user_for_token
 
@@ -51,6 +52,15 @@ def get_artifact_tasks(request: Request) -> ArtifactTasks:
 
 ArtifactTasksDep = Annotated[ArtifactTasks, Depends(get_artifact_tasks)]
 
+
+def get_speech(request: Request) -> SpeechService:
+    """Text to speech, with its cache."""
+    speech: SpeechService = request.app.state.speech
+    return speech
+
+
+SpeechDep = Annotated[SpeechService, Depends(get_speech)]
+
 _bearer = HTTPBearer(auto_error=False)
 
 
@@ -67,3 +77,18 @@ def get_current_user(
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+def get_optional_user(
+    config: ConfigDep,
+    db: DbDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> User | None:
+    """The logged-in user, or None when no token is sent. A token that names
+    no user is refused, as on calls that need login."""
+    if credentials is None:
+        return None
+    return get_current_user(config, db, credentials)
+
+
+OptionalUserDep = Annotated[User | None, Depends(get_optional_user)]

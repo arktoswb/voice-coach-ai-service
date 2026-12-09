@@ -1,0 +1,23 @@
+{
+  "description": "Feature requests and contact messages, each saved to its own table. A feature request needs login. A contact message can also be sent before login, so it may carry a name and an email to answer. Spaces at both ends of each text are dropped.",
+  "feature_request": {
+    "message_max_length": 5000
+  },
+  "contact_message": {
+    "message_max_length": 5000,
+    "name_max_length": 100,
+    "email_max_length": 200
+  },
+  "answers": {
+    "message_invalid": {
+      "status": 422,
+      "code": "feedback_message_invalid",
+      "message": "The message is empty or too long."
+    },
+    "field_too_long": {
+      "status": 422,
+      "code": "feedback_field_too_long",
+      "message": "A field is too long."
+    }
+  }
+}

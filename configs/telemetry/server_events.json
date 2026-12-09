@@ -328,6 +328,103 @@
           "required": false
         }
       }
+    },
+    {
+      "name": "session_logged",
+      "description": "A finished coach session was saved to the Session Log.",
+      "requires_user": true,
+      "fields": {
+        "session_log_id": {
+          "type": "string",
+          "description": "A Session Log row's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "An artifact's id.",
+          "required": true
+        },
+        "duration_seconds": {
+          "type": "integer",
+          "description": "How long the coach session ran, in seconds.",
+          "required": true
+        },
+        "steps_done": {
+          "type": "integer",
+          "description": "Number of steps finished in a coach session.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "session_log_deleted",
+      "description": "The user deleted a Session Log row.",
+      "requires_user": true,
+      "fields": {
+        "session_log_id": {
+          "type": "string",
+          "description": "A Session Log row's id.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "speech_served",
+      "description": "The service answered a text to speech call with audio, from the cache or from the provider. Not sent when the call failed.",
+      "requires_user": true,
+      "fields": {
+        "voice_id": {
+          "type": "string",
+          "description": "A coach voice's id, from configs/content/coach_voices.json.",
+          "required": true
+        },
+        "character_count": {
+          "type": "integer",
+          "description": "Number of characters in the text spoken. The provider bills by character when the audio was not cached.",
+          "required": true
+        },
+        "cached": {
+          "type": "boolean",
+          "description": "Whether the audio came from the cache, with no provider call.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "feature_request_submitted",
+      "description": "The user sent a feature request.",
+      "requires_user": true,
+      "fields": {
+        "feature_request_id": {
+          "type": "string",
+          "description": "A feature request's id.",
+          "required": true
+        },
+        "message": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The text of a feature request or contact message.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "contact_message_submitted",
+      "description": "Someone sent a contact message. Also allowed before login, with no user_id then.",
+      "requires_user": false,
+      "fields": {
+        "contact_message_id": {
+          "type": "string",
+          "description": "A contact message's id.",
+          "required": true
+        },
+        "message": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The text of a feature request or contact message.",
+          "required": true
+        }
+      }
     }
   ]
 }

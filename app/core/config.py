@@ -8,6 +8,7 @@ app.core.deps), never by reading files itself.
 """
 
 import json
+import logging
 import re
 from datetime import date
 from enum import StrEnum
@@ -47,6 +48,11 @@ class LogLevel(StrEnum):
     INFO = "INFO"
     WARNING = "WARNING"
     ERROR = "ERROR"
+
+    @property
+    def number(self) -> int:
+        """The level as the logging module numbers it."""
+        return logging.getLevelNamesMapping()[self.value]
 
 
 # configs/versions.json
@@ -525,6 +531,116 @@ class ArtifactTasksConfig(_Model):
     answers: ArtifactTaskAnswers
 
 
+class SessionLogLimits(_Model):
+    max_duration_seconds: int = Field(ge=1)
+    max_steps_done: int = Field(ge=1)
+
+
+class SessionLogAnswers(_Model):
+    not_found: ErrorAnswer
+    invalid: ErrorAnswer
+
+
+class SessionLogConfig(_Model):
+    """configs/services/session_log.json"""
+
+    description: str
+    limits: SessionLogLimits
+    answers: SessionLogAnswers
+
+
+class FeatureRequestLimits(_Model):
+    message_max_length: int = Field(ge=1)
+
+
+class ContactMessageLimits(_Model):
+    message_max_length: int = Field(ge=1)
+    name_max_length: int = Field(ge=1)
+    email_max_length: int = Field(ge=1)
+
+
+class FeedbackAnswers(_Model):
+    message_invalid: ErrorAnswer
+    field_too_long: ErrorAnswer
+
+
+class FeedbackConfig(_Model):
+    """configs/services/feedback.json"""
+
+    description: str
+    feature_request: FeatureRequestLimits
+    contact_message: ContactMessageLimits
+    answers: FeedbackAnswers
+
+
+class SpeechText(_Model):
+    description: str
+    max_length: int = Field(ge=1)
+
+
+class SpeechProvider(_Model):
+    description: str
+    url: str
+    api_key_secret: str
+    language_code: str
+    # A str.format() pattern with {language_code} and {voice_id}.
+    voice_name_format: str
+    audio_encoding: str
+    audio_content_type: str
+    # Null sends none: the voice's normal rate.
+    speaking_rate: float | None = Field(gt=0)
+    timeout_seconds: float = Field(gt=0)
+    failure_log_level: LogLevel
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        try:
+            self.voice_name("x")
+        except (KeyError, IndexError, ValueError) as error:
+            raise ValueError(
+                "voice_name_format takes only {language_code} and {voice_id}"
+            ) from error
+        return self
+
+    def voice_name(self, voice_id: str) -> str:
+        """The provider's name of a voice from the voice catalog."""
+        return self.voice_name_format.format(
+            language_code=self.language_code, voice_id=voice_id
+        )
+
+
+class SpeechCacheConfig(_Model):
+    description: str
+    enabled: bool
+    folder: str
+    max_megabytes: float = Field(gt=0)
+
+    @property
+    def path(self) -> Path:
+        return _resolve(self.folder)
+
+    @property
+    def max_bytes(self) -> int:
+        return int(self.max_megabytes * 1024 * 1024)
+
+
+class SpeechAnswers(_Model):
+    text_invalid: ErrorAnswer
+    voice_unknown: ErrorAnswer
+    unavailable: ErrorAnswer
+    provider_failed: ErrorAnswer
+
+
+class SpeechConfig(_Model):
+    """configs/services/speech.json"""
+
+    description: str
+    text: SpeechText
+    provider: SpeechProvider
+    cache: SpeechCacheConfig
+    answers: SpeechAnswers
+
+
 # configs/content/
 
 
@@ -550,6 +666,12 @@ class ExamplePromptsConfig(_Model):
 
 class CoachVoice(_Model):
     id: str
+    # What the voice picker shows. Left out when it is the id.
+    name: str | None = Field(default=None, min_length=1)
+
+    @property
+    def display_name(self) -> str:
+        return self.name or self.id
 
 
 class CoachVoicesConfig(_Model):
@@ -868,6 +990,9 @@ class AppConfig(_Model):
     users: UsersConfig
     artifacts: ArtifactsConfig
     artifact_tasks: ArtifactTasksConfig
+    session_log: SessionLogConfig
+    feedback: FeedbackConfig
+    speech: SpeechConfig
     coach_voices: CoachVoicesConfig
     example_prompts: ExamplePromptsConfig
     providers: ProvidersConfig
@@ -876,6 +1001,10 @@ class AppConfig(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        if self.speech.provider.api_key_secret not in Secrets.model_fields:
+            raise ValueError(
+                f"speech: unknown secret {self.speech.provider.api_key_secret}"
+            )
         for name, provider in self.providers.routes.providers.items():
             secret = provider.api_key_secret
             if secret is not None and secret not in Secrets.model_fields:
@@ -920,6 +1049,9 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),
     "artifact_tasks": ("services/artifact_tasks.json", ArtifactTasksConfig),
+    "session_log": ("services/session_log.json", SessionLogConfig),
+    "feedback": ("services/feedback.json", FeedbackConfig),
+    "speech": ("services/speech.json", SpeechConfig),
     "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
     "example_prompts": ("content/example_prompts.json", ExamplePromptsConfig),
     "providers": ("providers/", ProvidersConfig),
