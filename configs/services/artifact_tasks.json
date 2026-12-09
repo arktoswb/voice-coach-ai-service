@@ -1,7 +1,10 @@
 {
-  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends; there is no streaming. prompt_max_length is the longest request a user can type, in characters. A longer one is refused and logged at prompt_max_length_reached_log_level.",
-  "prompt_max_length": 2000,
-  "prompt_max_length_reached_log_level": "ERROR",
+  "description": "Tasks that create or remake an artifact with an agent. A client starts one and polls it until it ends; there is no streaming.",
+  "user_request": {
+    "description": "What the user typed in the create or remake box, sent as prompt in POST /artifact-tasks/create and /artifact-tasks/remake. It becomes part of the agent's user prompt; it is not the system prompt. max_length is its longest length in characters, spaces at both ends not counted. A longer one is refused with prompt_invalid and logged at max_length_reached_log_level.",
+    "max_length": 2000,
+    "max_length_reached_log_level": "ERROR"
+  },
   "context": {
     "description": "The user's artifacts the agent reads, to fit what the user already has: those with ai_can_read on, other than the artifact being remade, newest first. max_artifacts caps the list after that filter, so the agent reads the newest max_artifacts readable artifacts. The artifact being remade is read whatever its ai_can_read, and does not count. When the user has more readable artifacts than that, the task is logged at max_artifacts_reached_log_level.",
     "max_artifacts": 50,

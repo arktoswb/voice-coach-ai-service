@@ -366,13 +366,13 @@ def test_a_prompt_over_the_limit_is_logged(
 ) -> None:
     auth = _register(client, headers, "Anna")
     settings = config.artifact_tasks
-    prompt = "x" * (settings.prompt_max_length + 1)
+    prompt = "x" * (settings.user_request.max_length + 1)
     response = client.post(
         "/artifact-tasks/create", json={"prompt": prompt}, headers=auth
     )
     assert response.status_code == settings.answers.prompt_invalid.status
     [record] = [r for r in caplog.records if "over the limit" in r.getMessage()]
-    assert record.levelname == settings.prompt_max_length_reached_log_level
+    assert record.levelname == settings.user_request.max_length_reached_log_level
 
 
 def _during_the_agent_call(
@@ -455,7 +455,7 @@ def test_bad_requests(
 ) -> None:
     auth = _register(client, headers, "Anna")
     settings = config.artifact_tasks
-    too_long = "x" * (settings.prompt_max_length + 1)
+    too_long = "x" * (settings.user_request.max_length + 1)
     for prompt in ["", "   ", too_long]:
         response = client.post(
             "/artifact-tasks/create", json={"prompt": prompt}, headers=auth
@@ -463,7 +463,7 @@ def test_bad_requests(
         assert response.status_code == 422
         error = response.json()["error"]
         assert error["code"] == settings.answers.prompt_invalid.code
-        assert error["max_length"] == settings.prompt_max_length
+        assert error["max_length"] == settings.user_request.max_length
     other = _register(client, headers, "Ben")
     bens = _create_by_hand(client, other, "Ben's")
     body = {"artifact_id": bens, "prompt": "Longer"}

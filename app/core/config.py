@@ -476,6 +476,12 @@ class ArtifactsConfig(_Model):
         return self
 
 
+class ArtifactTaskUserRequest(_Model):
+    description: str
+    max_length: int = Field(ge=1)
+    max_length_reached_log_level: LogLevel
+
+
 class ArtifactTaskContext(_Model):
     description: str
     max_artifacts: int = Field(ge=0)
@@ -511,8 +517,7 @@ class ArtifactTasksConfig(_Model):
     """configs/services/artifact_tasks.json"""
 
     description: str
-    prompt_max_length: int = Field(ge=1)
-    prompt_max_length_reached_log_level: LogLevel
+    user_request: ArtifactTaskUserRequest
     context: ArtifactTaskContext
     running: ArtifactTaskRunning
     finished: ArtifactTaskFinished

@@ -198,18 +198,18 @@ class ArtifactTasks:
 
     def _check_prompt(self, prompt: str) -> str:
         text = prompt.strip()
-        too_long = len(text) > self._settings.prompt_max_length
+        too_long = len(text) > self._settings.user_request.max_length
         if too_long:
             logger.log(
-                _level(self._settings.prompt_max_length_reached_log_level),
-                "Artifact task prompt of %d characters is over the limit of %d",
+                _level(self._settings.user_request.max_length_reached_log_level),
+                "Artifact task user request of %d characters is over the limit of %d",
                 len(text),
-                self._settings.prompt_max_length,
+                self._settings.user_request.max_length,
             )
         if not text or too_long:
             raise ApiError(
                 self._settings.answers.prompt_invalid,
-                max_length=self._settings.prompt_max_length,
+                max_length=self._settings.user_request.max_length,
             )
         return text
 
