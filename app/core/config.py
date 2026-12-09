@@ -909,7 +909,9 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
 
 # A JSON value written as {"$file": "name.md"} is the text of that file,
 # relative to the JSON file's folder, for text too long to read in JSON, such
-# as prompts. One newline at the end of the file is dropped.
+# as prompts. One newline at the end of the file is dropped. A list of names,
+# such as {"$file": ["agent.md", "shared.md"]}, is their texts in that order,
+# joined with a blank line, so agents can share part of a prompt.
 FILE_REFERENCE = "$file"
 
 
@@ -922,8 +924,16 @@ def _include_files(value: Any, folder: Path, root: Path, used: set[Path]) -> Any
         return value
     if set(value) != {FILE_REFERENCE}:
         return {k: _include_files(v, folder, root, used) for k, v in value.items()}
-    name = value[FILE_REFERENCE]
-    path = (folder / str(name)).resolve()
+    names = value[FILE_REFERENCE]
+    if not isinstance(names, list):
+        names = [names]
+    if not names:
+        raise ConfigError(f"{FILE_REFERENCE} in {folder} names no file")
+    return "\n\n".join(_include_file(str(name), folder, root, used) for name in names)
+
+
+def _include_file(name: str, folder: Path, root: Path, used: set[Path]) -> str:
+    path = (folder / name).resolve()
     if not path.is_relative_to(root.resolve()):
         raise ConfigError(f"{FILE_REFERENCE} {name!r} in {folder} is outside configs/")
     try:

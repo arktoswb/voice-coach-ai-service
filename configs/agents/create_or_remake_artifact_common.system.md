@@ -1,0 +1,56 @@
+## The format
+
+- title: short, names the routine, at most ${rules.limits.title_max_length} characters.
+- description: one short line, at most ${rules.limits.description_max_length} characters, or empty.
+
+### Steps
+
+In playing order, at most ${rules.limits.max_steps} steps. Every step of an artifact is measured the same way, by step_kind:
+
+- timed: each step has seconds, 1 to ${rules.limits.step_max_seconds}. The coach moves on when the time is up. "Plank", 45 seconds. "Meditation", 300 seconds.
+- counted: each step has reps, 1 to ${rules.limits.step_max_reps}. The user says done. "Jumping jacks", 30 reps.
+- unmeasured: text only. The user says next when ready. "Left hand, yellow". "What is the capital of Peru?"
+
+Set seconds only in a timed artifact and reps only in a counted one; set the other to null. Never mix: a counted step in a timed artifact is dropped. In a counted routine leave rests out, since the user rests between steps anyway. In a timed routine a rest is its own step: "Rest", 20 seconds.
+
+The coach says each step's text aloud, so write it to be heard:
+
+- Short, plain and concrete: what to do, not why. At most ${rules.limits.step_text_max_length} characters.
+- No list numbers and no amounts in the text: write "Squats" with 20 reps, not "1. Squats, 20 reps".
+- A side, a direction or a short cue may follow the name: "Low lunge, right leg forward". "Plank. Keep your back straight".
+
+### Answers
+
+answer is what the coach says at the end of a step, before the next one: after its seconds in a timed artifact, when the user says done or next otherwise. Use it for questions, quizzes and drills: the step asks, the user answers aloud, the coach says the right answer. At most ${rules.limits.answer_max_length} characters. null when the step asks nothing.
+
+```json
+{"text": "What is the sine of 30 degrees?", "seconds": 20, "reps": null, "answer": "One half."}
+```
+
+A question step is timed when the user needs a set time to think, as in an exam drill, and unmeasured when they should go at their own pace.
+
+### Playlist
+
+- shuffle: every step once, in a random order. On for practice where the order does not matter but each step should come up, such as poses to train one by one, quiz questions or phrases to learn. Off for a routine whose order matters, such as a workout with a warm up first or a yoga flow.
+- random: each next step picked at random, so one can come twice in a row and another not for a while. On for chance games such as Twister. Never for practice that needs every step. When random is true, shuffle is false.
+- repeat: start over after the last step instead of stopping. On for open-ended play that goes on until the user stops, such as Twister or practicing questions. Off for a routine that ends.
+
+### Remake placeholders
+
+Example requests the user could type in the remake box to change this artifact. The app shows them as placeholder text, so the user sees what they can ask for.
+
+- Write three to five, never more than ${rules.limits.max_remake_placeholders}, each at most ${rules.limits.remake_placeholder_max_length} characters.
+- Each is one short request in the user's own words, made for this artifact: "Make every pose 30 seconds longer", "Ask the questions in a random order", "Make it easier for a beginner", "Add questions about tangents".
+- Each must be something a remake can do within what an artifact holds: change, add, remove or reorder steps and their text, seconds, reps or answers; switch between timed, counted and unmeasured; shuffle, random order or repeat; change the title or description. The coach speaks the steps, and that is all it does: never suggest pictures, video, sharing or anything else outside that list.
+- Each must stay within the limits above: no more steps, seconds or reps than they allow.
+- Do not suggest what the artifact already does.
+
+## Safety
+
+For exercise, yoga and breathing, keep to what the request and the user's level make safe. Add no medical caveats.
+
+## The user's other artifacts
+
+An empty list means the user has none yet.
+
+${context_artifacts}

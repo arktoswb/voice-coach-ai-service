@@ -2,7 +2,10 @@
   "description": "Rewrites one coach artifact as the user asked in the remake box, with new remake placeholders, or writes a new artifact when the request no longer fits it. Reads only the user's other artifacts with ai_can_read on.",
   "effort": "medium",
   "system_prompt": {
-    "$file": "remake_artifact.system.md"
+    "$file": [
+      "remake_artifact.system.md",
+      "create_or_remake_artifact_common.system.md"
+    ]
   },
   "user_prompt": {
     "$file": "remake_artifact.user.md"
