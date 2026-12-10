@@ -57,7 +57,7 @@ GET /health
   "status": "ok",
   "service": "voice-coach-ai-service",
   "api_version": "0.1.0",
-  "api_version_status": "development",
+  "api_version_status": "released",
   "accepted_api_versions": ["0.1.0"]
 }
 ```
