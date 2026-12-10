@@ -10,9 +10,11 @@ acknowledges them. Each change has its time, so the reader can also freeze
 historical snapshots, such as one per day: a delete changes the current one
 only. When changes it has not read were deleted, by age or because it
 acknowledged past them, reading answers fell_behind. The reader then rebuilds
-its current snapshot: it notes as_of_sequence first, copies every entity page
-by page, and reads the feed after as_of_sequence. A row written while it
-copied has a change after as_of_sequence, so the copy ends up right.
+its current snapshot: it notes snapshot_through and deleted_through first,
+copies every entity page by page, and reads the feed after deleted_through,
+applying upserts and deletes only after snapshot_through. A row written while
+it copied has a change after snapshot_through, so the copy ends up right, and
+the telemetry events still in the feed, which have no snapshot, are read too.
 
 Errors are raised as ApiError with the answers of the change feed config.
 """
@@ -89,10 +91,19 @@ def _raise_to(db: Session, column: InstrumentedAttribute[int], value: int) -> No
     )
 
 
-def _latest(db: Session, state: FeedState) -> int:
-    """The highest sequence number given out so far."""
-    newest = db.scalar(select(func.max(AnalyticsChange.sequence))) or 0
-    return max(newest, state.deleted_through)
+def _state_and_latest(db: Session) -> tuple[FeedState, int]:
+    """The state and the highest sequence number given out so far, read in
+    one statement: read apart, a prune between them could delete the newest
+    changes after the state was read, and the latest would come out low."""
+    newest = select(func.max(AnalyticsChange.sequence)).scalar_subquery()
+    deleted, acknowledged, newest_now = db.execute(
+        select(
+            AnalyticsFeedState.deleted_through,
+            AnalyticsFeedState.acknowledged_through,
+            newest,
+        )
+    ).one()
+    return FeedState(deleted, acknowledged), max(newest_now or 0, deleted)
 
 
 def _page_size(config: AppConfig, limit: int | None) -> int:
@@ -119,8 +130,7 @@ def _check_position(
 def read(db: Session, config: AppConfig, after: int, limit: int | None) -> ChangePage:
     """The changes after the sequence number after, oldest first."""
     size = _page_size(config, limit)
-    state = _state(db)
-    latest = _latest(db, state)
+    state, latest = _state_and_latest(db)
     _check_position(config, state, latest, after)
     query = (
         select(AnalyticsChange)
@@ -144,20 +154,29 @@ def read(db: Session, config: AppConfig, after: int, limit: int | None) -> Chang
     return ChangePage(changes, next_after, has_more, latest)
 
 
+@dataclass(frozen=True)
+class Acknowledged:
+    # The stored checkpoint, which never goes down: higher than through when
+    # a higher number was acknowledged before.
+    acknowledged_through: int
+    # How many changes this call deleted.
+    deleted: int
+
+
 def acknowledge(
     db: Session, config: AppConfig, through: int, now: datetime | None = None
-) -> int:
-    """Acknowledge every change up to the sequence number through, and prune.
-    Returns how many changes were deleted."""
-    state = _state(db)
-    latest = _latest(db, state)
+) -> Acknowledged:
+    """Acknowledge every change up to the sequence number through, and
+    prune."""
+    latest = _state_and_latest(db)[1]
     if through > latest:
         raise ApiError(
             config.analytics_change_feed.answers.sequence_ahead, latest_sequence=latest
         )
     _raise_to(db, AnalyticsFeedState.acknowledged_through, through)
     db.commit()
-    return prune(db, config, now)
+    stored = _state(db).acknowledged_through
+    return Acknowledged(stored, prune(db, config, now))
 
 
 def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
@@ -198,10 +217,24 @@ def prune(db: Session, config: AppConfig, now: datetime | None = None) -> int:
     return int(count)
 
 
-def snapshot_start(db: Session, config: AppConfig) -> tuple[int, list[str]]:
-    """The sequence number to read the feed after once the snapshot is copied,
-    and the entities to copy."""
-    return _latest(db, _state(db)), list(config.analytics_change_feed.entities)
+@dataclass(frozen=True)
+class SnapshotStart:
+    # The snapshot includes every change through this sequence number: apply
+    # upserts and deletes only after it.
+    snapshot_through: int
+    # Changes through this sequence number are deleted: read the feed after
+    # it, so the telemetry events still in the feed, which have no snapshot,
+    # are not skipped.
+    deleted_through: int
+    entities: list[str]
+
+
+def snapshot_start(db: Session, config: AppConfig) -> SnapshotStart:
+    """Where the snapshot stands in the feed, where to read the feed after it
+    is copied, and the entities to copy."""
+    state, latest = _state_and_latest(db)
+    entities = list(config.analytics_change_feed.entities)
+    return SnapshotStart(latest, state.deleted_through, entities)
 
 
 def snapshot_page(

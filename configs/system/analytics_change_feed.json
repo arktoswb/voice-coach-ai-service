@@ -112,7 +112,7 @@
     "fell_behind": {
       "status": 410,
       "code": "change_feed_fell_behind",
-      "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after its as_of_sequence."
+      "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after the deleted_through they give."
     },
     "sequence_ahead": {
       "status": 409,

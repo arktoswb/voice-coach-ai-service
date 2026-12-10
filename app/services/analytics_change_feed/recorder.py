@@ -2,11 +2,13 @@
 
 A service that writes a row of an entity the config lists calls
 record_upsert() or record_delete() in the same transaction, before it
-commits, and only when the write changed analytics data. A row of a table the
-config does not list records nothing, so the config alone decides what
-analytics gets. Telemetry events are recorded with record_telemetry(), and
-kept nowhere else. The payload holds the entity's fields from the config: JSON
-text columns parsed, datetimes in ISO 8601.
+commits. For an update it passes the row's payload from before the write,
+from analytics_payload(), and record_upsert() records only when the
+configured fields changed. A row of a table the config does not list records
+nothing, so the config alone decides what analytics gets. Telemetry events
+are recorded with record_telemetry(), and kept nowhere else. The payload holds
+the entity's fields from the config: JSON text columns parsed, datetimes in
+ISO 8601.
 """
 
 import json
@@ -77,19 +79,39 @@ def _entity(config: AppConfig, obj: Any) -> str | None:
     return config.analytics_change_feed.entity_of_table(_table(inspect(obj).mapper))
 
 
-def record_upsert(db: Session, config: AppConfig, obj: Any) -> None:
-    """Record obj's row as it is now. Flushes first, so a new row has its id."""
+def analytics_payload(config: AppConfig, obj: Any) -> dict[str, Any] | None:
+    """obj's payload as it is now, to pass to record_upsert() as before.
+    None when its table is not an analytics entity."""
+    entity = _entity(config, obj)
+    return None if entity is None else payload(config, entity, obj)
+
+
+def record_upsert(
+    db: Session, config: AppConfig, obj: Any, before: dict[str, Any] | None = None
+) -> None:
+    """Record obj's row as it is in the DB now, unless its payload equals
+    before, the payload of an updated row from before the write. A new row is
+    always recorded. Flushes first, so a new row has its id."""
     entity = _entity(config, obj)
     if entity is None:
         return
     db.flush()
+    # The flush wrote the row, so this connection holds SQLite's write lock:
+    # the refresh reads the latest committed row with this write on it, and
+    # no other write can commit before ours. obj alone can be stale: a
+    # request that changed one column still holds the others as it loaded
+    # them, while another request may have changed them since.
+    db.refresh(obj)
+    after = payload(config, entity, obj)
+    if after == before:
+        return
     db.add(
         AnalyticsChange(
             created_at=utc_now(),
             entity=entity,
             entity_id=str(row_id(obj)),
             operation=AnalyticsChangeOperation.UPSERT.value,
-            payload=json.dumps(payload(config, entity, obj)),
+            payload=json.dumps(after),
         )
     )
 

@@ -129,7 +129,11 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     response = client.get("/analytics/snapshot", headers=feed_headers)
     _check(response.status_code == 200, "start a snapshot", response)
     start = response.json()
-    as_of = start["as_of_sequence"]
+    snapshot_through = start["snapshot_through"]
+    _check(
+        start["deleted_through"] <= snapshot_through,
+        "the snapshot's deleted_through is at most snapshot_through",
+    )
     for entity in ["users", "artifacts", "session_logs"]:
         _check(entity in start["entities"], f"the snapshot lists {entity}")
     telemetry = config.analytics_change_feed.telemetry.entity
@@ -174,11 +178,11 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     _check(response.status_code == 201, "send a contact message", response)
     message_id = response.json()["id"]
 
-    changes, last = read_all(client, feed_headers, as_of)
+    changes, last = read_all(client, feed_headers, snapshot_through)
     sequences = [c["sequence"] for c in changes]
     _check(
-        sequences == sorted(sequences) and all(s > as_of for s in sequences),
-        "changes come after as_of_sequence, in order",
+        sequences == sorted(sequences) and all(s > snapshot_through for s in sequences),
+        "changes come after snapshot_through, in order",
     )
     user = _latest(changes, "users", user_id)
     _check(
@@ -312,7 +316,7 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     )
     _check(response.status_code == 200, "reading on from there works", response)
     response = client.get(
-        "/analytics/changes", params={"after": as_of}, headers=feed_headers
+        "/analytics/changes", params={"after": snapshot_through}, headers=feed_headers
     )
     if config.analytics_change_feed.retention.acknowledged_keep_seconds == 0:
         _check(

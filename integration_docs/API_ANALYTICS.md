@@ -164,7 +164,7 @@ POST /analytics/changes/acknowledge
 {"acknowledged_through": 44, "deleted": 3}
 ```
 
-`deleted` is how many changes this call deleted. Acknowledging a number at or below one acknowledged before changes nothing.
+`acknowledged_through` is the stored checkpoint, which never goes down: acknowledging a number at or below one acknowledged before changes nothing, and the answer gives the higher number. `deleted` is how many changes this call deleted.
 
 Errors:
 
@@ -186,7 +186,7 @@ The reader fell behind when changes after its number were deleted before it read
 {
   "error": {
     "code": "change_feed_fell_behind",
-    "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after its as_of_sequence.",
+    "message": "Changes after this sequence number were already deleted. Rebuild the current snapshot from the snapshot endpoints, then read the feed after the deleted_through they give.",
     "deleted_through": 120
   }
 }
@@ -194,11 +194,11 @@ The reader fell behind when changes after its number were deleted before it read
 
 The reader rebuilds its current snapshot:
 
-1. `GET /analytics/snapshot`, and keep `as_of_sequence`.
+1. `GET /analytics/snapshot`, and keep `snapshot_through` and `deleted_through`.
 2. Empty the current snapshot, then read every page of every entity with `GET /analytics/snapshot/{entity}` into it.
-3. Read the feed after `as_of_sequence`, as usual.
+3. Read the feed after `deleted_through`, and acknowledge as usual. Store every `telemetry_event`, once per `event_id`. Apply an `upsert` or `delete` only when its sequence is above `snapshot_through`: the snapshot already holds the entities up to there.
 
-An entity written while the snapshot is read has a change after `as_of_sequence`, so step 3 sets it right. Apply snapshot rows and changes as upserts, so an entity read twice is no problem. Step 3 must start before `max_age_days` pass, or the feed falls behind again.
+Telemetry events have no snapshot, so step 3 reads after `deleted_through`, not after `snapshot_through`: otherwise the events still in the feed at or below `snapshot_through` would be skipped. An entity written while the snapshot is read has a change after `snapshot_through`, so step 3 sets it right. Apply snapshot rows and changes as upserts, so an entity read twice is no problem. Step 3 must start before `max_age_days` pass, or the feed falls behind again.
 
 The snapshot is the state now, and has no telemetry events. Historical snapshots analytics froze before stay as they are. The changes it missed are gone, events included, so the days it missed cannot be rebuilt exactly.
 
@@ -206,9 +206,13 @@ A new analytics DB, and one for a service DB that held rows before the feed exis
 
 ### GET /analytics/snapshot
 
+- `snapshot_through`: the snapshot includes every change through this sequence.
+- `deleted_through`: changes through this sequence are deleted, as in the `410` answer. Read the feed after it once the snapshot is copied. At most `snapshot_through`.
+
 ```json
 {
-  "as_of_sequence": 120,
+  "snapshot_through": 151,
+  "deleted_through": 120,
   "entities": ["users", "artifacts", "session_logs", "feature_requests", "contact_messages", "agent_calls"]
 }
 ```

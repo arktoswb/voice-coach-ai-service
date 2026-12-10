@@ -64,6 +64,7 @@ class AcknowledgeRequest(BaseModel):
 
 
 class AcknowledgeResponse(BaseModel):
+    # The stored checkpoint, which may be higher than through.
     acknowledged_through: int
     deleted: int
 
@@ -73,20 +74,30 @@ def acknowledge(
     body: AcknowledgeRequest, config: ConfigDep, db: DbDep
 ) -> AcknowledgeResponse:
     """Acknowledge the changes up to through, which may delete them."""
-    deleted = service.acknowledge(db, config, body.through)
-    return AcknowledgeResponse(acknowledged_through=body.through, deleted=deleted)
+    done = service.acknowledge(db, config, body.through)
+    return AcknowledgeResponse(
+        acknowledged_through=done.acknowledged_through, deleted=done.deleted
+    )
 
 
 class SnapshotResponse(BaseModel):
-    as_of_sequence: int
+    # The snapshot includes every change through this sequence.
+    snapshot_through: int
+    # Changes through this sequence are deleted: read the feed after it.
+    deleted_through: int
     entities: list[str]
 
 
 @router.get("/analytics/snapshot", response_model=SnapshotResponse)
 def snapshot(config: ConfigDep, db: DbDep) -> SnapshotResponse:
-    """Where to resume the feed after copying the snapshot, and what to copy."""
-    as_of, entities = service.snapshot_start(db, config)
-    return SnapshotResponse(as_of_sequence=as_of, entities=entities)
+    """Where the snapshot stands in the feed, where to read after copying it,
+    and what to copy."""
+    start = service.snapshot_start(db, config)
+    return SnapshotResponse(
+        snapshot_through=start.snapshot_through,
+        deleted_through=start.deleted_through,
+        entities=start.entities,
+    )
 
 
 class SnapshotRow(BaseModel):

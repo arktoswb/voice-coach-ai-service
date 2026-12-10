@@ -27,11 +27,14 @@ class TelemetryStore:
         self.session_factory = session_factory
 
     def append(self, records: list[TelemetryRecord]) -> None:
-        """Put the records in the feed, in one transaction. A record repeated
-        in the batch goes in once."""
+        """Put the records in the feed, in one transaction. An event_id
+        repeated in the batch goes in once, as first received, as analytics
+        keeps it."""
         if not records:
             return
-        unique = {str(r.event_id): r for r in records}
+        unique: dict[str, TelemetryRecord] = {}
+        for record in records:
+            unique.setdefault(str(record.event_id), record)
         with self.session_factory() as db:
             for event_id, record in unique.items():
                 record_telemetry(

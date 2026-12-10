@@ -33,7 +33,11 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Artifact, User
-from app.services.analytics_change_feed.recorder import record_delete, record_upsert
+from app.services.analytics_change_feed.recorder import (
+    analytics_payload,
+    record_delete,
+    record_upsert,
+)
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
@@ -315,6 +319,8 @@ def _try_change(
     artifact = get_artifact(db, config, user, artifact_id)
     db.refresh(artifact)
     stored, stored_versions = artifact.document, artifact.previous_versions
+    # The write below goes through only if the row is still this one.
+    analytics_before = analytics_payload(config, artifact)
     before = read_document(stored)
     after, repairs, versions = change(before, versions_of(artifact))
     new_versions = stored_versions if versions is None else json.dumps(versions)
@@ -336,9 +342,7 @@ def _try_change(
         db.rollback()
         return None
     db.refresh(artifact)
-    if after != before:
-        # The analytics fields changed, not only the changes kept to undo.
-        record_upsert(db, config, artifact)
+    record_upsert(db, config, artifact, analytics_before)
     db.commit()
     return Saved(artifact, after, before, repairs)
 
