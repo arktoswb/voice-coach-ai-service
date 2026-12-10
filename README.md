@@ -1,19 +1,29 @@
 # Voice Coach AI service
 
-Voice Coach AI is a coach you listen to while you move. You describe what you want in a sentence, an AI agent turns it into a routine of steps, and the coach plays it step by step in one of 12 voices, listening for voice commands. Use cases:
+This is an open-sourced backend service for an agentic app that generates commands and drills. You describe what you want in a sentence, an AI agent turns it into a routine of steps, and the coach plays it step by step in one of 12 voices, listening for voice commands. Use cases:
 
 - Twister with your own commands, such as "head on color".
 - Exercise routines and workouts.
 - Pose training, such as yoga.
 - Language learning: a phrase, time to answer, then the translation.
-- Trigonometry, or any other question drill.
+- Any question drills. Try trigonometry questions for example.
 
-This repo is the DB and API service. It runs on your own computer. The website and the analytics service are its clients.
+Beyond the app, the repo is an example of keeping an agentic, vibe-coded project maintainable:
+
+- `REPO_ARCHITECTURE.md` says where every file goes, including folders that do not exist yet, and every session reads it first.
+- Business logic lives in `configs/`, each file checked by a typed model at startup. Most code is boilerplate that implements configs, so most changes are config edits.
+- `CLAUDE.md` gives each session a routine: what to read at the start, and at the end what to log in `configs/versions.json`, which docs to update, and which checks to run.
+- `configs/versions.json` keeps released API versions compatible, and every call names the version its client was built against.
+- `integration_docs/` is the contract with the other repos, and `strategy_docs/DECISIONS.md` says why things are the way they are.
+
+See [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md).
+
+This repo is the DB and API service. It's a simplified example repo, not a launched product - it runs on your own computer. The website and the analytics service are its clients.
 
 ## What is included
 
 - Users who log in by picking or typing a name, with settings: color theme and coach voice.
-- Coach artifacts: create, edit, delete, undo changes, and a per-artifact switch for whether AI may read it.
+- Coach artifacts: create, edit, delete, undo changes, and a per-artifact permission settings on whether AI may read it.
 - AI create and remake of an artifact with OpenAI, as tasks the client polls.
 - Text to speech for the coach's voice through Google Cloud, cached on disk.
 - Session Log of finished coach sessions, feature requests and contact messages.
@@ -37,18 +47,6 @@ A real product would add:
 - Privacy controls.
 - Log shipping to a service such as Sentry, with a bot that triages the issues. Here logs only go to stderr.
 
-## How this repo can be useful
-
-Beyond the app, the repo is an example of keeping an agentic, vibe-coded project maintainable:
-
-- `REPO_ARCHITECTURE.md` says where every file goes, including folders that do not exist yet, and every session reads it first.
-- Business logic lives in `configs/`, each file checked by a typed model at startup. Code is boilerplate that implements configs, so most changes are config edits.
-- `CLAUDE.md` gives each session a routine: what to read at the start, and at the end what to log in `configs/versions.json`, which docs to update, and which checks to run.
-- `configs/versions.json` keeps released API versions compatible, and every call names the version its client was built against.
-- `integration_docs/` is the contract with the other repos, and `strategy_docs/DECISIONS.md` says why things are the way they are.
-
-See [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md).
-
 ## Other repos
 
 - Analytics: own DB, service and dashboard, fed by the change feed. Link to come.
@@ -66,7 +64,7 @@ uv run serve     # run at http://127.0.0.1:8000 (API docs at /docs)
 
 The first run creates the SQLite DB in `data/`, and every start migrates it to the latest schema.
 
-Copy `.env.example` to `.env` and fill in the keys you have.
+Copy `.env.example` to `.env` and fill in the keys you have. Each one is described in `configs/secrets.json`.
 
 ## Run an agent
 
