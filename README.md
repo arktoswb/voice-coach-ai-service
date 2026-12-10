@@ -4,6 +4,7 @@ DB and API service for Voice Coach AI: users, coach artifacts, the agents that c
 
 Status: in development. See `configs/versions.json` for what is done.
 
+
 ## Run locally
 
 Needs [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs the right Python by itself.
