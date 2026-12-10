@@ -58,7 +58,9 @@ def test_speech_uses_the_voice_name_and_cache(
         assert response.status_code == 200
         assert response.content == f"audio:{voice_name}:Breathe in.".encode()
     assert synthesizer.calls == [("Breathe in.", voice_name)]
-    served = [r.data for r in telemetry_store.read() if r.event == "speech_served"]
+    served = [
+        r.event_data for r in telemetry_store.read() if r.event == "speech_served"
+    ]
     assert served == [
         {"voice_id": voice_id, "character_count": 11, "cached": cached}
         for cached in (False, True)

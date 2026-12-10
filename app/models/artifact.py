@@ -4,6 +4,7 @@ from sqlalchemy import ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
+from app.models.analytics_change import JSON_TEXT
 
 
 class Artifact(Base):
@@ -24,10 +25,12 @@ class Artifact(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     # The document as JSON, always repaired and valid when saved.
-    document: Mapped[str] = mapped_column(Text)
+    document: Mapped[str] = mapped_column(Text, info={JSON_TEXT: True})
     # The content changes that can be undone, oldest first, as a JSON list of
     # {"origin", "task_id", "document"}: who made the change (manual or ai),
     # the remake task for ai, and the document it replaced, or null when a
     # remake saved this artifact as new. Undo takes the last. Holds at most as
     # many as the artifacts config says.
-    previous_versions: Mapped[str] = mapped_column(Text, default="[]")
+    previous_versions: Mapped[str] = mapped_column(
+        Text, default="[]", info={JSON_TEXT: True}
+    )

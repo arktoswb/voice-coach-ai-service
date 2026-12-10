@@ -245,8 +245,8 @@ def test_a_failed_agent_call_fails_the_task(
     answer = config.artifact_tasks.answers.agent_failed
     assert task["error"] == {"code": answer.code, "message": answer.message}
     finished = [r for r in telemetry_store.read() if r.event == "create_finished"]
-    assert finished[0].data["error_code"] == answer.code
-    assert "agent_call_id" in finished[0].data
+    assert finished[0].event_data["error_code"] == answer.code
+    assert "agent_call_id" in finished[0].event_data
 
 
 def test_create_telemetry(
@@ -265,25 +265,25 @@ def test_create_telemetry(
         "create_finished",
     ]
     _, requested, created, finished = records
-    assert requested.data == {
+    assert requested.event_data == {
         "task_id": task["task_id"],
         "prompt": "A workout",
         "context_artifact_count": 1,
     }
-    assert created.data == {
+    assert created.event_data == {
         "artifact_id": str(task["saved_artifact_id"]),
         "origin": "ai",
         "step_count": 2,
         "task_id": task["task_id"],
     }
-    assert finished.data["task_status"] == "succeeded"
-    assert finished.data["artifact_id"] == str(task["saved_artifact_id"])
-    assert finished.data["repair_count"] == 0
-    assert isinstance(finished.data["duration_ms"], int)
+    assert finished.event_data["task_status"] == "succeeded"
+    assert finished.event_data["artifact_id"] == str(task["saved_artifact_id"])
+    assert finished.event_data["repair_count"] == 0
+    assert isinstance(finished.event_data["duration_ms"], int)
     assert finished.session_id == headers["X-Session-Id"]
     with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
         call = db.scalars(select(AgentCall)).one()
-    assert finished.data["agent_call_id"] == str(call.id)
+    assert finished.event_data["agent_call_id"] == str(call.id)
     assert (call.agent, call.user_id) == ("create_artifact", 1)
 
 
@@ -313,10 +313,10 @@ def test_remake_replaces_the_artifact_and_keeps_ai_can_read(
 
     events = [r for r in telemetry_store.read() if "remake" in r.event]
     assert [r.event for r in events] == ["remake_requested", "remake_finished"]
-    assert events[0].data["artifact_id"] == str(artifact_id)
+    assert events[0].event_data["artifact_id"] == str(artifact_id)
     updated = [r for r in telemetry_store.read() if r.event == "artifact_updated"]
-    assert updated[0].data["origin"] == "ai"
-    assert updated[0].data["task_id"] == task["task_id"]
+    assert updated[0].event_data["origin"] == "ai"
+    assert updated[0].event_data["task_id"] == task["task_id"]
 
 
 def test_one_remake_runs_per_artifact(
@@ -625,11 +625,11 @@ def test_a_request_that_no_longer_fits_saves_a_new_artifact(
 
     records = telemetry_store.read()
     created = [r for r in records if r.event == "artifact_created"][-1]
-    assert created.data["artifact_id"] == str(new_id)
-    assert created.data["origin"] == "ai"
+    assert created.event_data["artifact_id"] == str(new_id)
+    assert created.event_data["origin"] == "ai"
     finished = [r for r in records if r.event == "remake_finished"][0]
-    assert finished.data["artifact_id"] == str(artifact_id)
-    assert finished.data["new_artifact_id"] == str(new_id)
+    assert finished.event_data["artifact_id"] == str(artifact_id)
+    assert finished.event_data["new_artifact_id"] == str(new_id)
 
 
 def test_undo_puts_the_content_back_and_keeps_ai_can_read(
@@ -658,13 +658,13 @@ def test_undo_puts_the_content_back_and_keeps_ai_can_read(
 
     undone, updated = telemetry_store.read()[-2:]
     assert undone.event == "change_undone"
-    assert undone.data == {
+    assert undone.event_data == {
         "artifact_id": str(artifact_id),
         "undone_origin": "ai",
         "task_id": task["task_id"],
     }
     assert updated.event == "artifact_updated"
-    assert updated.data["origin"] == "undo"
+    assert updated.event_data["origin"] == "undo"
 
     response = _undo(client, auth, artifact_id)
     assert response.status_code == 404
@@ -712,7 +712,7 @@ def test_undo_takes_back_edits_by_hand_and_remakes_in_order(
     assert response.json()["undone_origin"] == "manual"
     assert response.json()["artifact"]["document"] == remade
     undone = [r for r in telemetry_store.read() if r.event == "change_undone"]
-    assert undone[-1].data == {
+    assert undone[-1].event_data == {
         "artifact_id": str(artifact_id),
         "undone_origin": "manual",
     }

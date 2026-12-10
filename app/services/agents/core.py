@@ -44,6 +44,7 @@ from app.services.agents.providers import (
 )
 from app.services.agents.registry import get_agent
 from app.services.agents.spec import AgentSpec, render_prompt
+from app.services.analytics_change_feed.recorder import record_upsert
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +199,7 @@ def _call_once(
         call.error = str(error)
     call.latency_ms = round((time.perf_counter() - started) * 1000)
     db.add(call)
+    record_upsert(db, run.config, call)
     db.commit()
 
     if output is None:

@@ -2,6 +2,11 @@
 which the migrations compare against."""
 
 from app.models.agent_call import AgentCall, AgentCallSource, AgentCallStatus
+from app.models.analytics_change import (
+    AnalyticsChange,
+    AnalyticsChangeOperation,
+    AnalyticsFeedState,
+)
 from app.models.artifact import Artifact
 from app.models.feedback import ContactMessage, FeatureRequest
 from app.models.session_log import SessionLog
@@ -12,6 +17,9 @@ __all__ = [
     "AgentCallSource",
     "AgentCallStatus",
     "Artifact",
+    "AnalyticsChange",
+    "AnalyticsFeedState",
+    "AnalyticsChangeOperation",
     "ContactMessage",
     "FeatureRequest",
     "SessionLog",

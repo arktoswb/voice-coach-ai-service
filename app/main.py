@@ -10,6 +10,7 @@ from app.core.database import make_engine, make_session_factory, upgrade
 from app.core.errors import ApiError, handle_api_error
 from app.core.versioning import VersionCheckMiddleware
 from app.routers import (
+    analytics,
     artifact_tasks,
     artifacts,
     content,
@@ -21,6 +22,8 @@ from app.routers import (
     users,
 )
 from app.services.agents.providers import Providers, make_providers
+from app.services.analytics_change_feed.pruner import AnalyticsChangeFeedPruner
+from app.services.analytics_change_feed.recorder import check_entities
 from app.services.artifacts.tasks import ArtifactTasks
 from app.services.speech.google import GoogleSpeech, Synthesizer
 from app.services.speech.service import SpeechService
@@ -34,7 +37,7 @@ def create_app(
     synthesizer: Synthesizer | None = None,
 ) -> FastAPI:
     """Build the app. Loads and validates every config unless one is given,
-    stores telemetry where the telemetry config says unless a store is given,
+    stores telemetry in the app's DB unless a store is given,
     calls the providers of the routes config unless providers are given, and
     Google text to speech unless a synthesizer is given.
     The DB is migrated to the latest schema when the app starts, not here."""
@@ -42,13 +45,16 @@ def create_app(
     # Does nothing when logging is already set up, as under pytest.
     logging.basicConfig(level=logging.INFO, format=config.server.log_format)
     check = config.api.version_check
+    check_entities(config)
 
     engine = make_engine(config.database.resolved_url)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         upgrade(engine)
+        app.state.analytics_change_feed_pruner.start()
         yield
+        app.state.analytics_change_feed_pruner.stop()
         app.state.artifact_tasks.shutdown()
         app.state.speech.close()
         engine.dispose()
@@ -69,7 +75,10 @@ def create_app(
         config, synthesizer if synthesizer is not None else GoogleSpeech(config)
     )
     app.state.telemetry_store = telemetry_store or TelemetryStore(
-        config.telemetry.contract.ingest.store_path
+        config, app.state.session_factory
+    )
+    app.state.analytics_change_feed_pruner = AnalyticsChangeFeedPruner(
+        config, app.state.session_factory
     )
 
     # Starlette runs the last added middleware first: CORS answers preflight
@@ -94,6 +103,7 @@ def create_app(
     app.include_router(session_log.router, tags=["session log"])
     app.include_router(speech.router, tags=["speech"])
     app.include_router(feedback.router, tags=["feedback"])
+    app.include_router(analytics.router, tags=["analytics"])
     app.add_exception_handler(ApiError, handle_api_error)
     return app
 

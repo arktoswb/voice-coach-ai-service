@@ -1,6 +1,6 @@
 # Telemetry
 
-One telemetry format for every repo: the service and its clients send every event in one envelope, with state and data in one shape. The service defines the format and its own server events. Each client defines its own screens and events, following the format. The source of truth is the `configs/telemetry/` folder of the service. The part below the marker line is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
+One telemetry format for every repo: the service and its clients send every event in one envelope, with state and event data in one shape. The service defines the format and its own server events. Each client defines its own screens and events, following the format. The source of truth is the `configs/telemetry/` folder of the service. The part below the marker line is generated from it with `uv run telemetry-doc`, and a test fails when the two disagree.
 
 ## How an event looks
 
@@ -8,17 +8,17 @@ Every event has three parts next to the envelope:
 
 - `state_before`: the screen the user was on when the event happened, and fields that describe it, such as the player's state and settings. Only client events have state.
 - `state_after`: the screen the event led to and its fields, such as the player state after a command. Absent when the event does not change state.
-- `data`: what the event is about, such as the artifact id or the command given.
+- `event_data`: the event's own fields, defined per event: what it is about, such as the artifact id or the command given.
 
 ## Client screens and events
 
 Clients look and work differently, so each client owns its screens and events. Adding one needs no change in the service.
 
-- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: each event has a name, a description and its own typed data fields, plus the screens its state may be on. Each screen lists the fields that describe its state. It checks its own events against that list in its tests, and generates its own doc from it.
+- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: each event has a name, a description and its own typed `event_data` fields, plus the screens its state may be on. Each screen lists the fields that describe its state. It checks its own events against that list in its tests, and generates its own doc from it.
 - The service checks only that a client event follows the format (see "Client events" below), and rejects a client event that uses the name of a server event.
 - Clients with the same screens or events should use the same names, so analytics can compare them.
 
-The stored record, as the service keeps it:
+The stored record. The service keeps no copy of events: each accepted event goes into the change feed, where analytics reads it, keeps it, and stores an event sent twice with the same `event_id` once. See `API_ANALYTICS.md`.
 
 ```json
 {
@@ -34,7 +34,7 @@ The stored record, as the service keeps it:
   "api_version": "0.1.0",
   "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
   "state_after": {"screen": "player", "player_state": "paused", "step_index": 3},
-  "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
+  "event_data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
 }
 ```
 
@@ -59,7 +59,7 @@ Content-Type: application/json
       "user_id": "u_42",
       "state_before": {"screen": "player", "player_state": "playing", "step_index": 3},
       "state_after": {"screen": "player", "player_state": "paused", "step_index": 3},
-      "data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
+      "event_data": {"artifact_id": "a_7", "command": "pause", "input": "voice", "heard_text": "pause"}
     },
     {
       "event_id": "5d1e7a52-0c55-4f0e-8a51-3a8f0f0f9c21",
@@ -97,7 +97,7 @@ Until the service has login sessions, the client sends `user_id`. With sessions,
 
 ## Server events
 
-The service emits its own events while it handles a request. They must be one of the server events below, with that event's data fields. An event is added to the list together with the server code that emits it. It takes `client_system`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
+The service emits its own events while it handles a request. They must be one of the server events below, with that event's `event_data` fields. An event is added to the list together with the server code that emits it. It takes `client_system`, `session_id` and `time_user` from the request headers listed below, so clients send those on every API call. A server event that does not match the config is a bug in the service and fails loudly.
 
 ## Rejected events are logged
 
@@ -116,12 +116,12 @@ The analytics in this project is built for small data. A real product would also
 - `user_id` becomes the tool's user id (identify call). `session_id` becomes its session id where the tool lets you set one.
 - `time_user` becomes the event time. Keep `time_server` as a property for clock skew checks.
 - `event_id` becomes the tool's deduplication id (insert id), so retries do not double count.
-- `state_before`, `state_after` and `data` are flat, so they become event properties with a prefix: `before_screen`, `after_player_state`, `artifact_id`. Prefix only the state parts and keep data fields as they are.
+- `state_before`, `state_after` and `event_data` are flat, so they become event properties with a prefix: `before_screen`, `after_player_state`, `artifact_id`. Prefix only the state parts and keep `event_data` fields as they are.
 - `client_system` becomes the tool's device and platform properties where it has them (device type, OS, browser, screen size, language), and properties with a `client_` prefix otherwise.
 - `client_version`, `api_version` and `emitter` become properties on every event, or super properties where the tool has them.
 - A client's screen view event can also be sent as the tool's own screen or page view event.
 - Properties stay within the usual tool limits: events have few fields, at most the limit below. Long text fields such as `prompt` may need to be cut to the tool's limit on property length.
-- Forward from one place, the service's store, which holds both server and client events. The tool's tracking plan can be generated from the server events and each client's own list, the same way as this doc.
+- Forward from one place, the analytics store, which holds both server and client events. The tool's tracking plan can be generated from the server events and each client's own list, the same way as this doc.
 
 <!-- BEGIN GENERATED: uv run telemetry-doc. Do not edit this part. -->
 
@@ -182,11 +182,11 @@ Each client keeps the closed list of its own screens and events in its own confi
 - `event`, field names and screen names match `^[a-z][a-z0-9]*(_[a-z0-9]+)*$`.
 - The name is not one of the server events below.
 - `state_before` and `state_after` are absent or objects with `screen`, the name of the client's screen.
-- `state_before`, `state_after` and `data` are flat objects, at most 30 fields each. A value is a string of at most 10000 characters, a number or a boolean.
+- `state_before`, `state_after` and `event_data` are flat objects, at most 30 fields each. A value is a string of at most 10000 characters, a number or a boolean.
 
 ## Server events
 
-The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own data fields. Server events have no state: the server has no screen.
+The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields. Server events have no state: the server has no screen.
 
 Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
 
@@ -195,7 +195,7 @@ Strings are at most 200 characters unless the field says otherwise. Integers are
 A new user was created by typing a name, and logged in. Not followed by user_logged_in.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - No fields.
 
 ### `user_logged_in`
@@ -203,7 +203,7 @@ A new user was created by typing a name, and logged in. Not followed by user_log
 An existing user logged in.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - No fields.
 
 ### `user_logged_out`
@@ -211,15 +211,15 @@ An existing user logged in.
 The user logged out.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - No fields.
 
 ### `settings_changed`
 
-The user saved settings that differ from the ones before. data holds all settings before and after.
+The user saved settings that differ from the ones before. event_data holds all settings before and after.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `theme_before` (string). A color theme's id, before the change. Required.
   - `theme_after` (string). A color theme's id, after the change. Required.
   - `voice_id_before` (string). A coach voice's id, from configs/content/coach_voices.json, before the change. Required.
@@ -230,7 +230,7 @@ The user saved settings that differ from the ones before. data holds all setting
 An artifact was saved for the first time.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
   - `origin` (enum: `manual`, `ai`). Who wrote the change: manual is the user, by hand; ai is an agent, in a create or remake task. Required.
   - `step_count` (integer). Number of steps in the artifact. Required.
@@ -241,7 +241,7 @@ An artifact was saved for the first time.
 An artifact's content was changed. Not sent when a save changes nothing.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
   - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
@@ -253,7 +253,7 @@ An artifact's content was changed. Not sent when a save changes nothing.
 The user deleted an artifact.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
 
 ### `artifact_ai_access_changed`
@@ -261,7 +261,7 @@ The user deleted an artifact.
 The user turned the AI permission of an artifact on or off. ai_can_read is the new value. Not sent when the value stays the same.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
   - `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value. Required.
 
@@ -270,7 +270,7 @@ The user turned the AI permission of an artifact on or off. ai_can_read is the n
 The user asked AI to create an artifact. The task starts.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
   - `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact. Required.
   - `context_artifact_count` (integer). Number of the user's artifacts with AI permission on that the agent was given. Required.
@@ -280,7 +280,7 @@ The user asked AI to create an artifact. The task starts.
 A create task ended. On success, artifact_id is the new artifact.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
   - `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended. Required.
   - `duration_ms` (integer). Duration in milliseconds. Required.
@@ -295,7 +295,7 @@ A create task ended. On success, artifact_id is the new artifact.
 The user asked AI to remake an open artifact. A task starts. Not sent when a remake of the same artifact is already running.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
   - `artifact_id` (string). An artifact's id. Required.
   - `prompt` (string, at most 10000 characters). The request the user typed for AI to create or remake an artifact. Required.
@@ -306,7 +306,7 @@ The user asked AI to remake an open artifact. A task starts. Not sent when a rem
 A remake task ended. On success, the artifact was replaced, or a new artifact was saved and the remade one kept unchanged.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
   - `artifact_id` (string). The artifact the user asked to remake. Required.
   - `task_status` (enum: `succeeded`, `failed`). How a create or remake task ended. Required.
@@ -322,7 +322,7 @@ A remake task ended. On success, the artifact was replaced, or a new artifact wa
 The user undid an artifact's newest content change: the document before it was put back, or, for a remake that saved the artifact as new, the artifact was deleted. Followed by artifact_updated with origin undo, or artifact_deleted.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
   - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake. Required.
   - `task_id` (string). The remake task whose change was undone. Set when undone_origin is ai. Optional.
@@ -332,7 +332,7 @@ The user undid an artifact's newest content change: the document before it was p
 A finished coach session was saved to the Session Log.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `session_log_id` (string). A Session Log row's id. Required.
   - `artifact_id` (string). An artifact's id. Required.
   - `duration_seconds` (integer). How long the coach session ran, in seconds. Required.
@@ -343,7 +343,7 @@ A finished coach session was saved to the Session Log.
 The user deleted a Session Log row.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `session_log_id` (string). A Session Log row's id. Required.
 
 ### `speech_served`
@@ -351,7 +351,7 @@ The user deleted a Session Log row.
 The service answered a text to speech call with audio, from the cache or from the provider. Not sent when the call failed.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `voice_id` (string). A coach voice's id, from configs/content/coach_voices.json. Required.
   - `character_count` (integer). Number of characters in the text spoken. The provider bills by character when the audio was not cached. Required.
   - `cached` (boolean). Whether the audio came from the cache, with no provider call. Required.
@@ -361,7 +361,7 @@ The service answered a text to speech call with audio, from the cache or from th
 The user sent a feature request.
 
 - `user_id`: required
-- Data:
+- `event_data`:
   - `feature_request_id` (string). A feature request's id. Required.
   - `message` (string, at most 10000 characters). The text of a feature request or contact message. Required.
 
@@ -370,7 +370,7 @@ The user sent a feature request.
 Someone sent a contact message. Also allowed before login, with no user_id then.
 
 - `user_id`: may be null
-- Data:
+- `event_data`:
   - `contact_message_id` (string). A contact message's id. Required.
   - `message` (string, at most 10000 characters). The text of a feature request or contact message. Required.
 

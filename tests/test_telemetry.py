@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -25,7 +26,7 @@ from app.services.telemetry.events import (
 )
 from app.services.telemetry.store import TelemetryStore, emit
 
-PARTS = {"state_before", "state_after", "data"}
+PARTS = {"state_before", "state_after", "event_data"}
 SYSTEM = {"client": "website", "device_type": "phone", "browser": "safari"}
 
 
@@ -93,7 +94,7 @@ def _event(**changes: Any) -> dict[str, Any]:
         "user_id": "u1",
         "state_before": {"screen": "player", "player_state": "playing", "step": 3},
         "state_after": {"screen": "player", "player_state": "paused", "step": 3},
-        "data": {"artifact_id": "a1", "command": "pause", "input": "voice"},
+        "event_data": {"artifact_id": "a1", "command": "pause", "input": "voice"},
     }
     event.update(changes)
     return event
@@ -122,7 +123,7 @@ def test_valid_event_is_stored_with_server_fields(
     assert record.time_server is not None
     assert record.client_version == "web 1.2.3"
     assert record.api_version == current_version
-    assert record.data == event["data"]
+    assert record.event_data == event["event_data"]
 
 
 def test_client_defines_its_own_events_and_screens(
@@ -132,7 +133,7 @@ def test_client_defines_its_own_events_and_screens(
         event="widget_pinned",
         state_before={"screen": "home_widget", "size": 2.5, "dark": True},
         state_after=None,
-        data={"note": "x" * 10000},
+        event_data={"note": "x" * 10000},
     )
     assert _send(client, headers, event).status_code == 200
 
@@ -153,7 +154,7 @@ def test_event_without_state_or_data_is_valid(
         ({"event": "Bad-Name"}, "event name 'Bad-Name' does not match"),
         ({"event": "player_command\n"}, "event name 'player_command\\n' does not"),
         ({"state_after": {"screen": "player\n"}}, "state_after.screen: the name"),
-        ({"data": {"note\n": "x"}}, "the name does not match"),
+        ({"event_data": {"note\n": "x"}}, "the name does not match"),
         (
             {"state_before": {"player_state": "playing"}},
             "state_before.screen is required",
@@ -164,12 +165,24 @@ def test_event_without_state_or_data_is_valid(
             {"state_before": "player"},
             "state_before: Input should be a valid dictionary",
         ),
-        ({"data": {"Artifact Id": "a1"}}, "data.Artifact Id: the name does not match"),
-        ({"data": {"steps": [1, 2]}}, "data.steps must be a string, number or boolean"),
-        ({"data": {"nested": {"a": 1}}}, "must be a string, number or boolean"),
-        ({"data": {"note": None}}, "data.note must be a string, number or boolean"),
-        ({"data": {"note": "x" * 10001}}, "data.note is longer than 10000"),
-        ({"data": {f"f{i}": i for i in range(31)}}, "data has more than 30 fields"),
+        (
+            {"event_data": {"Artifact Id": "a1"}},
+            "event_data.Artifact Id: the name does not match",
+        ),
+        (
+            {"event_data": {"steps": [1, 2]}},
+            "event_data.steps must be a string, number or boolean",
+        ),
+        ({"event_data": {"nested": {"a": 1}}}, "must be a string, number or boolean"),
+        (
+            {"event_data": {"note": None}},
+            "event_data.note must be a string, number or boolean",
+        ),
+        ({"event_data": {"note": "x" * 10001}}, "event_data.note is longer than 10000"),
+        (
+            {"event_data": {f"f{i}": i for i in range(31)}},
+            "event_data has more than 30 fields",
+        ),
         ({"client_system": {"client": "server"}}, "client_system.client must be"),
         ({"client_system": {"device_type": "phone"}}, "client_system.client must be"),
         (
@@ -308,18 +321,21 @@ def test_store_reads_text_with_line_separators(
     separator: str,
 ) -> None:
     heard = f"next{separator}step"
-    event = _event(data={"heard_text": heard})
+    event = _event(event_data={"heard_text": heard})
     assert _send(client, headers, event, _event()).status_code == 200
     records = telemetry_store.read()
     assert len(records) == 2
-    assert records[0].data["heard_text"] == heard
+    assert records[0].event_data["heard_text"] == heard
 
 
-# Server events: a closed list with typed data fields.
+# Server events: a closed list with typed event_data fields.
 
 
 @pytest.fixture
-def server_client(config: AppConfig, telemetry_store: TelemetryStore) -> TestClient:
+def server_client(
+    config: AppConfig, telemetry_store: TelemetryStore
+) -> Iterator[TestClient]:
+    """A started client, so the DB is migrated, with a route that emits."""
     app = create_app(config, telemetry_store)
     router = APIRouter()
 
@@ -330,12 +346,13 @@ def server_client(config: AppConfig, telemetry_store: TelemetryStore) -> TestCli
             body["event"],
             user_id=body.get("user_id", "u1"),
             state_before=body.get("state_before"),
-            data=body.get("data"),
+            event_data=body.get("event_data"),
         )
         return {"event_id": str(record.event_id)}
 
     app.include_router(router)
-    return TestClient(app, raise_server_exceptions=True)
+    with TestClient(app, raise_server_exceptions=True) as client:
+        yield client
 
 
 def test_server_event_takes_envelope_from_headers(
@@ -399,14 +416,14 @@ def test_server_event_ignores_bad_client_system_header(
     assert record.client_system is None
 
 
-def test_server_event_with_data_is_stored(
+def test_server_event_with_event_data_is_stored(
     server_client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
 ) -> None:
     data = {"artifact_id": "a1", "origin": "ai", "step_count": 4, "task_id": "t1"}
-    body = {"event": "artifact_created", "data": data}
+    body = {"event": "artifact_created", "event_data": data}
     assert server_client.post("/emit", json=body, headers=headers).status_code == 200
     [record] = telemetry_store.read()
-    assert record.data == data
+    assert record.event_data == data
 
 
 @pytest.mark.parametrize(
@@ -418,27 +435,30 @@ def test_server_event_with_data_is_stored(
             {"event": "user_logged_in", "state_before": {"screen": "login"}},
             "server events have no state",
         ),
-        ({"event": "artifact_deleted", "data": {}}, "data.artifact_id is required"),
         (
-            {"event": "artifact_deleted", "data": {"artifact_id": "a1", "x": 1}},
-            "data.x is not a field here",
+            {"event": "artifact_deleted", "event_data": {}},
+            "event_data.artifact_id is required",
+        ),
+        (
+            {"event": "artifact_deleted", "event_data": {"artifact_id": "a1", "x": 1}},
+            "event_data.x is not a field here",
         ),
         (
             {
                 "event": "artifact_created",
-                "data": {"artifact_id": "a1", "origin": "x", "step_count": 1},
+                "event_data": {"artifact_id": "a1", "origin": "x", "step_count": 1},
             },
-            "data.origin must be one of",
+            "event_data.origin must be one of",
         ),
         (
             {
                 "event": "artifact_created",
-                "data": {"artifact_id": "a1", "origin": "ai", "step_count": -1},
+                "event_data": {"artifact_id": "a1", "origin": "ai", "step_count": -1},
             },
             "0 or more",
         ),
         (
-            {"event": "artifact_deleted", "data": {"artifact_id": "a" * 201}},
+            {"event": "artifact_deleted", "event_data": {"artifact_id": "a" * 201}},
             "longer than 200",
         ),
     ],
@@ -473,11 +493,11 @@ def test_server_text_field_has_its_own_limit(
     ]
     limit = event.fields["message"].max_length
     assert limit is not None and limit > config.telemetry.contract.max_string_length
-    ok = {"event": "feature_request_submitted", "data": {"message": "x" * limit}}
+    ok = {"event": "feature_request_submitted", "event_data": {"message": "x" * limit}}
     assert server_client.post("/emit", json=ok, headers=headers).status_code == 200
     too_long = {
         "event": "feature_request_submitted",
-        "data": {"message": "x" * (limit + 1)},
+        "event_data": {"message": "x" * (limit + 1)},
     }
     with pytest.raises(TelemetryError, match="longer than"):
         server_client.post("/emit", json=too_long, headers=headers)

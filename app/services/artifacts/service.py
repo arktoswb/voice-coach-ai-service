@@ -33,6 +33,11 @@ from app.core.config import AppConfig
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Artifact, User
+from app.services.analytics_change_feed.recorder import (
+    analytics_payload,
+    record_delete,
+    record_upsert,
+)
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
@@ -196,6 +201,7 @@ def _create(
         previous_versions=json.dumps(versions),
     )
     db.add(artifact)
+    record_upsert(db, config, artifact)
     db.commit()
     return Saved(artifact, built.document, None, built.repairs)
 
@@ -234,6 +240,7 @@ def undo(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone
         raise nothing
     top = versions[-1]
     if top["document"] is None:
+        record_delete(db, config, artifact)
         db.delete(artifact)
         db.commit()
         return Undone(ChangeOrigin(top["origin"]), top["task_id"], None)
@@ -253,7 +260,9 @@ def undo(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone
 
 
 def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None:
-    db.delete(get_artifact(db, config, user, artifact_id))
+    artifact = get_artifact(db, config, user, artifact_id)
+    record_delete(db, config, artifact)
+    db.delete(artifact)
     db.commit()
 
 
@@ -310,6 +319,8 @@ def _try_change(
     artifact = get_artifact(db, config, user, artifact_id)
     db.refresh(artifact)
     stored, stored_versions = artifact.document, artifact.previous_versions
+    # The write below goes through only if the row is still this one.
+    analytics_before = analytics_payload(config, artifact)
     before = read_document(stored)
     after, repairs, versions = change(before, versions_of(artifact))
     new_versions = stored_versions if versions is None else json.dumps(versions)
@@ -327,10 +338,12 @@ def _try_change(
         )
         .values(**values)
     )
-    db.commit()
     if result.rowcount != 1:  # type: ignore[attr-defined]
+        db.rollback()
         return None
     db.refresh(artifact)
+    record_upsert(db, config, artifact, analytics_before)
+    db.commit()
     return Saved(artifact, after, before, repairs)
 
 

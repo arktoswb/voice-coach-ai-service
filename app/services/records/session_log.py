@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import SessionLog, User
+from app.services.analytics_change_feed.recorder import record_delete, record_upsert
 from app.services.artifacts import service as artifacts
 
 
@@ -51,6 +52,7 @@ def add(
         steps=json.dumps([steps[i] for i in step_indexes]),
     )
     db.add(row)
+    record_upsert(db, config, row)
     db.commit()
     return row
 
@@ -83,5 +85,6 @@ def delete(db: Session, config: AppConfig, user: User, row_id: int) -> None:
     row = db.get(SessionLog, row_id)
     if row is None or row.user_id != user.id:
         raise ApiError(config.session_log.answers.not_found)
+    record_delete(db, config, row)
     db.delete(row)
     db.commit()

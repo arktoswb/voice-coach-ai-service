@@ -215,6 +215,82 @@ class WebToolsConfig(_Model):
     port: int = Field(ge=1, le=65535)
 
 
+class AnalyticsChangeFeedPage(_Model):
+    description: str
+    default_size: int = Field(ge=1)
+    max_size: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.default_size > self.max_size:
+            raise ValueError("default_size must not be more than max_size")
+        return self
+
+
+class AnalyticsChangeFeedRetention(_Model):
+    description: str
+    acknowledged_keep_seconds: float = Field(ge=0)
+    max_age_days: float = Field(gt=0)
+    prune_interval_seconds: float = Field(gt=0)
+    expired_log_level: LogLevel
+
+
+class AnalyticsChangeFeedAnswers(_Model):
+    not_configured: ErrorAnswer
+    key_invalid: ErrorAnswer
+    fell_behind: ErrorAnswer
+    sequence_ahead: ErrorAnswer
+    page_size_invalid: ErrorAnswer
+    entity_unknown: ErrorAnswer
+
+
+class AnalyticsChangeFeedEntity(_Model):
+    """An entity analytics reads: a table, and the columns analytics gets.
+    The entity id, the table's primary key, is always sent apart from them."""
+
+    description: str
+    table: str
+    fields: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError(f"entity of table {self.table}: fields must be unique")
+        return self
+
+
+class AnalyticsChangeFeedTelemetry(_Model):
+    """Telemetry events, sent only through the feed, under this entity name."""
+
+    description: str
+    entity: str
+
+
+class AnalyticsChangeFeedConfig(_Model):
+    """configs/system/analytics_change_feed.json"""
+
+    description: str
+    key_header: str
+    key_secret: str
+    entities: dict[str, AnalyticsChangeFeedEntity] = Field(min_length=1)
+    telemetry: AnalyticsChangeFeedTelemetry
+    page: AnalyticsChangeFeedPage
+    retention: AnalyticsChangeFeedRetention
+    answers: AnalyticsChangeFeedAnswers
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        tables = [e.table for e in self.entities.values()]
+        if len(set(tables)) != len(tables):
+            raise ValueError("each table is at most one entity")
+        if self.telemetry.entity in self.entities:
+            raise ValueError("telemetry.entity must not be the name of an entity")
+        return self
+
+    def entity_of_table(self, table: str) -> str | None:
+        return next((n for n, e in self.entities.items() if e.table == table), None)
+
+
 # configs/telemetry/
 
 
@@ -254,12 +330,7 @@ class TelemetryRequestHeaders(_Model):
 
 class TelemetryIngest(_Model):
     max_events_per_request: int = Field(ge=1)
-    store_file: str
     too_many_events: ErrorAnswer
-
-    @property
-    def store_path(self) -> Path:
-        return _resolve(self.store_file)
 
 
 class TelemetryFieldType(StrEnum):
@@ -340,7 +411,7 @@ class TelemetryContract(_Model):
 
 
 class TelemetryEventField(TelemetryField):
-    """A field of one server event's data."""
+    """A field of one server event's event_data."""
 
     required: bool
 
@@ -988,6 +1059,7 @@ class AppConfig(_Model):
     database: DatabaseConfig
     api: ApiConfig
     web_tools: WebToolsConfig
+    analytics_change_feed: AnalyticsChangeFeedConfig
     telemetry: TelemetryConfig
     users: UsersConfig
     artifacts: ArtifactsConfig
@@ -1007,6 +1079,9 @@ class AppConfig(_Model):
             raise ValueError(
                 f"speech: unknown secret {self.speech.provider.api_key_secret}"
             )
+        feed_secret = self.analytics_change_feed.key_secret
+        if feed_secret not in Secrets.model_fields:
+            raise ValueError(f"analytics_change_feed: unknown secret {feed_secret}")
         for name, provider in self.providers.routes.providers.items():
             secret = provider.api_key_secret
             if secret is not None and secret not in Secrets.model_fields:
@@ -1047,6 +1122,10 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "database": ("system/database.json", DatabaseConfig),
     "api": ("system/api.json", ApiConfig),
     "web_tools": ("system/web_tools.json", WebToolsConfig),
+    "analytics_change_feed": (
+        "system/analytics_change_feed.json",
+        AnalyticsChangeFeedConfig,
+    ),
     "telemetry": ("telemetry/", TelemetryConfig),
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),

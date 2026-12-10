@@ -15,6 +15,10 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import User
+from app.services.analytics_change_feed.recorder import (
+    analytics_payload,
+    record_upsert,
+)
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,7 @@ def register(db: Session, config: AppConfig, name: str) -> User:
         voice_id=config.coach_voices.default,
     )
     db.add(user)
+    record_upsert(db, config, user)
     db.commit()
     return user
 
@@ -91,7 +96,10 @@ def update_settings(
     if voice_id is not None and voice_id not in voices:
         raise ApiError(answers.voice_unknown, accepted=voices)
     before = settings_of(user)
+    analytics_before = analytics_payload(config, user)
     user.theme = theme or user.theme
     user.voice_id = voice_id or user.voice_id
+    after = settings_of(user)
+    record_upsert(db, config, user, analytics_before)
     db.commit()
-    return before, settings_of(user)
+    return before, after

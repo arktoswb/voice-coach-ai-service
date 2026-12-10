@@ -72,7 +72,7 @@ def test_events(
     auth = _login(client, headers, "Anna")
     client.post("/feature-requests", json={"message": "Timers"}, headers=auth)
     records = [r for r in telemetry_store.read() if r.event.endswith("_submitted")]
-    assert [(r.event, r.user_id, r.data) for r in records] == [
+    assert [(r.event, r.user_id, r.event_data) for r in records] == [
         (
             "contact_message_submitted",
             None,

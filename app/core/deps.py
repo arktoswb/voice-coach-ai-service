@@ -1,5 +1,6 @@
 """FastAPI dependencies shared by routers."""
 
+import secrets
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -7,7 +8,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import AppConfig
+from app.core.config import AppConfig, ConfigError
 from app.core.errors import ApiError
 from app.models import User
 from app.services.artifacts.tasks import ArtifactTasks
@@ -92,3 +93,15 @@ def get_optional_user(
 
 
 OptionalUserDep = Annotated[User | None, Depends(get_optional_user)]
+
+
+def require_analytics_key(config: ConfigDep, request: Request) -> None:
+    """Refuse a call that does not send the analytics key."""
+    feed = config.analytics_change_feed
+    try:
+        expected = config.secrets.require(feed.key_secret)
+    except ConfigError as error:
+        raise ApiError(feed.answers.not_configured) from error
+    sent = request.headers.get(feed.key_header, "")
+    if not secrets.compare_digest(sent.encode(), expected.encode()):
+        raise ApiError(feed.answers.key_invalid)

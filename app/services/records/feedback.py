@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.errors import ApiError
 from app.models import ContactMessage, FeatureRequest, User
+from app.services.analytics_change_feed.recorder import record_upsert
 
 
 def _message(config: AppConfig, text: str, max_length: int) -> str:
@@ -37,6 +38,7 @@ def submit_feature_request(
         user_id=user.id, message=_message(config, message, limits.message_max_length)
     )
     db.add(row)
+    record_upsert(db, config, row)
     db.commit()
     return row
 
@@ -58,5 +60,6 @@ def submit_contact_message(
         message=_message(config, message, limits.message_max_length),
     )
     db.add(row)
+    record_upsert(db, config, row)
     db.commit()
     return row
