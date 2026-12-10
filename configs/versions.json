@@ -3,19 +3,19 @@
     "Versions are listed oldest first. Each version is MAJOR.MINOR.PATCH.",
     "status is one of: development, released.",
     "At most one version is in development, and it is the last entry. It is the version the service is building now.",
-    "The service version is the last entry.",
+    "The service version is the last entry, released or not.",
     "These are versions of this service's API. Clients have their own version lines. Every API call sends the API version the client was built against, and the service accepts any listed version.",
     "A released version stays compatible: every later version keeps serving its clients as documented when it was released.",
     "A version in development promises no compatibility. Its features may change until it is released.",
     "To deprecate or remove behavior of a released version, a later version implements a deprecation mechanism and describes it in its compatibility field. Compatibility breaks only in those defined ways.",
     "A version that is not listed is unknown to this service and is rejected.",
-    "Releasing: set status to released and released_on to the date, then add the next version in development."
+    "Releasing: set status to released and released_on to the date. The next change adds the next version in development."
   ],
   "versions": [
     {
       "version": "0.1.0",
-      "status": "development",
-      "released_on": null,
+      "status": "released",
+      "released_on": "2026-12-10",
       "changes": [
         "Repo scaffold: FastAPI service, typed config loader, CI.",
         "API version check: X-API-Version is checked, X-Client-Version is recorded. GET /health.",
@@ -34,7 +34,7 @@
         "Server events for users, settings, artifacts, AI tasks, undo, the Session Log, speech and feedback, listed in configs/telemetry/server_events.json.",
         "Analytics change feed (integration_docs/API_ANALYTICS.md): each write of an analytics entity in configs/system/analytics_change_feed.json writes a dated change in the same transaction, and telemetry events go only into the feed. GET /analytics/changes, POST /analytics/changes/acknowledge, GET /analytics/snapshot, GET /analytics/snapshot/{entity}, with X-Analytics-Key. Changes are deleted when acknowledged, or past a maximum age; a reader behind deleted changes gets 410 and rebuilds from the snapshot."
       ],
-      "compatibility": "In development. No compatibility promised until released."
+      "compatibility": "First release. Later versions keep serving clients built against it as documented in integration_docs/."
     }
   ]
 }
