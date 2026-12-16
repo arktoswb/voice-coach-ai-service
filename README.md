@@ -20,6 +20,16 @@ See [REPO_ARCHITECTURE.md](REPO_ARCHITECTURE.md).
 
 This repo is the DB and API service. It's a simplified example repo, not a launched product - it runs on your own computer. The website and the analytics service are its clients.
 
+## Screenshots
+
+The analytics dashboards, fed by this service's change feed:
+
+![Analytics dashboards overview](screenshots/dashboards_overview.png)
+
+The local web page that runs any agent by hand:
+
+![Call agent web tool](screenshots/call_agent_web_tool.png)
+
 ## What is included
 
 - Users who log in by picking or typing a name, with settings: color theme and coach voice.
@@ -49,7 +59,7 @@ A real product would add:
 
 ## Other repos
 
-- Analytics: own DB, service and dashboard, fed by the change feed. Link to come.
+- [Analytics](https://github.com/arktoswb/voice-coach-ai-analytics): own DB, service and dashboard, fed by the change feed.
 - Website: the web client, with a working microphone. Link to come.
 - Mobile app: a Unity app that runs without this service, built with your own keys. Link to come.
 
