@@ -49,7 +49,10 @@ A real product would add:
 
 ## Other repos
 
-- Analytics: own DB, service and dashboard, fed by the change feed. Link to come.
+- [Analytics](https://github.com/arktoswb/voice-coach-ai-analytics): own DB, service and dashboard, fed by the change feed.
+
+![Analytics dashboards overview](screenshots/dashboards_overview.png)
+
 - Website: the web client, with a working microphone. Link to come.
 - Mobile app: a Unity app that runs without this service, built with your own keys. Link to come.
 
@@ -76,6 +79,8 @@ uv run python scripts/call_agent/call_agent.py provider_check @scripts/call_agen
 Or from a page: `uv run python web_tools/call_agent/server.py`, then open http://127.0.0.1:8001. Pick an agent and an example to start from, edit the input, optionally pick an experiment to run its variants after the control, and paste a key there instead of putting it in `.env`.
 
 Without a key in the page, calls use `OPENAI_API_KEY` from `.env`. Each call is logged in the `agent_calls` table.
+
+![Call agent web tool](screenshots/call_agent_web_tool.png)
 
 ## License
 
