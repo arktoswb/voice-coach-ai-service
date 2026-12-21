@@ -9,6 +9,8 @@
     "browser_version": {"type": "string", "description": "The browser's version."},
     "language": {"type": "string", "description": "The user's preferred language as a BCP 47 tag, such as en-US."},
     "screen_width": {"type": "integer", "description": "Screen width in CSS pixels or points."},
-    "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."}
+    "screen_height": {"type": "integer", "description": "Screen height in CSS pixels or points."},
+    "window_width": {"type": "integer", "description": "Width of the window the client draws in, in CSS pixels or points, when the event happened: a browser's viewport, which is often smaller than the screen on a desktop."},
+    "window_height": {"type": "integer", "description": "Height of the window the client draws in, in CSS pixels or points, when the event happened."}
   }
 }

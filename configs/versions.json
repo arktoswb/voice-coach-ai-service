@@ -35,6 +35,15 @@
         "Analytics change feed (integration_docs/API_ANALYTICS.md): each write of an analytics entity in configs/system/analytics_change_feed.json writes a dated change in the same transaction, and telemetry events go only into the feed. GET /analytics/changes, POST /analytics/changes/acknowledge, GET /analytics/snapshot, GET /analytics/snapshot/{entity}, with X-Analytics-Key. Changes are deleted when acknowledged, or past a maximum age; a reader behind deleted changes gets 410 and rebuilds from the snapshot."
       ],
       "compatibility": "First release. Later versions keep serving clients built against it as documented in integration_docs/."
+    },
+    {
+      "version": "0.2.0",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "client_system fields window_width and window_height: the size of the window a client draws in, so replay can show a session at the size the user saw."
+      ],
+      "compatibility": "Clients built against 0.1.0 work unchanged."
     }
   ]
 }

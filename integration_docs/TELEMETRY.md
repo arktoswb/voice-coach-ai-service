@@ -174,6 +174,8 @@ Optional keys of client_system, next to the required client. Each client's own c
 - `language` (string). The user's preferred language as a BCP 47 tag, such as en-US.
 - `screen_width` (integer). Screen width in CSS pixels or points.
 - `screen_height` (integer). Screen height in CSS pixels or points.
+- `window_width` (integer). Width of the window the client draws in, in CSS pixels or points, when the event happened: a browser's viewport, which is often smaller than the screen on a desktop.
+- `window_height` (integer). Height of the window the client draws in, in CSS pixels or points, when the event happened.
 
 ## Client events
 
