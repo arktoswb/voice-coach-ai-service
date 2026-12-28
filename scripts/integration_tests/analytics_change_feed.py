@@ -158,13 +158,8 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     response = client.put(f"/artifacts/{artifact_id}", json=changed, headers=auth)
     _check(response.status_code == 200, "change the artifact", response)
 
-    session = {
-        "artifact_id": artifact_id,
-        "started_at": "2026-12-09T07:00:00+01:00",
-        "duration_seconds": 60,
-        "steps": [0],
-    }
-    response = client.post("/session-log", json=session, headers=auth)
+    entry = {"text": "Evening yoga, 1 minute"}
+    response = client.post("/session-log", json=entry, headers=auth)
     _check(response.status_code == 201, "log a session", response)
     session_id = response.json()["id"]
     response = client.post(

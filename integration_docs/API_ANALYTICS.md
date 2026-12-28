@@ -22,7 +22,7 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 
 - `users`: `created_at`, `name`, `theme`, `voice_id`.
 - `artifacts`: `user_id`, `created_at`, `updated_at`, `document`.
-- `session_logs`: `user_id`, `created_at`, `artifact_id`, `artifact_title`, `started_at`, `duration_seconds`, `steps`.
+- `session_logs`: `user_id`, `created_at`, `updated_at`, `text`.
 - `feature_requests`: `created_at`, `user_id`, `message`.
 - `contact_messages`: `created_at`, `user_id`, `name`, `email`, `message`.
 - `agent_calls`: every column of the agent call log.
@@ -32,7 +32,7 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 A payload holds the entity's fields, in the config's order:
 
 - Times are ISO 8601, with an offset of `+00:00`.
-- Columns that hold JSON come parsed: `artifacts.document`, `session_logs.steps`, `agent_calls.input` and `agent_calls.model_input`. `agent_calls.output` is the provider's raw text, which may not be JSON.
+- Columns that hold JSON come parsed: `artifacts.document`, `agent_calls.input` and `agent_calls.model_input`. `agent_calls.output` is the provider's raw text, which may not be JSON.
 - What each field means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
 
 ## Telemetry events

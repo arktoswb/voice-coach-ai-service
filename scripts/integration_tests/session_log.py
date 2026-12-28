@@ -4,12 +4,10 @@
     uv run python scripts/integration_tests/session_log.py
     uv run python scripts/integration_tests/session_log.py --base-url http://host:port
 
-Registers a new user, creates an artifact, then logs two sessions of it as the
-player would, with the steps done, lists them, checks a row keeps the
-artifact's title and steps after the artifact is changed and deleted, and
-deletes a row. Also checks the errors a client can
-get. Prints each step and exits 1 at the first check that fails. The tests run
-the same checks against the app in memory.
+Registers a new user, adds entries to the Session Log, lists, edits and deletes
+them. Also checks the errors a client can get. Prints each step and exits 1 at
+the first check that fails. The tests run the same checks against the app in
+memory.
 """
 
 import argparse
@@ -17,7 +15,6 @@ import json
 import sys
 import uuid
 from collections.abc import Sequence
-from typing import Any
 
 import httpx2
 
@@ -64,99 +61,73 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
     auth = register(client, headers)
 
     response = client.get("/session-log", headers=auth)
-    _check(response.json() == {"sessions": []}, "a new user has no sessions", response)
+    _check(response.json() == {"entries": []}, "a new user has no entries", response)
 
-    content = {
-        "title": "Morning yoga",
-        "steps": ["Mountain pose. 1 minute", "Downward dog. 45 seconds"],
-    }
-    response = client.post("/artifacts", json=content, headers=auth)
-    _check(response.status_code == 201, "create an artifact", response)
-    artifact_id = response.json()["artifact"]["id"]
-
-    first: dict[str, Any] = {
-        "artifact_id": artifact_id,
-        "started_at": "2026-12-09T07:00:00+01:00",
-        "duration_seconds": 600,
-        # The second step, then both again: the playlist repeated.
-        "steps": [1, 0, 1],
-    }
-    response = client.post("/session-log", json=first, headers=auth)
-    row = response.json()
+    text = "Morning yoga, 10 minutes.\nDownward dog felt easier."
+    response = client.post("/session-log", json={"text": f" {text}\n"}, headers=auth)
+    entry = response.json()
     _check(
         response.status_code == 201
-        and row["artifact_title"] == "Morning yoga"
-        and row["duration_seconds"] == 600
-        and row["steps"]
-        == [
-            {"text": "Downward dog", "seconds": 45},
-            {"text": "Mountain pose", "seconds": 60},
-            {"text": "Downward dog", "seconds": 45},
-        ],
-        "log a finished session",
+        and entry["text"] == text
+        and entry["updated_at"] == entry["created_at"],
+        "add an entry",
         response,
     )
-    second = {**first, "started_at": "2026-12-09T08:00:00Z", "steps": []}
-    response = client.post("/session-log", json=second, headers=auth)
-    _check(response.status_code == 201, "log another session", response)
-    second_id = response.json()["id"]
+    path = f"/session-log/{entry['id']}"
+    response = client.post("/session-log", json={"text": "A walk"}, headers=auth)
+    _check(response.status_code == 201, "add another entry", response)
+    second = response.json()
 
+    response = client.put(path, json={"text": "Morning yoga"}, headers=auth)
+    edited = response.json()
+    _check(
+        response.status_code == 200
+        and edited["text"] == "Morning yoga"
+        and edited["created_at"] == entry["created_at"]
+        and edited["updated_at"] > entry["updated_at"],
+        "edit the first entry",
+        response,
+    )
     response = client.get("/session-log", headers=auth)
-    ids = [s["id"] for s in response.json()["sessions"]]
-    _check(ids == [second_id, row["id"]], "sessions are listed newest first", response)
+    _check(
+        response.json() == {"entries": [second, edited]},
+        "entries are listed newest first, with the edit",
+        response,
+    )
 
-    limits = config.session_log.limits
-    for bad in [
-        {**first, "duration_seconds": -1},
-        {**first, "steps": [0] * (limits.max_steps_done + 1)},
-        {**first, "steps": [2]},
-        {**first, "steps": [-1]},
-        {**first, "started_at": "2026-12-09T07:00:00"},
+    rules = config.session_log
+    for what, bad in [
+        ("an empty", " "),
+        ("a too long", "x" * (rules.text_max_length + 1)),
     ]:
-        response = client.post("/session-log", json=bad, headers=auth)
-        _check(
-            response.status_code == 422
-            and response.json()["error"]["code"]
-            == config.session_log.answers.invalid.code,
-            f"a bad session is refused: {bad}",
-            response,
-        )
-
-    response = client.post(
-        "/session-log", json={**first, "artifact_id": 0}, headers=auth
-    )
-    _check(
-        response.status_code == 404
-        and response.json()["error"]["code"] == config.artifacts.answers.not_found.code,
-        "a session of an unknown artifact is refused",
-        response,
-    )
-
-    changed = {"title": "Evening yoga", "steps": ["Child pose. 1 minute"]}
-    response = client.put(f"/artifacts/{artifact_id}", json=changed, headers=auth)
-    _check(response.status_code == 200, "change the artifact", response)
-    response = client.delete(f"/artifacts/{artifact_id}", headers=auth)
-    _check(response.status_code == 204, "delete the artifact", response)
-    response = client.get("/session-log", headers=auth)
-    kept = [s for s in response.json()["sessions"] if s["id"] == row["id"]]
-    _check(
-        kept == [row], "rows keep the title and steps they were logged with", response
-    )
-
-    response = client.delete(f"/session-log/{second_id}", headers=auth)
-    _check(response.status_code == 204, "delete a session", response)
-    response = client.delete(f"/session-log/{second_id}", headers=auth)
-    _check(
-        response.status_code == 404
-        and response.json()["error"]["code"]
-        == config.session_log.answers.not_found.code,
-        "a deleted session is gone",
-        response,
-    )
+        for method, url in [("POST", "/session-log"), ("PUT", path)]:
+            response = client.request(method, url, json={"text": bad}, headers=auth)
+            _check(
+                response.status_code == 422
+                and response.json()["error"]["code"] == rules.answers.text_invalid.code,
+                f"{method} refuses {what} text",
+                response,
+            )
 
     other = register(client, headers)
-    response = client.delete(f"/session-log/{row['id']}", headers=other)
+    response = client.put(path, json={"text": "Mine"}, headers=other)
+    _check(response.status_code == 404, "another user cannot edit it", response)
+    response = client.delete(path, headers=other)
     _check(response.status_code == 404, "another user cannot delete it", response)
+
+    response = client.delete(path, headers=auth)
+    _check(response.status_code == 204, "delete an entry", response)
+    for method in ["PUT", "DELETE"]:
+        body = {"text": "Back"} if method == "PUT" else None
+        response = client.request(method, path, json=body, headers=auth)
+        _check(
+            response.status_code == 404
+            and response.json()["error"]["code"] == rules.answers.not_found.code,
+            f"{method} of a deleted entry is refused",
+            response,
+        )
+    response = client.get("/session-log", headers=auth)
+    _check(response.json() == {"entries": [second]}, "the other entry stays", response)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

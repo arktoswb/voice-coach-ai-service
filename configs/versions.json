@@ -28,7 +28,7 @@
         "AI create and remake with agents create_artifact and remake_artifact, reading only artifacts with ai_can_read on, as polled tasks: POST /artifact-tasks/create, POST /artifact-tasks/remake, GET /artifact-tasks/{id}.",
         "Undo content changes, by hand or AI, newest first: POST /artifacts/{id}/undo.",
         "GET /content/example-prompts and GET /content/voices, from configs/content/.",
-        "Session Log of finished coach sessions: GET/POST /session-log, DELETE /session-log/{id}.",
+        "Session Log, entries of any text the user can edit: GET/POST /session-log, PUT/DELETE /session-log/{id}.",
         "POST /speech: text and a coach voice in, MP3 out, through Google Cloud text to speech, cached on disk.",
         "POST /feature-requests and POST /contact-messages (also before login).",
         "Server events for users, settings, artifacts, AI tasks, undo, the Session Log, speech and feedback, listed in configs/telemetry/server_events.json.",
