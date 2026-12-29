@@ -24,16 +24,13 @@
       ]
     },
     "session_logs": {
-      "description": "Finished coach sessions.",
+      "description": "Session Log entries, each a free text.",
       "table": "session_logs",
       "fields": [
         "user_id",
         "created_at",
-        "artifact_id",
-        "artifact_title",
-        "started_at",
-        "duration_seconds",
-        "steps"
+        "updated_at",
+        "text"
       ]
     },
     "feature_requests": {

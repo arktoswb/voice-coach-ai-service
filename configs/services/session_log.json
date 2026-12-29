@@ -1,19 +1,16 @@
 {
-  "description": "The Session Log: one row per finished coach session, which the client sends when the player ends. A row names the artifact played, and keeps its title and the steps finished as they were then, so the row still reads well after the artifact is changed or deleted. The client names the steps finished by their index in the artifact, in the order done; a step done twice, as when the playlist repeats, is named twice. max_steps_done is the most steps one row lists.",
-  "limits": {
-    "max_duration_seconds": 86400,
-    "max_steps_done": 2000
-  },
+  "description": "The Session Log: entries of any text, such as what the user did in a coach session. The user can edit an entry's text and delete the entry. Spaces at both ends of the text are dropped.",
+  "text_max_length": 10000,
   "answers": {
     "not_found": {
       "status": 404,
       "code": "session_log_not_found",
-      "message": "The user has no Session Log row with this id."
+      "message": "The user has no Session Log entry with this id."
     },
-    "invalid": {
+    "text_invalid": {
       "status": 422,
-      "code": "session_log_invalid",
-      "message": "The duration is below zero or over the limit, a step index is not a step of the artifact, too many steps are listed, or the start time has no time zone."
+      "code": "session_log_text_invalid",
+      "message": "The text is empty or too long."
     }
   }
 }

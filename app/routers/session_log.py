@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
@@ -15,92 +14,93 @@ router = APIRouter()
 class SessionLogRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    artifact_id: int
-    started_at: datetime
-    duration_seconds: int
-    # The steps finished, in the order done, by their index in the artifact's
-    # steps. A step done twice is listed twice.
-    steps: list[int]
+    text: str
 
 
 class SessionLogResponse(BaseModel):
     id: int
-    artifact_id: int
-    artifact_title: str
-    started_at: datetime
-    duration_seconds: int
-    # The steps finished, in the order done, as they were in the artifact.
-    steps: list[dict[str, Any]]
+    text: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class SessionLogListResponse(BaseModel):
-    sessions: list[SessionLogResponse]
+    entries: list[SessionLogResponse]
 
 
-def _response(row: SessionLog) -> SessionLogResponse:
+def _response(entry: SessionLog) -> SessionLogResponse:
     return SessionLogResponse(
-        id=row.id,
-        artifact_id=row.artifact_id,
-        artifact_title=row.artifact_title,
-        started_at=row.started_at,
-        duration_seconds=row.duration_seconds,
-        steps=service.steps_of(row),
+        id=entry.id,
+        text=entry.text,
+        created_at=entry.created_at,
+        updated_at=entry.updated_at,
     )
 
 
 @router.get("/session-log")
-def list_sessions(user: CurrentUserDep, db: DbDep) -> SessionLogListResponse:
-    """The user's finished coach sessions, newest first."""
+def list_entries(user: CurrentUserDep, db: DbDep) -> SessionLogListResponse:
+    """The user's Session Log, newest entry first."""
     return SessionLogListResponse(
-        sessions=[_response(r) for r in service.list_rows(db, user)]
+        entries=[_response(e) for e in service.list_entries(db, user)]
     )
 
 
 @router.post("/session-log", status_code=status.HTTP_201_CREATED)
-def add_session(
+def add_entry(
     body: SessionLogRequest,
     request: Request,
     user: CurrentUserDep,
     config: ConfigDep,
     db: DbDep,
 ) -> SessionLogResponse:
-    """Save a finished coach session."""
-    row = service.add(
-        db,
-        config,
-        user,
-        artifact_id=body.artifact_id,
-        started_at=body.started_at,
-        duration_seconds=body.duration_seconds,
-        step_indexes=body.steps,
-    )
+    """Add an entry of any text."""
+    entry = service.add(db, config, user, body.text)
     emit(
         request,
         "session_logged",
         user_id=str(user.id),
-        event_data={
-            "session_log_id": str(row.id),
-            "artifact_id": str(row.artifact_id),
-            "duration_seconds": row.duration_seconds,
-            "steps_done": len(service.steps_of(row)),
-        },
+        event_data={"session_log_id": str(entry.id), "text_length": len(entry.text)},
     )
-    return _response(row)
+    return _response(entry)
 
 
-@router.delete("/session-log/{row_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_session(
-    row_id: int,
+@router.put("/session-log/{entry_id}")
+def update_entry(
+    entry_id: int,
+    body: SessionLogRequest,
+    request: Request,
+    user: CurrentUserDep,
+    config: ConfigDep,
+    db: DbDep,
+) -> SessionLogResponse:
+    """Replace the entry's text."""
+    entry, changed = service.update(db, config, user, entry_id, body.text)
+    if changed:
+        emit(
+            request,
+            "session_log_updated",
+            user_id=str(user.id),
+            event_data={
+                "session_log_id": str(entry.id),
+                "text_length": len(entry.text),
+            },
+        )
+    return _response(entry)
+
+
+@router.delete("/session-log/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_entry(
+    entry_id: int,
     request: Request,
     user: CurrentUserDep,
     config: ConfigDep,
     db: DbDep,
 ) -> Response:
-    service.delete(db, config, user, row_id)
+    service.delete(db, config, user, entry_id)
     emit(
         request,
         "session_log_deleted",
         user_id=str(user.id),
-        event_data={"session_log_id": str(row_id)},
+        event_data={"session_log_id": str(entry_id)},
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

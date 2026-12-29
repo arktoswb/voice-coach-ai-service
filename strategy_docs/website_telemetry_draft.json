@@ -102,7 +102,7 @@
       }
     },
     "session_log": {
-      "description": "The list of finished coach sessions.",
+      "description": "The Session Log: entries of free text.",
       "fields": {
         "session_count": {
           "type": "integer",

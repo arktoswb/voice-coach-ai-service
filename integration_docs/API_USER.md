@@ -683,20 +683,18 @@ Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_
 
 ## Session Log
 
-The user's finished coach sessions, one row each. The client saves a row when the player ends, at the last step or when the user leaves it. Every call needs login, and sees only the logged-in user's rows.
+The user's log of coach sessions, as entries of free text. An entry can say anything: the client can write one when the player ends, and the user can write and edit entries by hand. Every call needs login, and sees only the logged-in user's entries.
 
-A row:
+An entry:
 
-- `id`: the row's id.
-- `artifact_id`: the artifact played. The row stays when the artifact is deleted.
-- `artifact_title`: the artifact's title when the session was saved, so the row reads well after the artifact is renamed or deleted.
-- `started_at`: when the session started, a UTC time.
-- `duration_seconds`: how long it ran.
-- `steps`: the steps finished, in the order done, each as it was in the artifact then: `text`, `seconds` or `reps`, and `answer` if it has one (see `COACH_ARTIFACT_SCHEMA.md`). A step done twice, as when the playlist repeats, is listed twice. A step skipped before it finished is not listed.
+- `id`: the entry's id.
+- `text`: any text, with line breaks kept. Spaces at both ends are dropped. At most 10000 characters.
+- `created_at`: when the entry was added, a UTC time.
+- `updated_at`: when the text last changed. Equal to `created_at` until the first edit.
 
 ### GET /session-log
 
-The user's rows, newest session first.
+The user's entries, newest first by when they were added. An edit does not move an entry.
 
 ```http
 GET /session-log
@@ -705,18 +703,12 @@ Authorization: Bearer 1
 
 ```json
 {
-  "sessions": [
+  "entries": [
     {
       "id": 4,
-      "artifact_id": 7,
-      "artifact_title": "Morning yoga",
-      "started_at": "2026-12-09T06:00:00Z",
-      "duration_seconds": 600,
-      "steps": [
-        {"text": "Downward dog", "seconds": 45},
-        {"text": "Mountain pose", "seconds": 60},
-        {"text": "Downward dog", "seconds": 45}
-      ]
+      "text": "Morning yoga, 10 minutes. Downward dog felt easier.",
+      "created_at": "2026-12-09T06:10:00.481000Z",
+      "updated_at": "2026-12-09T06:10:00.481000Z"
     }
   ]
 }
@@ -724,45 +716,58 @@ Authorization: Bearer 1
 
 ### POST /session-log
 
-Save a finished session. `started_at` needs a time zone; the service keeps it in UTC. The artifact must be one of the user's. `steps` names the steps finished by their index in the artifact's `steps`, from 0, in the order done; the service copies each step from the artifact. Answers `201` with the row.
+Add an entry. Answers `201` with the entry.
 
 ```http
 POST /session-log
 Authorization: Bearer 1
 
-{
-  "artifact_id": 7,
-  "started_at": "2026-12-09T07:00:00+01:00",
-  "duration_seconds": 600,
-  "steps": [1, 0, 1]
-}
+{"text": "Morning yoga, 10 minutes. Downward dog felt easier."}
 ```
 
 ```json
 {
   "id": 4,
-  "artifact_id": 7,
-  "artifact_title": "Morning yoga",
-  "started_at": "2026-12-09T06:00:00Z",
-  "duration_seconds": 600,
-  "steps": [
-    {"text": "Downward dog", "seconds": 45},
-    {"text": "Mountain pose", "seconds": 60},
-    {"text": "Downward dog", "seconds": 45}
-  ]
+  "text": "Morning yoga, 10 minutes. Downward dog felt easier.",
+  "created_at": "2026-12-09T06:10:00.481000Z",
+  "updated_at": "2026-12-09T06:10:00.481000Z"
+}
+```
+
+Errors: `422`, code `session_log_text_invalid`: the text is empty or too long. Adds `max_length`.
+
+Emits `session_logged`.
+
+### PUT /session-log/{id}
+
+Replace an entry's text. Answers `200` with the entry. The same text changes nothing.
+
+```http
+PUT /session-log/4
+Authorization: Bearer 1
+
+{"text": "Morning yoga, 15 minutes."}
+```
+
+```json
+{
+  "id": 4,
+  "text": "Morning yoga, 15 minutes.",
+  "created_at": "2026-12-09T06:10:00.481000Z",
+  "updated_at": "2026-12-09T08:30:12.052000Z"
 }
 ```
 
 Errors:
 
-- `422`, code `session_log_invalid`: `duration_seconds` is below zero or over the limit, a step index is not a step of the artifact, `steps` lists more than the limit, or `started_at` has no time zone. Adds `max_duration_seconds` (`86400`) and `max_steps_done` (`2000`).
-- `404`, code `artifact_not_found`: the user has no artifact with this id.
+- `404`, code `session_log_not_found`.
+- `422`, code `session_log_text_invalid`, as for `POST /session-log`.
 
-Emits `session_logged`.
+Emits `session_log_updated` when the text changed.
 
 ### DELETE /session-log/{id}
 
-Delete a row. Answers `204` with no body.
+Delete an entry. Answers `204` with no body.
 
 ```http
 DELETE /session-log/4

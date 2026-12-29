@@ -35,7 +35,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `services/`. Service-related configs. Most business logic is implemented by services.
     - `users.json`. Name rules, themes and the default theme, error answers.
     - `artifacts.json`. Artifact document schema version, how many changes can be undone, limits, repair defaults, error answers.
-    - `session_log.json`. Session Log limits and error answers.
+    - `session_log.json`. The longest Session Log text, error answers.
     - `feedback.json`. Feature request and contact message limits, error answers.
     - `speech.json`. Text to speech: the longest text, how Google is called, the audio cache, error answers.
     - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: the longest user request (the box text, not the system prompt), how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, how clients poll (sent to them in each task), log levels, error answers.
@@ -70,7 +70,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `analytics_change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
-    - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log of finished coach sessions (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
+    - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log, entries of free text (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
     - `speech/`. Text to speech: the Google call (`google.py`), the audio cache (`cache.py`), and the service that checks requests and uses both (`service.py`).
     - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table. `analytics_change.py` holds the analytics change feed's tables.

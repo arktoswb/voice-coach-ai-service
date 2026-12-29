@@ -331,39 +331,46 @@
     },
     {
       "name": "session_logged",
-      "description": "A finished coach session was saved to the Session Log.",
+      "description": "The user added an entry to the Session Log.",
       "requires_user": true,
       "fields": {
         "session_log_id": {
           "type": "string",
-          "description": "A Session Log row's id.",
+          "description": "A Session Log entry's id.",
           "required": true
         },
-        "artifact_id": {
+        "text_length": {
+          "type": "integer",
+          "description": "Number of characters in the entry's text.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "session_log_updated",
+      "description": "The user changed the text of a Session Log entry. Not sent when the text is the same.",
+      "requires_user": true,
+      "fields": {
+        "session_log_id": {
           "type": "string",
-          "description": "An artifact's id.",
+          "description": "A Session Log entry's id.",
           "required": true
         },
-        "duration_seconds": {
+        "text_length": {
           "type": "integer",
-          "description": "How long the coach session ran, in seconds.",
-          "required": true
-        },
-        "steps_done": {
-          "type": "integer",
-          "description": "Number of steps finished in a coach session, counting a step done twice twice.",
+          "description": "Number of characters in the entry's text.",
           "required": true
         }
       }
     },
     {
       "name": "session_log_deleted",
-      "description": "The user deleted a Session Log row.",
+      "description": "The user deleted a Session Log entry.",
       "requires_user": true,
       "fields": {
         "session_log_id": {
           "type": "string",
-          "description": "A Session Log row's id.",
+          "description": "A Session Log entry's id.",
           "required": true
         }
       }

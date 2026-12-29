@@ -1,90 +1,76 @@
-"""The Session Log, by the session log config: one row per finished coach
-session. The client sends a row when the player ends. The service checks the
-artifact is the user's and copies its title and the steps done, named by
-their index in the artifact, so the row reads well after the artifact changes
-or is deleted. Errors are raised as ApiError with the answers
-of the session log and artifacts configs.
+"""The Session Log, by the session log config: entries of any text, which the
+user can edit and delete. Errors are raised as ApiError with the answers of
+the session log config.
 """
-
-import json
-from datetime import UTC, datetime
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig
+from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import SessionLog, User
-from app.services.analytics_change_feed.recorder import record_delete, record_upsert
-from app.services.artifacts import service as artifacts
+from app.services.analytics_change_feed.recorder import (
+    analytics_payload,
+    record_delete,
+    record_upsert,
+)
 
 
-def add(
-    db: Session,
-    config: AppConfig,
-    user: User,
-    *,
-    artifact_id: int,
-    started_at: datetime,
-    duration_seconds: int,
-    step_indexes: list[int],
-) -> SessionLog:
+def _text(config: AppConfig, text: str) -> str:
     rules = config.session_log
-    limits = rules.limits
-    if (
-        started_at.tzinfo is None
-        or not 0 <= duration_seconds <= limits.max_duration_seconds
-        or len(step_indexes) > limits.max_steps_done
-    ):
-        raise _invalid(config)
-    artifact = artifacts.get_artifact(db, config, user, artifact_id)
-    document = artifacts.document_of(artifact).public()
-    steps = document["steps"]
-    if not all(0 <= i < len(steps) for i in step_indexes):
-        raise _invalid(config)
-    row = SessionLog(
-        user_id=user.id,
-        artifact_id=artifact.id,
-        artifact_title=document["title"],
-        started_at=started_at.astimezone(UTC),
-        duration_seconds=duration_seconds,
-        steps=json.dumps([steps[i] for i in step_indexes]),
-    )
-    db.add(row)
-    record_upsert(db, config, row)
-    db.commit()
-    return row
+    text = text.strip()
+    if not 1 <= len(text) <= rules.text_max_length:
+        raise ApiError(rules.answers.text_invalid, max_length=rules.text_max_length)
+    return text
 
 
-def _invalid(config: AppConfig) -> ApiError:
-    limits = config.session_log.limits
-    return ApiError(
-        config.session_log.answers.invalid,
-        max_duration_seconds=limits.max_duration_seconds,
-        max_steps_done=limits.max_steps_done,
-    )
+def _get(db: Session, config: AppConfig, user: User, entry_id: int) -> SessionLog:
+    entry = db.get(SessionLog, entry_id)
+    if entry is None or entry.user_id != user.id:
+        raise ApiError(config.session_log.answers.not_found)
+    return entry
 
 
-def steps_of(row: SessionLog) -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = json.loads(row.steps)
-    return steps
-
-
-def list_rows(db: Session, user: User) -> list[SessionLog]:
-    """The user's Session Log, newest session first."""
+def list_entries(db: Session, user: User) -> list[SessionLog]:
+    """The user's Session Log, newest entry first."""
     query = (
         select(SessionLog)
         .where(SessionLog.user_id == user.id)
-        .order_by(SessionLog.started_at.desc(), SessionLog.id.desc())
+        .order_by(SessionLog.id.desc())
     )
     return list(db.scalars(query))
 
 
-def delete(db: Session, config: AppConfig, user: User, row_id: int) -> None:
-    row = db.get(SessionLog, row_id)
-    if row is None or row.user_id != user.id:
-        raise ApiError(config.session_log.answers.not_found)
-    record_delete(db, config, row)
-    db.delete(row)
+def add(db: Session, config: AppConfig, user: User, text: str) -> SessionLog:
+    now = utc_now()
+    entry = SessionLog(
+        user_id=user.id, created_at=now, updated_at=now, text=_text(config, text)
+    )
+    db.add(entry)
+    record_upsert(db, config, entry)
+    db.commit()
+    return entry
+
+
+def update(
+    db: Session, config: AppConfig, user: User, entry_id: int, text: str
+) -> tuple[SessionLog, bool]:
+    """Replace the entry's text. Returns the entry and whether it changed."""
+    entry = _get(db, config, user, entry_id)
+    text = _text(config, text)
+    if text == entry.text:
+        return entry, False
+    before = analytics_payload(config, entry)
+    entry.text = text
+    entry.updated_at = utc_now()
+    record_upsert(db, config, entry, before)
+    db.commit()
+    return entry, True
+
+
+def delete(db: Session, config: AppConfig, user: User, entry_id: int) -> None:
+    entry = _get(db, config, user, entry_id)
+    record_delete(db, config, entry)
+    db.delete(entry)
     db.commit()

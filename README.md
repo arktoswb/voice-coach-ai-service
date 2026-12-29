@@ -26,7 +26,7 @@ This repo is the DB and API service. It's a simplified example repo, not a launc
 - Coach artifacts: create, edit, delete, undo changes, and a per-artifact permission settings on whether AI may read it.
 - AI create and remake of an artifact with OpenAI, as tasks the client polls.
 - Text to speech for the coach's voice through Google Cloud, cached on disk.
-- Session Log of finished coach sessions, feature requests and contact messages.
+- Session Log of free text entries the user can edit, feature requests and contact messages.
 - Telemetry from clients and the server, and a change feed the analytics service reads incrementally.
 - Agent configs with model routes by effort and A/B experiments, every agent call logged. Scripts and a local web page run any agent by hand.
 

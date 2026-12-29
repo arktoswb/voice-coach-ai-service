@@ -329,22 +329,29 @@ The user undid an artifact's newest content change: the document before it was p
 
 ### `session_logged`
 
-A finished coach session was saved to the Session Log.
+The user added an entry to the Session Log.
 
 - `user_id`: required
 - `event_data`:
-  - `session_log_id` (string). A Session Log row's id. Required.
-  - `artifact_id` (string). An artifact's id. Required.
-  - `duration_seconds` (integer). How long the coach session ran, in seconds. Required.
-  - `steps_done` (integer). Number of steps finished in a coach session, counting a step done twice twice. Required.
+  - `session_log_id` (string). A Session Log entry's id. Required.
+  - `text_length` (integer). Number of characters in the entry's text. Required.
+
+### `session_log_updated`
+
+The user changed the text of a Session Log entry. Not sent when the text is the same.
+
+- `user_id`: required
+- `event_data`:
+  - `session_log_id` (string). A Session Log entry's id. Required.
+  - `text_length` (integer). Number of characters in the entry's text. Required.
 
 ### `session_log_deleted`
 
-The user deleted a Session Log row.
+The user deleted a Session Log entry.
 
 - `user_id`: required
 - `event_data`:
-  - `session_log_id` (string). A Session Log row's id. Required.
+  - `session_log_id` (string). A Session Log entry's id. Required.
 
 ### `speech_served`
 

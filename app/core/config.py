@@ -602,21 +602,16 @@ class ArtifactTasksConfig(_Model):
     answers: ArtifactTaskAnswers
 
 
-class SessionLogLimits(_Model):
-    max_duration_seconds: int = Field(ge=1)
-    max_steps_done: int = Field(ge=1)
-
-
 class SessionLogAnswers(_Model):
     not_found: ErrorAnswer
-    invalid: ErrorAnswer
+    text_invalid: ErrorAnswer
 
 
 class SessionLogConfig(_Model):
     """configs/services/session_log.json"""
 
     description: str
-    limits: SessionLogLimits
+    text_max_length: int = Field(ge=1)
     answers: SessionLogAnswers
 
 
