@@ -115,7 +115,7 @@ A user is only a name, with no password: anyone can log in as any listed user. R
 Authorization: Bearer 1
 ```
 
-Treat the token as an opaque string: store it at login, send it, forget it at logout. Do not build it or read anything from it. The service keeps no login state, so a token does not expire and keeps working after logout; a later version may issue signed tokens that expire. Without a valid token those calls answer `401`, code `not_logged_in`.
+Treat the token as an opaque string: store it at login, send it, forget it at logout. Do not build it or read anything from it. The service keeps no login state, so a token does not expire and keeps working after logout, until the user is deleted; a later version may issue signed tokens that expire. Without a valid token those calls answer `401`, code `not_logged_in`.
 
 The examples below leave out the version and telemetry headers that every call sends.
 
@@ -205,6 +205,26 @@ HTTP/1.1 204 No Content
 ```
 
 Emits `user_logged_out`.
+
+### DELETE /users/me
+
+Delete the logged-in user, with all their artifacts and Session Log entries. This cannot be undone, so ask the user to confirm first. Needs login. Answers `204` with no body.
+
+```http
+DELETE /users/me
+Authorization: Bearer 1
+```
+
+```http
+HTTP/1.1 204 No Content
+```
+
+- The token stops working: calls with it answer `401`, code `not_logged_in`, a second delete included. Forget it, as at logout.
+- The name is free to register again. The new user gets a new id and none of the old data.
+- Feature requests, contact messages and the log of agent calls stay, no longer linked to the user. Their text is kept as it was.
+- An artifact task still running saves nothing, and can no longer be polled.
+
+Emits `user_deleted`.
 
 ### GET /users/me/settings
 

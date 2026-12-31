@@ -105,6 +105,17 @@ def log_out(request: Request, user: CurrentUserDep) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.delete("/users/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    request: Request, user: CurrentUserDep, config: ConfigDep, db: DbDep
+) -> Response:
+    """Delete the logged-in user with their artifacts and Session Log."""
+    user_id = str(user.id)
+    service.delete(db, config, user)
+    emit(request, "user_deleted", user_id=user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/users/me/settings")
 def get_settings(user: CurrentUserDep) -> SettingsResponse:
     return _settings(service.settings_of(user))

@@ -8,7 +8,7 @@ The service uses a SQLite file at `data/voice_coach.db` (`configs/system/databas
 - Analytics keeps its own DB and reads this service through the HTTP change feed, so no second process needs this DB.
 - Install stays one command, with no Docker.
 - The DB layer goes through SQLAlchemy, so moving to Postgres is a change of URL plus a driver.
-- Tables whose rows are deleted while their ids live on elsewhere, such as artifacts, whose ids are in telemetry and in running tasks, use AUTOINCREMENT, so SQLite never reuses an id, as a Postgres sequence never does.
+- Tables whose rows are deleted while their ids live on elsewhere, such as artifacts, whose ids are in telemetry and in running tasks, and users, whose ids are also their login tokens, use AUTOINCREMENT, so SQLite never reuses an id, as a Postgres sequence never does.
 
 ## Tooling: uv
 
@@ -20,6 +20,7 @@ A user is only a name. Registering or logging in answers with a token, which the
 
 - The service runs on one local PC with no passwords, so anyone may log in as any user. A token cannot protect anything here.
 - The bearer token shape is what carries over to a project with real auth. Such projects check a signed token on each request, from a hosted provider or their own JWT, and usually keep no sessions table. Only `token_for()` and `user_for_token()` in `app/services/users/service.py` change; clients and the other endpoints stay the same.
+- Deleting a user ends their token, since it names no user any more, and user ids are never reused.
 - Logout only records the event. The token keeps working, as a signed token without a revocation list would.
 
 ## Migrations: Alembic, run at startup

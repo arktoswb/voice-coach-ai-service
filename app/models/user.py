@@ -10,6 +10,10 @@ class User(Base):
     """A person using the service: a name and their settings. No password."""
 
     __tablename__ = "users"
+    # Ids are never reused: an id is also the login token, so a deleted user's
+    # token must not log in as the next user, and telemetry holds ids after a
+    # user is deleted.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String)

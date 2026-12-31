@@ -1,5 +1,5 @@
 {
-  "description": "Users and user settings. A user is only a name, with no password: anyone can log in as any listed user, since the service runs on one local PC. Registering or logging in answers with a token, which the client sends as Authorization: Bearer <token>. The token is the user's id: with no password it protects nothing, and it keeps the shape that real auth fills in with a signed token. Logout is recorded, and the client forgets the token.",
+  "description": "Users and user settings. A user is only a name, with no password: anyone can log in as any listed user, since the service runs on one local PC. Registering or logging in answers with a token, which the client sends as Authorization: Bearer <token>. The token is the user's id: with no password it protects nothing, and it keeps the shape that real auth fills in with a signed token. Logout is recorded, and the client forgets the token. Deleting a user deletes their artifacts and Session Log; their feature requests, contact messages and agent calls stay, with no user.",
   "name": {
     "description": "A user's name, as typed at registration. Spaces at both ends are dropped. Names are unique, ignoring case.",
     "min_length": 1,

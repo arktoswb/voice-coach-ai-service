@@ -11,11 +11,12 @@ from sqlalchemy import select
 
 from app.core.config import REPO_ROOT, AppConfig, load_config
 from app.main import create_app
-from app.models import AgentCall, User
+from app.models import AgentCall, Artifact, User
 from app.services.agents.providers import ProviderError
 from app.services.artifacts import service
 from app.services.artifacts.document import ArtifactContent
 from app.services.telemetry.store import TelemetryStore
+from app.services.users import service as users
 from tests.fakes import FakeProvider, load_module
 
 
@@ -386,6 +387,42 @@ def _during_the_agent_call(
             change(db, user)
 
     fake.before_answer = run
+
+
+@pytest.mark.parametrize("kind", ["create", "remake"])
+def test_a_user_deleted_while_the_agent_runs(
+    client: TestClient,
+    headers: dict[str, str],
+    fake: FakeProvider,
+    config: AppConfig,
+    telemetry_store: TelemetryStore,
+    kind: str,
+) -> None:
+    """The task fails as expected, not as a crash; the call is still logged."""
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create_by_hand(client, auth, "Yoga")
+    _during_the_agent_call(
+        fake, client, lambda db, user: users.delete(db, config, user)
+    )
+    if kind == "create":
+        _start_create(client, auth)
+    else:
+        _start_remake(client, auth, artifact_id)
+    deadline = time.monotonic() + 5
+    while not (
+        finished := [r for r in telemetry_store.read() if r.event == f"{kind}_finished"]
+    ):
+        assert time.monotonic() < deadline, "task did not finish"
+        time.sleep(0.01)
+    assert finished[0].event_data["error_code"] == (
+        config.users.answers.user_not_found.code
+    )
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as db:
+        [call] = db.scalars(select(AgentCall)).all()
+        assert call.user_id is None
+        assert call.status == "succeeded"
+        assert db.scalars(select(Artifact)).all() == []
 
 
 def test_a_remake_never_undoes_an_edit_made_meanwhile(
