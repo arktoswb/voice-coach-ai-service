@@ -39,7 +39,7 @@ Fields, all always present:
   - `timed`: each step lasts `seconds`. "Squats, 45 seconds."
   - `counted`: each step is done `reps` times; the user says when it is done. "Jumping jacks, 30 reps."
   - `unmeasured`: each step is only its text, and the user moves on. "Left hand, yellow."
-- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A step without an answer has no `answer` field.
+- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A client can match the user's speech against it, so the agents write only the words the user is expected to say, such as "6", with no explanation and with numbers as digits; an artifact made by hand, or an older one, may hold more. A step without an answer has no `answer` field.
 - `playlist`: how the player orders the steps.
   - `shuffle`: every step once, in a random order. Good for poses.
   - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. Every step is as likely as any other, so a step listed twice comes up twice as often. When `random` is on, `shuffle` is stored off.
@@ -86,7 +86,7 @@ Defaults for what is left out: `description` empty, `playlist` all off, `remake_
 
 A step may be sent in either form:
 
-- An object: `{"text": "Squats", "seconds": 45}`, `{"text": "Squats", "reps": 20}`, `{"text": "Left hand, yellow"}`, `{"text": "Sine of 30 degrees?", "seconds": 20, "answer": "One half."}`. Only an object can have an answer.
+- An object: `{"text": "Squats", "seconds": 45}`, `{"text": "Squats", "reps": 20}`, `{"text": "Left hand, yellow"}`, `{"text": "Sine of 30 degrees?", "seconds": 20, "answer": "1/2"}`. Only an object can have an answer.
 - Text with the amount at its end, as a person would write it: `"Squats. 45 seconds"`, `"Plank - 1 min"`, `"Lunges: 30s"`, `"Jumping jacks 30 reps"`, `"Sit-ups 10 times"`. A list marker at the start (`"- "`, `"1. "`) is dropped. Minutes are turned into seconds: `"Meditation. 1.5 minutes"` is 90 seconds. Text with no amount at its end is an unmeasured step.
 
 An object whose text ends in an amount is read the same way, unless the object gives `seconds` or `reps` itself.
@@ -217,9 +217,9 @@ Trigonometry questions, shuffled, with answers:
   "description": "Common angles and identities.",
   "step_kind": "timed",
   "steps": [
-    {"text": "What is the sine of 30 degrees?", "seconds": 20, "answer": "One half."},
-    {"text": "What is the cosine of 60 degrees?", "seconds": 20, "answer": "One half."},
-    {"text": "What is the tangent of 45 degrees?", "seconds": 20, "answer": "One."}
+    {"text": "What is the sine of 30 degrees?", "seconds": 20, "answer": "1/2"},
+    {"text": "What is the cosine of 60 degrees?", "seconds": 20, "answer": "1/2"},
+    {"text": "What is the tangent of 45 degrees?", "seconds": 20, "answer": "1"}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},
   "remake_placeholders": ["Add questions in radians", "Give me more time per question"],
@@ -237,7 +237,7 @@ Language practice, with the translation as the answer:
   "step_kind": "timed",
   "steps": [
     {"text": "Say in Spanish: Where is the train station?", "seconds": 10, "answer": "Donde esta la estacion de tren?"},
-    {"text": "Say in Spanish: I would like a coffee, please", "seconds": 10, "answer": "Quisiera un cafe, por favor."},
+    {"text": "Say in Spanish: I would like a coffee, please", "seconds": 10, "answer": "Quisiera un cafe, por favor"},
     {"text": "Say in Spanish: How much does it cost?", "seconds": 8, "answer": "Cuanto cuesta?"}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},

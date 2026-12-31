@@ -50,7 +50,9 @@ class Step(_Stored):
     # Set for a counted step only.
     reps: int | None = None
     # What the coach says at the end of the step, before the next one: the
-    # answer to a question the text asks. Optional, for any step kind.
+    # answer to a question the text asks. Clients match the user's speech
+    # against it, so agents write only the words to say. Optional, for any
+    # step kind.
     answer: str | None = None
 
 

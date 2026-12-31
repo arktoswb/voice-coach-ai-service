@@ -36,10 +36,10 @@ Example, for "Ask me trigonometry questions instead" on a yoga flow:
   "description": "Sine, cosine and tangent of common angles.",
   "step_kind": "timed",
   "steps": [
-    {"text": "What is the sine of 30 degrees?", "seconds": 20, "reps": null, "answer": "One half."},
-    {"text": "What is the cosine of 60 degrees?", "seconds": 20, "reps": null, "answer": "One half."},
-    {"text": "What is the tangent of 45 degrees?", "seconds": 20, "reps": null, "answer": "One."},
-    {"text": "What is the sine of 90 degrees?", "seconds": 20, "reps": null, "answer": "One."}
+    {"text": "What is the sine of 30 degrees?", "seconds": 20, "reps": null, "answer": "1/2"},
+    {"text": "What is the cosine of 60 degrees?", "seconds": 20, "reps": null, "answer": "1/2"},
+    {"text": "What is the tangent of 45 degrees?", "seconds": 20, "reps": null, "answer": "1"},
+    {"text": "What is the sine of 90 degrees?", "seconds": 20, "reps": null, "answer": "1"}
   ],
   "playlist": {"shuffle": true, "random": false, "repeat": false},
   "remake_placeholders": [
