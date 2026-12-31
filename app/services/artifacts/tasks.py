@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig, ErrorAnswer
@@ -46,6 +45,7 @@ from app.services.artifacts.document import (
     ArtifactRules,
 )
 from app.services.artifacts.service import RemakeSavedAs, Saved
+from app.services.users.service import lock_existing
 
 logger = logging.getLogger(__name__)
 
@@ -345,9 +345,9 @@ class ArtifactTasks:
             task.agent_call_id = error.call_id
             raise ApiError(self._settings.answers.agent_failed) from error
         task.agent_call_id = result.call_id
-        # Read from the DB again: the user may have been deleted while the
-        # agent ran.
-        if db.scalar(select(User.id).where(User.id == task.user_id)) is None:
+        # The user may have been deleted while the agent ran. If not, the lock
+        # keeps a delete waiting until the artifact is saved.
+        if not lock_existing(db, task.user_id):
             raise ApiError(self._config.users.answers.user_not_found)
         output = result.output
         assert isinstance(output, ArtifactDraft)  # both agents' output

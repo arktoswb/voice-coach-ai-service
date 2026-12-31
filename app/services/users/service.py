@@ -126,19 +126,25 @@ def update_settings(
     return before, after
 
 
-def delete(db: Session, config: AppConfig, user: User) -> None:
-    """Delete the user with their artifacts and Session Log. Their feature
-    requests, contact messages and agent calls stay, with no user."""
-    # Writes nothing new, but takes SQLite's write lock: no other request can
-    # add a row for the user between the reads below and the delete, which
-    # would then go without a change in the analytics feed.
+def lock_existing(db: Session, user_id: int) -> bool:
+    """Whether the user exists, holding SQLite's write lock until the
+    transaction ends, so the user cannot be deleted before then."""
+    # An update that changes nothing: it takes the lock as it looks.
     locked = db.execute(
         sa_update(User)
-        .where(User.id == user.id)
+        .where(User.id == user_id)
         .values(name_key=User.name_key)
         .execution_options(synchronize_session=False)
     )
-    if locked.rowcount != 1:  # type: ignore[attr-defined]
+    return bool(locked.rowcount == 1)  # type: ignore[attr-defined]
+
+
+def delete(db: Session, config: AppConfig, user: User) -> None:
+    """Delete the user with their artifacts and Session Log. Their feature
+    requests, contact messages and agent calls stay, with no user."""
+    # Locked, so no other request can add a row for the user between the reads
+    # below and the delete: it would go without a change in the analytics feed.
+    if not lock_existing(db, user.id):
         # Another request deleted the user since this one checked the token.
         raise ApiError(config.users.answers.not_logged_in)
     row: Any  # mypy joins the models to Base, which has no user_id

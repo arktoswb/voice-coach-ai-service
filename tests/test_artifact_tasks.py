@@ -425,6 +425,53 @@ def test_a_user_deleted_while_the_agent_runs(
         assert db.scalars(select(Artifact)).all() == []
 
 
+@pytest.mark.parametrize("save", ["create", "remake_as_new"])
+def test_a_user_deleted_while_the_task_saves(
+    client: TestClient,
+    headers: dict[str, str],
+    fake: FakeProvider,
+    config: AppConfig,
+    telemetry_store: TelemetryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    save: str,
+) -> None:
+    """The delete waits for the save, then takes the new artifact with it."""
+    auth = _register(client, headers, "Anna")
+    artifact_id = _create_by_hand(client, auth, "Yoga")
+    fake.texts["RemakeArtifactOutput"] = json.dumps(QUIZ)
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+
+    def delete_user() -> None:
+        with factory() as db:
+            users.delete(db, config, db.get_one(User, 1))
+
+    deleting = threading.Thread(target=delete_user)
+    real_save = getattr(service, save)
+
+    def save_during_delete(*args: Any) -> Any:
+        deleting.start()
+        # Long enough for the delete to commit if nothing holds it back.
+        deleting.join(0.3)
+        return real_save(*args)
+
+    monkeypatch.setattr(service, save, save_during_delete)
+    if save == "create":
+        _start_create(client, auth)
+    else:
+        _start_remake(client, auth, artifact_id)
+    deadline = time.monotonic() + 5
+    while not (
+        finished := [r for r in telemetry_store.read() if r.event.endswith("_finished")]
+    ):
+        assert time.monotonic() < deadline, "task did not finish"
+        time.sleep(0.01)
+    deleting.join(5)
+    assert finished[0].event_data["task_status"] == "succeeded", finished[0].event_data
+    with factory() as db:
+        assert db.get(User, 1) is None
+        assert db.scalars(select(Artifact)).all() == []
+
+
 def test_a_remake_never_undoes_an_edit_made_meanwhile(
     client: TestClient,
     headers: dict[str, str],
