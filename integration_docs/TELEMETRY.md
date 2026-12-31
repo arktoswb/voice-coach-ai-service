@@ -214,6 +214,14 @@ The user logged out.
 - `event_data`:
   - No fields.
 
+### `user_deleted`
+
+The user deleted their account, with their artifacts and Session Log. No artifact_deleted or session_log_deleted is sent for those. Events of a task that was still running can follow.
+
+- `user_id`: required
+- `event_data`:
+  - No fields.
+
 ### `settings_changed`
 
 The user saved settings that differ from the ones before. event_data holds all settings before and after.

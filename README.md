@@ -22,7 +22,7 @@ This repo is the DB and API service. It's a simplified example repo, not a launc
 
 ## What is included
 
-- Users who log in by picking or typing a name, with settings: color theme and coach voice.
+- Users who log in by picking or typing a name, with settings: color theme and coach voice. A user can delete themselves and their data.
 - Coach artifacts: create, edit, delete, undo changes, and a per-artifact permission settings on whether AI may read it.
 - AI create and remake of an artifact with OpenAI, as tasks the client polls.
 - Text to speech for the coach's voice through Google Cloud, cached on disk.

@@ -27,7 +27,7 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 - `contact_messages`: `created_at`, `user_id`, `name`, `email`, `message`.
 - `agent_calls`: every column of the agent call log.
 
-`GET /analytics/snapshot` lists them. Each is identified by its `entity_id`: the row's id, as a string. Ids are never reused for `artifacts` and `session_logs`.
+`GET /analytics/snapshot` lists them. Each is identified by its `entity_id`: the row's id, as a string. Ids are never reused for `users`, `artifacts` and `session_logs`.
 
 A payload holds the entity's fields, in the config's order:
 
@@ -59,6 +59,8 @@ A change is one write that changed analytics data of one entity:
 - `time`: when the change was written. Use it to place the change in historical snapshots.
 
 Apply changes in sequence order to the current snapshot: an upsert replaces the entity, or adds it; a delete removes it. An entity changed several times has one change for each write, and the last one wins. Historical snapshots already frozen are not changed by later changes, deletes included: a past day's counts stay as they were.
+
+Deleting a user writes, in one transaction, a `delete` for the user and for each of their artifacts and Session Log entries, and an `upsert` with `user_id` null for each of their feature requests, contact messages and agent calls, which stay.
 
 ## The reader's loop
 

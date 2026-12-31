@@ -24,6 +24,7 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import (
@@ -167,7 +168,9 @@ def _call_once(
             {"system": prompt.system, "user": prompt.user, "settings": route.settings}
         ),
         source=run.source,
-        user_id=run.user_id,
+        # Looked up by the insert itself: null when the user was deleted while
+        # the provider answered, where the id would break the foreign key.
+        user_id=select(User.id).where(User.id == run.user_id).scalar_subquery(),
     )
     output: BaseModel | None = None
     started = time.perf_counter()

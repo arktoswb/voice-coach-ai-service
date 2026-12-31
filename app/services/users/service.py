@@ -8,17 +8,38 @@ Errors are raised as ApiError with the answers of the users config.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError
-from app.models import User
+from app.models import (
+    AgentCall,
+    Artifact,
+    ContactMessage,
+    FeatureRequest,
+    SessionLog,
+    User,
+)
 from app.services.analytics_change_feed.recorder import (
     analytics_payload,
+    record_delete,
     record_upsert,
 )
+
+# What happens to a user's rows when the user is deleted, as the foreign keys to
+# users say: these go with the user, by ON DELETE CASCADE.
+DELETED_WITH_USER: tuple[type[Artifact] | type[SessionLog], ...] = (
+    Artifact,
+    SessionLog,
+)
+# These stay, with no user, by ON DELETE SET NULL.
+KEPT_WITHOUT_USER: tuple[
+    type[FeatureRequest] | type[ContactMessage] | type[AgentCall], ...
+] = (FeatureRequest, ContactMessage, AgentCall)
 
 
 @dataclass(frozen=True)
@@ -103,3 +124,38 @@ def update_settings(
     record_upsert(db, config, user, analytics_before)
     db.commit()
     return before, after
+
+
+def lock_existing(db: Session, user_id: int) -> bool:
+    """Whether the user exists, holding SQLite's write lock until the
+    transaction ends, so the user cannot be deleted before then."""
+    # An update that changes nothing: it takes the lock as it looks.
+    locked = db.execute(
+        sa_update(User)
+        .where(User.id == user_id)
+        .values(name_key=User.name_key)
+        .execution_options(synchronize_session=False)
+    )
+    return bool(locked.rowcount == 1)  # type: ignore[attr-defined]
+
+
+def delete(db: Session, config: AppConfig, user: User) -> None:
+    """Delete the user with their artifacts and Session Log. Their feature
+    requests, contact messages and agent calls stay, with no user."""
+    # Locked, so no other request can add a row for the user between the reads
+    # below and the delete: it would go without a change in the analytics feed.
+    if not lock_existing(db, user.id):
+        # Another request deleted the user since this one checked the token.
+        raise ApiError(config.users.answers.not_logged_in)
+    row: Any  # mypy joins the models to Base, which has no user_id
+    for kept in KEPT_WITHOUT_USER:
+        for row in db.scalars(select(kept).where(kept.user_id == user.id)).all():
+            before = analytics_payload(config, row)
+            row.user_id = None
+            record_upsert(db, config, row, before)
+    for deleted in DELETED_WITH_USER:
+        for row in db.scalars(select(deleted).where(deleted.user_id == user.id)):
+            record_delete(db, config, row)
+    record_delete(db, config, user)
+    db.delete(user)
+    db.commit()
