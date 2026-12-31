@@ -25,7 +25,7 @@
         "Users by name with bearer token login and settings (theme, coach voice): GET/POST /users, POST /auth/login, POST /auth/logout, GET/PATCH /users/me/settings.",
         "Agent core: routes by effort in configs/providers/routes.json, A/B tests in experiments.json, one config per agent in configs/agents/, every call logged in agent_calls. Run any agent with scripts/call_agent/ or web_tools/call_agent/.",
         "Coach artifacts, one repaired document each (integration_docs/COACH_ARTIFACT_SCHEMA.md): GET/POST /artifacts, GET/PUT/DELETE /artifacts/{id}, PUT /artifacts/{id}/ai-access. Ids are never reused.",
-        "AI create and remake with agents create_artifact and remake_artifact, reading only artifacts with ai_can_read on, as polled tasks: POST /artifact-tasks/create, POST /artifact-tasks/remake, GET /artifact-tasks/{id}.",
+        "AI create and remake with agents create_artifact and remake_artifact, reading only artifacts with ai_can_read on, as polled tasks: POST /artifact-tasks/create, POST /artifact-tasks/remake, GET /artifact-tasks/{id}. A step's answer is only what the user is expected to say, with numbers as digits.",
         "Undo content changes, by hand or AI, newest first: POST /artifacts/{id}/undo.",
         "GET /content/example-prompts and GET /content/voices, from configs/content/.",
         "Session Log, entries of any text the user can edit: GET/POST /session-log, PUT/DELETE /session-log/{id}.",

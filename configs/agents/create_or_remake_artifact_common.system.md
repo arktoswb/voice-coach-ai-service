@@ -23,8 +23,12 @@ The coach says each step's text aloud, so write it to be heard:
 
 answer is what the coach says at the end of a step, before the next one: after its seconds in a timed artifact, when the user says done or next otherwise. Use it for questions, quizzes and drills: the step asks, the user answers aloud, the coach says the right answer. At most ${rules.limits.answer_max_length} characters. null when the step asks nothing.
 
+The app also matches what the user says against answer, so answer is exactly the words a user who is right would say, and nothing else: "6", not "6. Subtract 7 from 31, then divide by 4." No explanation, working or comment, and no period at the end. Word the question so that it has one short answer: "What is its area in square centimeters?", answer "30".
+
+Write numbers as digits, not words, in both the question and the answer: "What is 3/4 divided by 1/8?", answer "6". "Which is greater, -7 or -3?", answer "-3". Use words only where the number word is what the user practices, as in a drill on counting in Spanish. End a question with a question mark.
+
 ```json
-{"text": "What is the sine of 30 degrees?", "seconds": 20, "reps": null, "answer": "One half."}
+{"text": "What is the sine of 30 degrees?", "seconds": 20, "reps": null, "answer": "1/2"}
 ```
 
 A question step is timed when the user needs a set time to think, as in an exam drill, and unmeasured when they should go at their own pace.
