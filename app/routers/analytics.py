@@ -119,9 +119,10 @@ def snapshot_rows(
     db: DbDep,
     after_id: int = Query(default=0, ge=0),
     limit: int | None = None,
+    user_id: int | None = None,
 ) -> SnapshotPageResponse:
-    """A page of the entity's rows, by id."""
-    page = service.snapshot_page(db, config, entity, after_id, limit)
+    """A page of the entity's rows, by id: everyone's, or one user's."""
+    page = service.snapshot_page(db, config, entity, after_id, limit, user_id)
     return SnapshotPageResponse(
         entity=entity,
         rows=[SnapshotRow(**row) for row in page.rows],

@@ -44,9 +44,10 @@
         "Images and short looping videos of steps, drawn one step at a time by agents generate_step_image and generate_step_video from a reference image: GET /artifacts/{id}/steps/{index}/references, POST /step-media-tasks, GET /step-media-tasks/{id}. A step has an optional media.",
         "GET /media/{id}, which answers Range requests, /media/{id}/still and /reference-images/{id} serve them with no headers. Two default reference images per theme, drawn with scripts/create_content/reference_images.py.",
         "Agents that draw use image_routes in configs/providers/routes.json; videos come from the Gemini API, secret GEMINI_API_KEY. The reference gives the style, and its character only to steps done with the body. web_tools/call_agent/ picks their reference image and shows what they drew.",
-        "Artifact and step media tasks that wait for a free worker are logged, at reached_max_parallel_tasks_log_level."
+        "Artifact and step media tasks that wait for a free worker are logged, at reached_max_parallel_tasks_log_level.",
+        "GET /analytics/snapshot/{entity} takes an optional user_id for one user's rows, for session replay in analytics."
       ],
-      "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image."
+      "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image. The snapshot without user_id answers as before."
     }
   ]
 }
