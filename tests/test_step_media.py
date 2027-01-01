@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 from collections.abc import Iterator
@@ -336,6 +337,38 @@ def test_a_step_that_moved_is_not_drawn_twice(
     assert _wait(client, auth, first)["saved_step_index"] == 1
     assert _wait(client, auth, other)["saved_step_index"] == 3
     assert len(fake.drawings) == 2
+
+
+def test_a_task_that_waits_for_a_worker_is_logged(
+    client: TestClient,
+    config: AppConfig,
+    auth: dict[str, str],
+    fake: FakeProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    running = config.step_media.running
+    limit = running.max_parallel_tasks
+
+    def waits() -> list[logging.LogRecord]:
+        return [r for r in caplog.records if "at most" in r.getMessage()]
+
+    artifact_id = _create(client, auth, [f"Step {i}" for i in range(limit + 1)])
+    release = threading.Event()
+    fake.before_answer = lambda: release.wait(5)
+    try:
+        tasks = [
+            _start(client, auth, artifact_id, i, f"Step {i}").json()
+            for i in range(limit)
+        ]
+        assert waits() == []
+        tasks.append(_start(client, auth, artifact_id, limit, f"Step {limit}").json())
+    finally:
+        release.set()
+    [record] = waits()
+    assert tasks[-1]["task_id"] in record.getMessage()
+    assert record.levelname == running.reached_max_parallel_tasks_log_level
+    for task in tasks:
+        _wait(client, auth, task)
 
 
 def test_a_step_that_moves_while_drawn_gets_its_image(

@@ -572,6 +572,7 @@ class ArtifactTaskContext(_Model):
 class ArtifactTaskRunning(_Model):
     description: str
     max_parallel_tasks: int = Field(ge=1)
+    reached_max_parallel_tasks_log_level: LogLevel
 
 
 class ArtifactTaskFinished(_Model):

@@ -719,7 +719,7 @@ An image is replaced by drawing the step again, taken off by saving the step wit
 The reference images for a step, best first. `step_index` counts from 0. Needs login.
 
 1. Images on the same artifact, the closest step first, the step itself included.
-2. Images on the user's other artifacts, newest artifact first. At most 24 images in 1 and 2.
+2. Images on the user's other artifacts, newest artifact first. At most 240 images in 1 and 2.
 3. The default images: the female and the male character of the user's theme, then those of the other themes.
 
 ```json

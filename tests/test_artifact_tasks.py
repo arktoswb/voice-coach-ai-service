@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -340,6 +341,35 @@ def test_one_remake_runs_per_artifact(
     third = _start_remake(client, auth, artifact_id)
     assert third["task_id"] != first["task_id"]
     _wait(client, auth, third)
+
+
+def test_a_task_that_waits_for_a_worker_is_logged(
+    client: TestClient,
+    config: AppConfig,
+    headers: dict[str, str],
+    fake: FakeProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    running = config.artifact_tasks.running
+    limit = running.max_parallel_tasks
+
+    def waits() -> list[logging.LogRecord]:
+        return [r for r in caplog.records if "at most" in r.getMessage()]
+
+    auth = _register(client, headers, "Anna")
+    release = threading.Event()
+    fake.before_answer = lambda: release.wait(5)
+    try:
+        tasks = [_start_create(client, auth) for _ in range(limit)]
+        assert waits() == []
+        tasks.append(_start_create(client, auth))
+    finally:
+        release.set()
+    [record] = waits()
+    assert tasks[-1]["task_id"] in record.getMessage()
+    assert record.levelname == running.reached_max_parallel_tasks_log_level
+    for task in tasks:
+        _wait(client, auth, task)
 
 
 def test_a_pending_task_says_when_to_poll(

@@ -159,7 +159,9 @@ class StepMediaTasks:
                     and service.find_step(document, running.place) == step_index
                 ):
                     return running
+            unfinished = self._unfinished()
             self._tasks[task.id] = task
+        self._log_if_waiting(task, unfinished)
         on_start(task)
         self._executor.submit(self._run, task, agent_input, on_finish)
         return task
@@ -168,6 +170,23 @@ class StepMediaTasks:
         """Stop taking tasks. Tasks not started yet are dropped; running ones
         end on their own."""
         self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _log_if_waiting(self, task: StepMediaTask, unfinished: int) -> None:
+        """Log a new task that waits for a free worker. unfinished is how many
+        tasks were running or waiting before it."""
+        running = self._settings.running
+        if unfinished >= running.max_parallel_tasks:
+            logger.log(
+                running.reached_max_parallel_tasks_log_level.number,
+                "Step media task %s waits: %s tasks unfinished, at most %s run at once",
+                task.id,
+                unfinished,
+                running.max_parallel_tasks,
+            )
+
+    def _unfinished(self) -> int:
+        """How many tasks run or wait. Call with the lock held."""
+        return sum(t.status is TaskStatus.PENDING for t in self._tasks.values())
 
     def _forget_old(self) -> None:
         """Drop finished tasks older than finished.keep_seconds. Call with the

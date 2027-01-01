@@ -148,7 +148,9 @@ class ArtifactTasks:
         )
         task = self._new(TaskKind.CREATE, user, prompt, len(context), None)
         with self._lock:
+            unfinished = self._unfinished()
             self._tasks[task.id] = task
+        self._log_if_waiting(task, unfinished)
         on_start(task)
         self._executor.submit(self._run, task, agent_input, None, on_finish)
         return task
@@ -184,8 +186,10 @@ class ArtifactTasks:
             running = self._remaking.get(artifact_id)
             if running is not None:
                 return self._tasks[running]
+            unfinished = self._unfinished()
             self._tasks[task.id] = task
             self._remaking[artifact_id] = task.id
+        self._log_if_waiting(task, unfinished)
         on_start(task)
         self._executor.submit(self._run, task, agent_input, document, on_finish)
         return task
@@ -255,6 +259,23 @@ class ArtifactTasks:
             context_artifact_count=context_count,
             artifact_id=artifact_id,
         )
+
+    def _log_if_waiting(self, task: ArtifactTask, unfinished: int) -> None:
+        """Log a new task that waits for a free worker. unfinished is how many
+        tasks were running or waiting before it."""
+        running = self._settings.running
+        if unfinished >= running.max_parallel_tasks:
+            logger.log(
+                running.reached_max_parallel_tasks_log_level.number,
+                "Artifact task %s waits: %s tasks unfinished, at most %s run at once",
+                task.id,
+                unfinished,
+                running.max_parallel_tasks,
+            )
+
+    def _unfinished(self) -> int:
+        """How many tasks run or wait. Call with the lock held."""
+        return sum(t.status is TaskStatus.PENDING for t in self._tasks.values())
 
     def _forget_old(self) -> None:
         """Drop finished tasks older than finished.keep_seconds. Call with the

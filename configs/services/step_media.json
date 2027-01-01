@@ -2,11 +2,12 @@
   "description": "Images and videos of steps. The user asks for one step at a time; a task runs the agent generate_step_image or generate_step_video with a reference image, saves the result in the DB and puts it on the step. A client starts a task and polls it until it ends.",
   "references": {
     "description": "The reference images offered for a step, best first: the images on the same artifact's steps, the closest step first, the step itself included; then those of the user's other artifacts, newest first; then the default images, those of the user's theme first. The first one is used when the client names none. A video is used by its first frame. max_listed caps the user's own images in the list; the default images always follow.",
-    "max_listed": 24
+    "max_listed": 240
   },
   "running": {
-    "description": "Each service process runs these tasks in its own worker threads, apart from those of artifact_tasks.json: at most max_parallel_tasks at once. More tasks wait and start in the order they came. At most one runs per step: asking again while one runs answers the running task.",
-    "max_parallel_tasks": 4
+    "description": "Each service process runs these tasks in its own worker threads, apart from those of artifact_tasks.json: at most max_parallel_tasks at once. More tasks wait and start in the order they came. A new task that has to wait is logged at reached_max_parallel_tasks_log_level. At most one runs per step: asking again while one runs answers the running task.",
+    "max_parallel_tasks": 4,
+    "reached_max_parallel_tasks_log_level": "WARNING"
   },
   "finished": {
     "description": "As in artifact_tasks.json: a finished task can be polled for keep_seconds, and a restart forgets all tasks. failure_log_level logs a task that failed for an expected reason, such as a failed agent call or a step edited meanwhile.",
