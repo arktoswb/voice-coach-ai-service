@@ -51,16 +51,13 @@ def image_bytes(kind: MediaKind) -> bytes:
 class FakeProvider:
     """Answers with a fixed text, or raises, and keeps every request. errors
     are raised first, one per request; then error, if set, on every request.
-    texts answers by the name of the request's output schema, before text; it
-    starts with a movement for the step videos.
+    texts answers by the name of the request's output schema, before text.
     before_answer, if set, runs first on every request, as if the provider
     took that long. Draws a tiny image or video, or image, if set."""
 
     def __init__(self, text: str = '{"answer": "Because."}') -> None:
         self.text = text
-        self.texts = {
-            "StepMovement": '{"movement": "Goes down.", "seconds": 4, "pace": "fast"}'
-        }
+        self.texts: dict[str, str] = {}
         self.errors: list[ProviderError] = []
         self.error: ProviderError | None = None
         self.before_answer: Callable[[], object] | None = None

@@ -3,7 +3,6 @@ import json
 import logging
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -691,8 +690,6 @@ def _gemini(
         timeout_seconds=1,
         prompt="Squat",
         reference=MediaFile(b"webp", "image/webp"),
-        starts_as_reference=True,
-        seconds=4,
     )
     return provider, request
 
@@ -717,18 +714,16 @@ def test_gemini_films_with_the_routes_settings(config: AppConfig) -> None:
     provider, request = _gemini(config, answer)
     drawn = provider.film(request)
     assert (drawn.data, drawn.tokens_input, drawn.tokens_output) == (b"filmed", 5, 7)
-    provider.film(replace(request, starts_as_reference=False))
-    looped, shown = (json.loads(r.content) for r in sent)
+    [body] = [json.loads(r.content) for r in sent]
     assert TYPED_KEY not in str(sent[0].url)
-    assert looped["model"] == request.route.model
-    assert looped["response_format"]["duration"] == "4s"
-    assert looped["response_format"]["resolution"] == request.route.resolution
-    assert looped["store"] is False
-    # The first and the last frame, or only what the character looks like.
-    assert [p["type"] for p in looped["input"]] == ["image", "image", "text"]
-    assert [p["type"] for p in shown["input"]] == ["image", "text"]
-    assert "generation_config" not in looped
-    assert "generation_config" in shown
+    assert body["model"] == request.route.model
+    assert body["response_format"]["duration"] == f"{request.route.seconds}s"
+    assert body["response_format"]["resolution"] == request.route.resolution
+    assert body["store"] is False
+    # Only for its style, not the first frame.
+    assert [p["type"] for p in body["input"]] == ["image", "text"]
+    task = body["generation_config"]["video_config"]["task"]
+    assert task == "reference_to_video"
 
 
 @pytest.mark.parametrize(
@@ -885,7 +880,7 @@ def test_bad_image_routes_stop_the_service(configs_copy: Path) -> None:
     _break_providers(
         configs_copy,
         "routes.json",
-        lambda d: d["image_routes"][video].update(min_seconds=99),
+        lambda d: d["image_routes"][video].update(background_same=255),
     )
 
 

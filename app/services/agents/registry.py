@@ -4,7 +4,6 @@ agree."""
 
 from app.services.agents import (
     create_artifact,
-    describe_step_movement,
     generate_step_media,
     provider_check,
     remake_artifact,
@@ -17,7 +16,6 @@ AGENTS: dict[str, AgentSpec] = {
         provider_check.AGENT,
         create_artifact.AGENT,
         remake_artifact.AGENT,
-        describe_step_movement.AGENT,
         generate_step_media.IMAGE_AGENT,
         generate_step_media.VIDEO_AGENT,
     ]

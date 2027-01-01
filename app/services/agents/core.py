@@ -17,9 +17,6 @@ wait for them. No streaming: a call returns when the answer is complete.
 An agent that draws goes the same way, on an image route. Its reference image
 is read before the first call, and each image or video drawn is saved in the
 same transaction as its agent_calls row, whose output names it.
-
-An agent whose spec has complete_input may run another agent first, through
-run_agent() too, so that call is logged as its own.
 """
 
 import json
@@ -58,15 +55,14 @@ from app.services.agents.providers import (
 from app.services.agents.registry import get_agent
 from app.services.agents.spec import AgentSpec, GeneratedMedia, Prompt, render_prompt
 from app.services.analytics_change_feed.recorder import record_upsert
-from app.services.media.files import InvalidMediaError
+from app.services.media.files import InvalidMediaError, MediaFile
 from app.services.media.store import (
     ImageReference,
-    LoadedReference,
     OwnerDeletedError,
     add_media,
     load_reference,
 )
-from app.services.media.video import background_color, to_clip, widen
+from app.services.media.video import background_color, to_clip
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +118,7 @@ class _Run:
     user_id: int | None
     source: AgentCallSource
     # For an agent that draws: the reference image and what the input calls it.
-    reference: tuple[ImageReference, LoadedReference] | None
+    reference: tuple[ImageReference, MediaFile] | None
 
 
 def _level(name: str) -> int:
@@ -188,22 +184,15 @@ def _draw(
     reference = run.reference[1]
     if isinstance(route, ImageRoute):
         image = ImageRequest(
-            route=route, timeout_seconds=timeout, prompt=text, reference=reference.file
+            route=route, timeout_seconds=timeout, prompt=text, reference=reference
         )
         return _with_retries(lambda: provider.draw(image), run, variant_id)
-    assert run.spec.clip_of is not None  # every agent that draws videos
-    clip = run.spec.clip_of(run.agent_input)
     video = VideoRequest(
-        route=route,
-        timeout_seconds=timeout,
-        prompt=text,
-        reference=widen(reference.file, route, is_clip=reference.is_clip),
-        starts_as_reference=reference.at_rest,
-        seconds=min(max(clip.seconds, route.min_seconds), route.max_seconds),
+        route=route, timeout_seconds=timeout, prompt=text, reference=reference
     )
     drawn = _with_retries(lambda: provider.film(video), run, variant_id)
     # The background gets the color it has in the reference image.
-    made = to_clip(drawn.data, route, clip.pace, background_color(reference.file))
+    made = to_clip(drawn.data, route, background_color(reference))
     return replace(drawn, data=made)
 
 
@@ -361,9 +350,7 @@ def run_agent(
     ValidationError for input that does not fit the agent's input model,
     UnknownUserError for a user_id with no user, UnknownReferenceError for a
     reference image that does not exist (none of these is logged), and
-    AgentCallError when the control call fails. Variants run even then. It is
-    also raised when the agent needs another agent's answer and that call
-    fails, and the agent is then not called."""
+    AgentCallError when the control call fails. Variants run even then."""
     spec = get_agent(name)
     agent_config = config.agents.get(name)
     if spec is None or agent_config is None:
@@ -384,22 +371,6 @@ def run_agent(
     if spec.reference_of is not None:
         named = spec.reference_of(parsed_input)
         reference = (named, load_reference(db, config, named))
-
-    if spec.complete_input is not None:
-
-        def run_other(other: str, other_input: BaseModel) -> BaseModel:
-            return run_agent(
-                db,
-                config,
-                providers,
-                other,
-                other_input,
-                user_id=user_id,
-                source=source,
-                variant_runs=variant_runs,
-            ).output
-
-        parsed_input = spec.complete_input(parsed_input, run_other)
 
     run = _Run(
         config=config,

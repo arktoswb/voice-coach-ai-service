@@ -240,7 +240,7 @@ def create_tool_app(
                 found = load_reference(db, config, ImageReference(type=type, id=id))
         except UnknownReferenceError as error:
             raise HTTPException(404, str(error)) from error
-        return Response(found.file.data, media_type=found.file.content_type)
+        return Response(found.data, media_type=found.content_type)
 
     @app.get("/api/media/{media_id}")
     def media(media_id: str, range: Annotated[str | None, Header()] = None) -> Response:

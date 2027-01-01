@@ -1,12 +1,9 @@
-"""Getting a reference image ready for a video model, and its video ready to
-show, by the settings of the video route.
+"""Getting a video model's video ready to show, by the settings of its route.
 
-Video models draw wide frames, and crop a square picture to fill one. So
-widen() puts the character on a wide canvas first, with room to jump, and
-to_clip() cuts the middle square back out of the video. They also begin and
-end with the character standing still, draw a little slowly, and leave patches
-in a plain background, so to_clip() cuts the standing, speeds the rest up and
-gives the background one color.
+Video models draw wide frames, so to_clip() keeps the middle square. They also
+often begin and end with nothing moving, draw a little slowly, and leave
+patches in a plain background, so it cuts the still ends, speeds the rest up
+and gives the background one color.
 """
 
 import io
@@ -19,19 +16,20 @@ from typing import cast
 import av
 from av.video.reformatter import ColorRange, Colorspace
 from av.video.stream import VideoStream
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops
 
-from app.core.config import MovementPace, VideoRoute
+from app.core.config import VideoRoute
 from app.services.media.files import InvalidMediaError, MediaFile
 
-# How far the edge of the picture fades into the canvas, in pixels, to hide
-# small differences between their colors.
-_FADE = 4
+# How far inside the edges the background's color is read, in pixels.
+_INSET = 4
 # Frames per second of a video that does not say.
 _USUAL_RATE = Fraction(24)
 # What counts as moved: this much lighter or darker, in frames of this size.
 _MOVED = 24
 _SMALL = (160, 160)
+# The part of the frames that move less than what counts as much movement.
+_USUAL_MOST = 0.9
 
 
 Color = tuple[int, int, int]
@@ -40,7 +38,7 @@ Color = tuple[int, int, int]
 def _border_color(image: Image.Image) -> Color:
     """The usual color just inside the image's edges: its plain background."""
     w, h = image.size
-    inset = min(_FADE, (min(w, h) - 1) // 2)
+    inset = min(_INSET, (min(w, h) - 1) // 2)
     points = [(x, y) for x in range(w) for y in (inset, h - 1 - inset)]
     points += [(x, y) for y in range(h) for x in (inset, w - 1 - inset)]
     pixels = [cast(Color, image.getpixel(p)) for p in points]
@@ -65,30 +63,6 @@ def _flatten(
         [min(max((d - same) * 255 // (other - same), 0), 255) for d in range(256)]
     )
     return Image.composite(image, Image.new("RGB", image.size, color), keep)
-
-
-def widen(reference: MediaFile, route: VideoRoute, *, is_clip: bool) -> MediaFile:
-    """The square reference image on the route's canvas, filled with its
-    background color. The still of an earlier clip (is_clip) has its room
-    around the character already, so it goes back where it was cut out. Making
-    it smaller each time would shrink the character from clip to clip."""
-    scale = 1.0 if is_clip else route.character_scale
-    margin = 0 if is_clip else round(route.canvas_height * route.bottom_margin)
-    side = round(route.canvas_height * scale)
-    with Image.open(io.BytesIO(reference.data)) as opened:
-        picture = opened.convert("RGB").resize((side, side), Image.Resampling.LANCZOS)
-    canvas = Image.new(
-        "RGB", (route.canvas_width, route.canvas_height), _border_color(picture)
-    )
-    mask = Image.new("L", (side, side), 0)
-    inner = (_FADE * 2, _FADE * 2, side - 1 - _FADE * 2, side - 1 - _FADE * 2)
-    ImageDraw.Draw(mask).rectangle(inner, fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(_FADE))
-    place = ((route.canvas_width - side) // 2, route.canvas_height - side - margin)
-    canvas.paste(picture, place, mask)
-    out = io.BytesIO()
-    canvas.save(out, "WEBP", quality=95)
-    return MediaFile(out.getvalue(), "image/webp")
 
 
 @contextmanager
@@ -125,7 +99,9 @@ def _moving_part(data: bytes, route: VideoRoute) -> range:
                 changed = ImageChops.difference(last, small).histogram()
                 motion.append(sum(changed[_MOVED:]))
             last = small
-    limit = max(motion, default=0) * route.still_motion
+    # Not the most: one jump of the picture would make all the rest look still.
+    usual = sorted(motion)[int(len(motion) * _USUAL_MOST)] if motion else 0
+    limit = usual * route.still_motion
     moving = [i for i, moved in enumerate(motion) if moved > limit]
     count = len(motion) + 1
     if not moving:
@@ -135,11 +111,11 @@ def _moving_part(data: bytes, route: VideoRoute) -> range:
     return range(start, min(moving[-1] + 2 + route.still_frames, count))
 
 
-def to_clip(data: bytes, route: VideoRoute, pace: MovementPace, color: Color) -> bytes:
+def to_clip(data: bytes, route: VideoRoute, color: Color) -> bytes:
     """The middle square of the video, silent, without the standing still at
-    its ends, sped up for the pace, on a background of the one color, as MP4
+    its ends, sped up, on a background of the one color, as MP4
     (H.264). Raises InvalidMediaError."""
-    speed = Fraction(route.clip_speed[pace]).limit_denominator(100)
+    speed = Fraction(route.clip_speed).limit_denominator(100)
     background: Color | None = None
     kept = _moving_part(data, route)
     out = io.BytesIO()

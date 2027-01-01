@@ -65,13 +65,8 @@ class VideoRequest:
     route: VideoRoute
     timeout_seconds: float
     prompt: str
-    # On the route's canvas.
+    # Shows the style and maybe the character. Never a frame of the video.
     reference: MediaFile
-    # Whether the reference is also the first and the last frame, so the video
-    # loops. Otherwise it only shows the character, as when it has a pose of
-    # its own.
-    starts_as_reference: bool
-    seconds: int
 
 
 @dataclass(frozen=True)

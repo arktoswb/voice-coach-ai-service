@@ -1,5 +1,5 @@
 {
-  "description": "Draws one step of an artifact as a still image, with the character and style of a reference image.",
+  "description": "Draws one step of an artifact as a still image, in the style of a reference image. Its character is drawn only when the step is done with the body.",
   "image_route": "openai_image_flare",
   "system_prompt": {
     "$file": "generate_step_image.system.md"

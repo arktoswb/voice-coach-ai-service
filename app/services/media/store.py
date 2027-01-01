@@ -14,7 +14,6 @@ it.
 import io
 import re
 import uuid
-from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
 
@@ -58,16 +57,6 @@ class ImageReference(BaseModel):
 
     type: ReferenceType
     id: str
-
-
-@dataclass(frozen=True)
-class LoadedReference:
-    file: MediaFile
-    # It is the first frame of a clip.
-    is_clip: bool
-    # The character stands relaxed, as in the default images and where clips
-    # start. An image of a step shows the step's pose instead.
-    at_rest: bool
 
 
 def _check(data: bytes, kind: MediaKind) -> bytes | None:
@@ -121,21 +110,18 @@ def read_media(db: Session, media_id: str, *, still: bool = False) -> MediaFile 
 
 def load_reference(
     db: Session, config: AppConfig, reference: ImageReference
-) -> LoadedReference:
+) -> MediaFile:
     """The reference image to draw from: a video's first frame. Raises
     UnknownReferenceError."""
     if reference.type is ReferenceType.MEDIA:
-        media = db.get(Media, reference.id)
         found = read_media(db, reference.id, still=True)
-        if media is not None and found is not None:
-            is_clip = media.kind == MediaKind.VIDEO
-            return LoadedReference(found, is_clip=is_clip, at_rest=is_clip)
+        if found is not None:
+            return found
     else:
         images = config.reference_images
         image = images.find(reference.id)
         if image is not None:
-            file = MediaFile(images.path(image).read_bytes(), images.content_type)
-            return LoadedReference(file, is_clip=False, at_rest=True)
+            return MediaFile(images.path(image).read_bytes(), images.content_type)
     raise UnknownReferenceError(f"No {reference.type} reference image {reference.id}")
 
 

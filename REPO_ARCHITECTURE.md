@@ -75,7 +75,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `analytics_change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings, delete.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
-    - `media/`. Images and videos agents drew, kept in the DB, and reading reference images (`store.py`). Putting a reference image on a video model's canvas and cutting the clip out of its video (`video.py`).
+    - `media/`. Images and videos agents drew, kept in the DB, and reading reference images (`store.py`). Cutting the clip out of its video (`video.py`).
     - `step_media/`. The reference images offered for a step (`references.py`) and the in-memory tasks that draw a step with an agent (`tasks.py`).
     - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log, entries of free text (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
     - `speech/`. Text to speech: the Google call (`google.py`), the audio cache (`cache.py`), and the service that checks requests and uses both (`service.py`).

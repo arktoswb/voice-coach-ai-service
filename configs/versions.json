@@ -43,7 +43,7 @@
       "changes": [
         "Images and short looping videos of steps, drawn one step at a time by agents generate_step_image and generate_step_video from a reference image: GET /artifacts/{id}/steps/{index}/references, POST /step-media-tasks, GET /step-media-tasks/{id}. A step has an optional media.",
         "GET /media/{id}, which answers Range requests, /media/{id}/still and /reference-images/{id} serve them with no headers. Two default reference images per theme, drawn with scripts/create_content/reference_images.py.",
-        "Agents that draw use image_routes in configs/providers/routes.json; videos come from the Gemini API, secret GEMINI_API_KEY, after describe_step_movement spells out the movement. web_tools/call_agent/ picks their reference image and shows what they drew."
+        "Agents that draw use image_routes in configs/providers/routes.json; videos come from the Gemini API, secret GEMINI_API_KEY. The reference gives the style, and its character only to steps done with the body. web_tools/call_agent/ picks their reference image and shows what they drew."
       ],
       "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image."
     }

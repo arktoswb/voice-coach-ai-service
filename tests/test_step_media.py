@@ -202,44 +202,24 @@ def test_a_video_loads_in_parts(client: TestClient, auth: dict[str, str]) -> Non
         assert (whole.status_code, whole.content) == (200, data), ignored
 
 
-def test_a_video_is_drawn_from_its_movement(
+def test_a_video_is_drawn_from_the_step_and_its_reference(
     client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
 ) -> None:
     artifact_id = _create(client, auth, STEPS)
-
-    def last() -> VideoRequest:
-        request = fake.drawings[-1]
-        assert isinstance(request, VideoRequest)
-        return request
-
     _draw(client, auth, artifact_id, 0, "Squats", kind="video")
-    [described] = fake.requests
-    assert "Squats" in described.user_prompt
-    assert "Goes down." in last().prompt
-    # A default character starts the clip, and so does an earlier clip.
-    assert last().starts_as_reference
-    _draw(client, auth, artifact_id, 1, "Plank", kind="video")
-    assert last().starts_as_reference
-    # An image has the pose of its step, so it only shows the character.
-    _draw(client, auth, artifact_id, 1, "Plank")
-    _draw(client, auth, artifact_id, 1, "Plank", kind="video")
-    assert not last().starts_as_reference
-
-    for seconds, limit in ((0, "min_seconds"), (999, "max_seconds")):
-        movement = {"movement": "Down.", "seconds": seconds, "pace": "calm"}
-        fake.texts["StepMovement"] = json.dumps(movement)
-        _draw(client, auth, artifact_id, 0, "Squats", kind="video")
-        assert last().seconds == getattr(last().route, limit)
-
-
-def test_no_video_is_drawn_without_its_movement(
-    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
-) -> None:
-    fake.texts["StepMovement"] = "{}"
-    artifact_id = _create(client, auth, STEPS)
-    task = _draw(client, auth, artifact_id, 0, "Squats", kind="video")
-    assert task["error"]["code"] == config.step_media.answers.agent_failed.code
-    assert fake.drawings == []
+    clip = _draw(client, auth, artifact_id, 1, "Plank", kind="video")
+    # No other agent is asked first.
+    assert fake.requests == []
+    first, second = fake.drawings
+    assert isinstance(first, VideoRequest)
+    assert "Squats" in first.prompt
+    images = config.reference_images
+    sent = {images.path(image).read_bytes() for image in images.images}
+    assert first.reference.data in sent
+    # An earlier clip is sent as its first frame.
+    assert clip["status"] == "succeeded"
+    assert second.reference.content_type == "image/webp"
+    assert second.reference.data not in sent
 
 
 def test_references_are_offered_closest_first_then_by_theme(
@@ -549,9 +529,7 @@ def test_nothing_is_saved_for_a_user_deleted_while_drawing(
     artifact_id = _create(client, auth, STEPS)
 
     def delete_user() -> None:
-        # Not while a video's movement is described, but while it is drawn.
-        if fake.drawings:
-            users.delete(db, config, db.scalars(select(User)).one())
+        users.delete(db, config, db.scalars(select(User)).one())
 
     fake.before_answer = delete_user
     _start(client, auth, artifact_id, 0, "Squats", kind=kind)

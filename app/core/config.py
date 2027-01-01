@@ -914,14 +914,6 @@ class MediaKind(StrEnum):
     VIDEO = "video"
 
 
-class MovementPace(StrEnum):
-    """How fast a step is done, which picks how much its clip is sped up."""
-
-    FAST = "fast"
-    STEADY = "steady"
-    CALM = "calm"
-
-
 class ImageRoute(_Model):
     """A provider, a model and the settings sent with every call of an agent
     that draws images. None of the settings has a default."""
@@ -940,33 +932,25 @@ class ImageRoute(_Model):
 
 
 class VideoRoute(_Model):
-    """The same for an agent that draws videos, with how its reference image
-    and its clip are made, by services/media/video.py."""
+    """The same for an agent that draws videos, with how its clip is
+    made, by services/media/video.py."""
 
     provider: str
     model: str
     kind: Literal[MediaKind.VIDEO]
     resolution: str
     aspect_ratio: str
-    # Limits on the length the agent's input asks for.
-    min_seconds: int = Field(ge=1)
-    max_seconds: int = Field(ge=1)
-    # The frame the reference image is put in: the size of the video's own.
-    canvas_width: int = Field(ge=16)
-    canvas_height: int = Field(ge=16)
-    # The size of the reference image and the room under it, as parts of the
-    # canvas height.
-    character_scale: float = Field(gt=0, le=1)
-    bottom_margin: float = Field(ge=0, lt=1)
+    # The length to draw, before clip_speed.
+    seconds: int = Field(ge=1)
     # The side of the square clip in pixels, even for H.264, and its H.264
     # quality: lower is better and larger.
     clip_size: int = Field(ge=16, multiple_of=2)
     clip_crf: int = Field(ge=0, le=51)
     # How many times faster than drawn a clip plays.
-    clip_speed: dict[MovementPace, Annotated[float, Field(gt=0, le=4)]]
-    # The character standing still at the start and the end is cut, but for
+    clip_speed: float = Field(gt=0, le=4)
+    # What stands still at the start and the end is cut, but for
     # still_frames at each. Still is what moves less than still_motion, a part
-    # of the most that moves between two frames of the video.
+    # of what moves between two frames where the video moves much.
     still_motion: float = Field(ge=0, lt=1)
     still_frames: int = Field(ge=0)
     # How far a color may be from the background's, in its most different
@@ -978,16 +962,8 @@ class VideoRoute(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.min_seconds > self.max_seconds:
-            raise ValueError("min_seconds is more than max_seconds")
-        if set(self.clip_speed) != set(MovementPace):
-            raise ValueError("clip_speed needs a speed for each pace")
         if self.background_same >= self.background_other:
             raise ValueError("background_same must be less than background_other")
-        if self.canvas_width < self.canvas_height:
-            raise ValueError("the canvas must be at least as wide as high")
-        if self.character_scale + self.bottom_margin > 1:
-            raise ValueError("character_scale and bottom_margin exceed the canvas")
         return self
 
     @property

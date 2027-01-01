@@ -703,7 +703,7 @@ Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_
 
 ## Images and videos of steps
 
-Since API version 0.2.0. An agent draws one step at a time, when the user asks for it: a still image or a short looping video with no sound. It takes the character and the art style from a reference image, so an artifact's images match. This runs as a task, polled like those above.
+Since API version 0.2.0. An agent draws one step at a time, when the user asks for it: a still image or a short looping video with no sound. It takes the art style from a reference image, so an artifact's images match, and its character when the step is done with the body, such as an exercise. Any other step, such as a math question, shows only what it is about. The reference need not show a character. This runs as a task, polled like those above.
 
 The flow for a client:
 

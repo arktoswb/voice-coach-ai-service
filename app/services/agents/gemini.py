@@ -49,27 +49,23 @@ class GeminiVideoProvider:
 
     def request_body(self, request: VideoRequest) -> dict[str, Any]:
         route = request.route
-        picture = _picture(request.reference)
-        body: dict[str, Any] = {
+        return {
             "model": route.model,
-            # Two pictures are the first and the last frame.
             "input": [
-                *([picture, picture] if request.starts_as_reference else [picture]),
+                _picture(request.reference),
                 {"type": "text", "text": request.prompt},
             ],
             "response_format": {
                 "type": "video",
-                "duration": f"{request.seconds}s",
+                "duration": f"{route.seconds}s",
                 "resolution": route.resolution,
                 "aspect_ratio": route.aspect_ratio,
             },
+            # Otherwise the picture would be the first frame.
+            "generation_config": {"video_config": {"task": "reference_to_video"}},
             # Google keeps stored requests for weeks.
             "store": False,
         }
-        if not request.starts_as_reference:
-            # One picture would be taken as the first frame.
-            body["generation_config"] = {"video_config": {"task": "reference_to_video"}}
-        return body
 
     def film(self, request: VideoRequest) -> DrawnAnswer:
         try:
