@@ -58,17 +58,20 @@ def poll(
 ) -> dict[str, Any]:
     """The task once it is no longer pending, polled as its client_polling
     says, or every interval when given."""
-    polling = task["client_polling"]
-    _check(polling is not None, "a pending task says how to poll it")
-    deadline = time.monotonic() + polling["give_up_after_seconds"]
+    started = time.monotonic()
+    # A fast task may have ended before the answer that started it was made.
     while task["status"] == "pending":
-        if time.monotonic() > deadline:
+        polling = task["client_polling"]
+        if polling is None:
+            raise CheckFailed("a pending task does not say how to poll it")
+        if time.monotonic() > started + polling["give_up_after_seconds"]:
             raise CheckFailed(f"task {task['task_id']} still pending")
         time.sleep(polling["interval_seconds"] if interval is None else interval)
         response = client.get(f"/step-media-tasks/{task['task_id']}", headers=auth)
         if response.status_code != 200:
             raise CheckFailed(f"poll: {response.status_code} {response.text}")
         task = response.json()
+    _check(task["client_polling"] is None, "an ended task has no client_polling")
     return task
 
 

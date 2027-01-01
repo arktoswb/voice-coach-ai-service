@@ -702,3 +702,10 @@ def test_an_image_of_the_wrong_kind_is_refused(client: TestClient, db: Session) 
 def test_integration_script(client: TestClient, config: AppConfig) -> None:
     script = load_module(REPO_ROOT / "scripts" / "integration_tests" / "step_media.py")
     script.run(client, config, interval=0.01)
+
+
+def test_integration_script_takes_a_task_that_ended_at_once() -> None:
+    script = load_module(REPO_ROOT / "scripts" / "integration_tests" / "step_media.py")
+    ended = {"task_id": "t_1", "status": "succeeded", "client_polling": None}
+    # It is not polled, so no client is needed.
+    assert script.poll(None, {}, ended, 0) == ended

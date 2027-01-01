@@ -951,3 +951,12 @@ def test_a_task_that_ends_while_answered_is_answered_consistently(
     assert answer.status is TaskStatus.PENDING
     assert answer.saved_artifact_id is None and answer.artifact is None
     assert answer.client_polling is not None
+
+
+def test_integration_script_takes_a_task_that_ended_at_once() -> None:
+    script = load_module(
+        REPO_ROOT / "scripts" / "integration_tests" / "artifact_tasks.py"
+    )
+    ended = {"task_id": "t_1", "status": "succeeded", "client_polling": None}
+    # It is not polled, so no client is needed.
+    assert script.poll(None, {}, ended, 0) == ended
