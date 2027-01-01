@@ -14,7 +14,8 @@ class AgentCallStatus(StrEnum):
     SUCCEEDED = "succeeded"
     # The provider failed, timed out, or is not set up (no key, placeholder).
     PROVIDER_FAILED = "provider_failed"
-    # The provider answered, but not with output that fits the agent's schema.
+    # The provider answered, but not with output that fits the agent's schema,
+    # or what it drew was discarded as the user was deleted meanwhile.
     INVALID_OUTPUT = "invalid_output"
 
 

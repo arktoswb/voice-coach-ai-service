@@ -50,6 +50,7 @@ from app.services.artifacts.document import (
     sent_media_id,
 )
 from app.services.media.store import kinds_of
+from app.services.users.service import lock_existing
 
 logger = logging.getLogger(__name__)
 
@@ -125,9 +126,14 @@ def get_artifact(
 def _media_in(
     db: Session, user: User, content: ArtifactContent
 ) -> dict[str, MediaKind]:
-    """The user's images that the content names, with their kinds."""
+    """The user's images that the content names, with their kinds. Locks the
+    user until the transaction ends, so that delete_unused() cannot delete them
+    before the content is saved."""
     sent = (sent_media_id(s.get("media")) for s in content.steps if isinstance(s, dict))
-    return kinds_of(db, user, {media_id for media_id in sent if media_id is not None})
+    named = {media_id for media_id in sent if media_id is not None}
+    if named:
+        lock_existing(db, user.id)
+    return kinds_of(db, user, named)
 
 
 def create(
@@ -191,12 +197,37 @@ def remake(
     return _change(db, config, user, artifact_id, change)
 
 
-def find_step(
-    document: ArtifactDocument, step_index: int, step_text: str
-) -> int | None:
-    """Where the step with this text is now, the closest one to step_index."""
-    same = [i for i, step in enumerate(document.steps) if step.text == step_text]
-    return min(same, key=lambda i: abs(i - step_index), default=None)
+@dataclass(frozen=True)
+class StepPlace:
+    """A step as it was in a document, to find it again after edits: steps
+    have no ids."""
+
+    index: int
+    text: str
+    # Of the steps with the same text, which one it is, from 0, and how many
+    # there are.
+    nth: int
+    same: int
+
+
+def _with_text(document: ArtifactDocument, text: str) -> list[int]:
+    return [i for i, step in enumerate(document.steps) if step.text == text]
+
+
+def step_place(document: ArtifactDocument, index: int) -> StepPlace:
+    text = document.steps[index].text
+    same = _with_text(document, text)
+    return StepPlace(index, text, same.index(index), len(same))
+
+
+def find_step(document: ArtifactDocument, place: StepPlace) -> int | None:
+    """Where the step is now. With as many steps of its text as before, the
+    one that is as far down among them; otherwise the closest to where it was.
+    None when no step has the text."""
+    same = _with_text(document, place.text)
+    if len(same) == place.same:
+        return same[place.nth]
+    return min(same, key=lambda i: abs(i - place.index), default=None)
 
 
 def set_step_media(
@@ -204,8 +235,7 @@ def set_step_media(
     config: AppConfig,
     user: User,
     artifact_id: int,
-    step_index: int,
-    step_text: str,
+    place: StepPlace,
     media: StepMedia,
     task_id: str,
 ) -> tuple[Saved, int]:
@@ -215,7 +245,7 @@ def set_step_media(
     positions: list[int] = []
 
     def change(before: ArtifactDocument, versions: Versions) -> Change:
-        index = find_step(before, step_index, step_text)
+        index = find_step(before, place)
         if index is None:
             raise ApiError(config.step_media.answers.step_changed)
         positions.append(index)
@@ -385,6 +415,7 @@ def _try_change(
     after, repairs, versions = change(before, versions_of(artifact))
     new_versions = stored_versions if versions is None else json.dumps(versions)
     if after == before and new_versions == stored_versions:
+        db.commit()  # Nothing to save, but _media_in() may have locked the user.
         return Saved(artifact, after, before, repairs)
     values: dict[str, Any] = {"previous_versions": new_versions}
     if after != before:

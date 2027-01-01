@@ -28,6 +28,7 @@ from app.core.database import utc_now
 from app.models import Artifact, Media, User
 from app.services.media.files import InvalidMediaError, MediaFile
 from app.services.media.video import first_frame
+from app.services.users.service import lock_existing
 
 _CONTENT_TYPES = {
     MediaKind.IMAGE: "image/webp",
@@ -35,6 +36,10 @@ _CONTENT_TYPES = {
 }
 _STILL_TYPE = "image/webp"
 _MEDIA_ID = re.compile(r"\bm_[0-9a-f]{32}\b")
+
+
+class OwnerDeletedError(Exception):
+    """The user was deleted while the agent drew for them."""
 
 
 class UnknownReferenceError(ValueError):
@@ -81,16 +86,19 @@ def _check(data: bytes, kind: MediaKind) -> bytes | None:
 
 
 def add_media(db: Session, data: bytes, kind: MediaKind, user_id: int | None) -> str:
-    """Add a row for the image or video, without committing, and answer its id. Raises
-    InvalidMediaError."""
+    """Add a row for the image or video, without committing, and answer its id.
+    user_id is None only for a drawing that was made for no user. Raises
+    InvalidMediaError, and OwnerDeletedError when the user is gone: saved with
+    no user, the drawing would outlive the deletion."""
     still = _check(data, kind)
+    # Held until the caller commits, so a delete waits and then takes the row.
+    if user_id is not None and not lock_existing(db, user_id):
+        raise OwnerDeletedError(f"User {user_id} was deleted; the drawing is discarded")
     media_id = f"m_{uuid.uuid4().hex}"
     db.add(
         Media(
             id=media_id,
-            # Looked up by the insert itself, as for agent_calls: null when the
-            # user was deleted while the provider drew.
-            user_id=select(User.id).where(User.id == user_id).scalar_subquery(),
+            user_id=user_id,
             kind=kind.value,
             content_type=_CONTENT_TYPES[kind],
             data=data,
@@ -146,11 +154,16 @@ def kinds_of(db: Session, user: User, media_ids: set[str]) -> dict[str, MediaKin
 def delete_unused(db: Session, config: AppConfig, user: User) -> None:
     """Delete the user's images, and those with no user, that are older than
     unused.keep_days and that no artifact of the user names, in its document or
-    in a version kept to undo. Commits."""
+    in a version kept to undo. Commits.
+
+    The user is locked before the documents are read, and so is a save that
+    names images before it checks them. So neither works on what the other is
+    about to change."""
     oldest = utc_now() - timedelta(days=config.step_media.unused.keep_days)
     owner: ColumnElement[bool] = or_(Media.user_id == user.id, Media.user_id.is_(None))
     old = set(db.scalars(select(Media.id).where(owner, Media.created_at < oldest)))
-    if not old:
+    # Looked up first, as there is usually nothing to do and so no need to lock.
+    if not old or not lock_existing(db, user.id):
         return
     documents = db.execute(
         select(Artifact.document, Artifact.previous_versions).where(

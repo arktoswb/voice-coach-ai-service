@@ -7,7 +7,8 @@ those up: a request starts a task and answers at once, the client polls it,
 and tasks live in memory. The request picks the reference image, so the agent
 draws from what the user saw when asking. The worker runs the agent, which
 saves the image, and puts it on the step, wherever the step is by then. At most
-one task runs per step; asking again answers the running one.
+one task runs per step; asking again answers the running one, also when the step
+has moved since.
 """
 
 import logging
@@ -32,7 +33,7 @@ from app.services.agents.providers import Providers
 from app.services.agents.spec import GeneratedMedia
 from app.services.artifacts import service
 from app.services.artifacts.document import StepMedia
-from app.services.artifacts.service import Saved
+from app.services.artifacts.service import Saved, StepPlace
 from app.services.artifacts.tasks import TaskStatus
 from app.services.media.store import (
     ImageReference,
@@ -50,10 +51,8 @@ class StepMediaTask:
     id: str
     user_id: int
     artifact_id: int
-    # Where the step was when the user asked, and its text, which finds it
-    # again if it moved.
-    step_index: int
-    step_text: str
+    # The step when the user asked, which finds it again if it moved.
+    place: StepPlace
     kind: MediaKind
     reference: OfferedReference
     # Whether the client named the reference.
@@ -69,6 +68,14 @@ class StepMediaTask:
     error: ErrorAnswer | None = None
 
     @property
+    def step_index(self) -> int:
+        return self.place.index
+
+    @property
+    def step_text(self) -> str:
+        return self.place.text
+
+    @property
     def duration_ms(self) -> int:
         end = self.finished if self.finished is not None else time.monotonic()
         return round((end - self.started) * 1000)
@@ -78,9 +85,6 @@ class StepMediaTask:
 # it ends, before its status shows it. The router emits telemetry with them.
 OnStart = Callable[[StepMediaTask], None]
 OnFinish = Callable[[StepMediaTask, TaskStatus, Saved | None], None]
-
-# The step a task draws: artifact id, and the position and text asked for.
-_StepKey = tuple[int, int, str]
 
 
 class StepMediaTasks:
@@ -100,7 +104,6 @@ class StepMediaTasks:
         )
         self._lock = threading.Lock()
         self._tasks: dict[str, StepMediaTask] = {}
-        self._drawing: dict[_StepKey, str] = {}
 
     def get(self, user: User, task_id: str) -> StepMediaTask:
         with self._lock:
@@ -135,8 +138,7 @@ class StepMediaTasks:
             id=f"t_{uuid.uuid4().hex}",
             user_id=user.id,
             artifact_id=artifact_id,
-            step_index=step_index,
-            step_text=step_text,
+            place=service.step_place(document, step_index),
             kind=kind,
             reference=reference,
             reference_chosen=chosen is not None,
@@ -147,13 +149,17 @@ class StepMediaTasks:
             step_text=step_text,
             reference=reference.reference,
         )
-        key = (artifact_id, step_index, step_text)
         with self._lock:
-            running = self._drawing.get(key)
-            if running is not None:
-                return self._tasks[running]
+            for running in self._tasks.values():
+                if (
+                    running.status is TaskStatus.PENDING
+                    and running.artifact_id == artifact_id
+                    and running.step_text == step_text
+                    # Where its image would go now: the step may have moved.
+                    and service.find_step(document, running.place) == step_index
+                ):
+                    return running
             self._tasks[task.id] = task
-            self._drawing[key] = task.id
         on_start(task)
         self._executor.submit(self._run, task, agent_input, on_finish)
         return task
@@ -213,8 +219,6 @@ class StepMediaTasks:
             logger.exception("Step media task %s: on_finish failed", task.id)
         with self._lock:
             task.status = status
-            key = (task.artifact_id, task.step_index, task.step_text)
-            self._drawing.pop(key, None)
             self._forget_old()
         if saved is not None:
             self._clean_up(task)
@@ -240,6 +244,8 @@ class StepMediaTasks:
             raise ApiError(self._settings.answers.reference_not_found) from error
         except AgentCallError as error:
             task.agent_call_id = error.call_id
+            if not lock_existing(db, task.user_id):
+                raise ApiError(self._config.users.answers.user_not_found) from error
             raise ApiError(self._settings.answers.agent_failed) from error
         task.agent_call_id = result.call_id
         drawn = result.output
@@ -255,8 +261,7 @@ class StepMediaTasks:
             self._config,
             user,
             task.artifact_id,
-            task.step_index,
-            task.step_text,
+            task.place,
             media,
             task.id,
         )

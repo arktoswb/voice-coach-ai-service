@@ -16,6 +16,9 @@ from app.core.database import make_engine, make_session_factory, utc_now
 from app.main import create_app
 from app.models import AgentCall, Media, User
 from app.services.agents.providers import ProviderError, VideoRequest
+from app.services.artifacts import service as artifacts
+from app.services.artifacts.document import ArtifactContent
+from app.services.media import store
 from app.services.media.files import InvalidMediaError
 from app.services.media.store import (
     add_media,
@@ -23,6 +26,7 @@ from app.services.media.store import (
     read_media,
 )
 from app.services.telemetry.store import TelemetryStore
+from app.services.users import service as users
 from tests.fakes import FakeProvider, image_bytes, load_module
 
 STEPS = ["Squats", "Plank", "Lunges", "Rest"]
@@ -330,6 +334,30 @@ def test_a_failed_drawing_changes_nothing(
     assert all("media" not in s for s in _steps(client, auth, artifact_id))
 
 
+def test_a_step_that_moved_is_not_drawn_twice(
+    client: TestClient, auth: dict[str, str], fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, ["Squats", "Plank", "Squats"])
+    release = threading.Event()
+    fake.before_answer = lambda: release.wait(5)
+    try:
+        first = _start(client, auth, artifact_id, 0, "Squats").json()
+        # Another step with the same text is drawn on its own.
+        other = _start(client, auth, artifact_id, 2, "Squats").json()
+        assert other["task_id"] != first["task_id"]
+        # Both move one down.
+        _save(client, auth, artifact_id, ["Rest", "Squats", "Plank", "Squats"])
+        again = _start(client, auth, artifact_id, 1, "Squats").json()
+        assert again["task_id"] == first["task_id"]
+        again = _start(client, auth, artifact_id, 3, "Squats").json()
+        assert again["task_id"] == other["task_id"]
+    finally:
+        release.set()
+    assert _wait(client, auth, first)["saved_step_index"] == 1
+    assert _wait(client, auth, other)["saved_step_index"] == 3
+    assert len(fake.drawings) == 2
+
+
 def test_a_step_that_moves_while_drawn_gets_its_image(
     client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
 ) -> None:
@@ -395,6 +423,47 @@ def test_saving_keeps_moves_and_removes_images(
         saved = client.post("/artifacts", json=body, headers=ben).json()
         assert len(saved["repairs"]) == 1
         assert "media" not in saved["artifact"]["document"]["steps"][0]
+
+
+def _timed_squats(client: TestClient, auth: dict[str, str]) -> tuple[int, Any]:
+    """A timed artifact with an image on its first step."""
+    steps = [{"text": "Squats", "seconds": 30}, {"text": "Plank", "seconds": 30}]
+    artifact_id = _create(client, auth, steps)
+    media = _draw(client, auth, artifact_id, 0, "Squats")["media"]
+    return artifact_id, media
+
+
+def test_a_step_of_another_kind_that_is_dropped_takes_no_image(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    kept = [{"text": "Squats", "seconds": 30}, {"text": "Plank", "seconds": 30}]
+    for dropped in (
+        # Names the image.
+        {"text": "Jumps", "reps": 5, "media": "the image"},
+        # Would be given it, as the first step with the text.
+        {"text": "Squats", "reps": 5},
+    ):
+        artifact_id, media = _timed_squats(client, auth)
+        if "media" in dropped:
+            dropped["media"] = media
+        _save(client, auth, artifact_id, [dropped, *kept])
+        saved = _steps(client, auth, artifact_id)
+        assert [s["text"] for s in saved] == ["Squats", "Plank"]
+        assert saved[0].get("media") == media, dropped
+
+
+def test_a_step_past_the_limit_takes_no_image(
+    client: TestClient, auth: dict[str, str], config: AppConfig
+) -> None:
+    artifact_id, media = _timed_squats(client, auth)
+    limit = config.artifacts.limits.max_steps
+    filler = [{"text": "Rest", "seconds": 5}] * (limit - 1)
+    past = {"text": "Jumps", "seconds": 5, "media": media}
+    steps = [{"text": "Squats", "seconds": 30}, *filler, past]
+    _save(client, auth, artifact_id, steps)
+    saved = _steps(client, auth, artifact_id)
+    assert len(saved) == limit
+    assert saved[0].get("media") == media
 
 
 def test_a_remake_keeps_images_and_is_not_shown_them(
@@ -467,6 +536,44 @@ def test_the_call_log_names_the_image_and_events_are_sent(
     assert finished["agent_call_id"] == str(call.id)
 
 
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_nothing_is_saved_for_a_user_deleted_while_drawing(
+    client: TestClient,
+    auth: dict[str, str],
+    config: AppConfig,
+    fake: FakeProvider,
+    telemetry_store: TelemetryStore,
+    db: Session,
+    kind: str,
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+
+    def delete_user() -> None:
+        # Not while a video's movement is described, but while it is drawn.
+        if fake.drawings:
+            users.delete(db, config, db.scalars(select(User)).one())
+
+    fake.before_answer = delete_user
+    _start(client, auth, artifact_id, 0, "Squats", kind=kind)
+    deadline = time.monotonic() + 5
+    while not (
+        finished := [
+            r for r in telemetry_store.read() if r.event == "step_media_finished"
+        ]
+    ):
+        assert time.monotonic() < deadline, "task did not finish"
+        time.sleep(0.01)
+    db.expire_all()
+    assert db.scalars(select(Media.id)).all() == []
+    assert finished[0].event_data["error_code"] == (
+        config.users.answers.user_not_found.code
+    )
+    # The call was made and paid for, so it is logged, without the drawing.
+    call = db.scalars(select(AgentCall).order_by(AgentCall.id.desc())).first()
+    assert call is not None
+    assert (call.user_id, call.output, call.tokens_output) == (None, None, 3)
+
+
 def test_only_old_images_no_document_names_are_deleted(
     client: TestClient, auth: dict[str, str], config: AppConfig, db: Session
 ) -> None:
@@ -486,6 +593,88 @@ def test_only_old_images_no_document_names_are_deleted(
     # The replaced one can still come back with undo.
     assert left == {replaced, shown, fresh}
     assert not left & {orphan, nobodys}
+
+
+@pytest.mark.parametrize("first", ["save", "cleanup"])
+def test_a_save_and_a_cleanup_at_once_leave_no_missing_image(
+    client: TestClient,
+    auth: dict[str, str],
+    config: AppConfig,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+) -> None:
+    """The one that comes second starts once the first has done its reads."""
+    artifact_id = _create(client, auth, STEPS)
+    user = db.scalars(select(User)).one()
+    old = add_media(db, image_bytes(MediaKind.IMAGE), MediaKind.IMAGE, user.id)
+    days = config.step_media.unused.keep_days + 1
+    db.execute(sa_update(Media).values(created_at=utc_now() - timedelta(days=days)))
+    db.commit()
+    others: list[threading.Thread] = []
+
+    def save() -> None:
+        steps = [{"text": "Squats", "media": {"id": old}}]
+        _save(client, auth, artifact_id, steps)
+
+    def clean_up() -> None:
+        with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            delete_unused(session, config, session.get_one(User, user.id))
+
+    def start_second() -> None:
+        if not others:
+            others.append(
+                threading.Thread(target=clean_up if first == "save" else save)
+            )
+            others[0].start()
+            # Long enough to finish, unless it waits for the first.
+            others[0].join(0.5)
+
+    if first == "save":
+        read_kinds = store.kinds_of
+
+        def kinds_of(*args: Any) -> Any:
+            found = read_kinds(*args)
+            start_second()
+            return found
+
+        monkeypatch.setattr(artifacts, "kinds_of", kinds_of)
+        save()
+    else:
+        pattern = store._MEDIA_ID
+
+        class Pattern:
+            def findall(self, text: str) -> list[str]:
+                found: list[str] = pattern.findall(text)
+                start_second()
+                return found
+
+        monkeypatch.setattr(store, "_MEDIA_ID", Pattern())
+        clean_up()
+    others[0].join()
+    db.expire_all()
+    left = set(db.scalars(select(Media.id)))
+    named = _steps(client, auth, artifact_id)[0].get("media")
+    # The first one wins.
+    assert left == ({old} if first == "save" else set())
+    assert (named is not None) == (first == "save")
+
+
+def test_a_save_that_changes_nothing_holds_no_lock(
+    client: TestClient, auth: dict[str, str], db: Session
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    media = _draw(client, auth, artifact_id, 0, "Squats")["media"]
+    with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+        config = client.app.state.config  # type: ignore[attr-defined]
+        user = session.scalars(select(User)).one()
+        content = ArtifactContent.model_validate(
+            {"title": "Workout", "steps": [{"text": "Squats", "media": media}]}
+        )
+        for _ in range(2):
+            artifacts.update(session, config, user, artifact_id, content)
+        db.execute(sa_update(User).values(name=User.name))
+        db.commit()
 
 
 def test_an_image_of_the_wrong_kind_is_refused(client: TestClient, db: Session) -> None:

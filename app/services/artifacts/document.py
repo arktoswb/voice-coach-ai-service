@@ -349,19 +349,39 @@ class _Repair:
             if not new.media_sent and media is not None and media.id not in sent:
                 new.media = media
 
+    def drop_steps(self, parsed: list[_Parsed], kind: StepKind) -> list[_Parsed]:
+        """The steps to save: not those measured the other way than kind, nor
+        those past the limit."""
+        kept: list[_Parsed] = []
+        for step in parsed:
+            if kind is StepKind.UNMEASURED or step.kind in (kind, StepKind.UNMEASURED):
+                kept.append(step)
+            elif kind is StepKind.COUNTED and step.reps is not None:
+                # Sent with both amounts.
+                kept.append(step)
+            else:
+                self.note(
+                    f"step {step.text!r} is not {kind} like the artifact; dropped"
+                )
+        max_steps = self.config.limits.max_steps
+        if len(kept) > max_steps:
+            self.note(f"more than {max_steps} steps; the rest dropped")
+        return kept[:max_steps]
+
     def steps(
         self, raw_steps: list[Any], kind: StepKind | None
     ) -> tuple[StepKind, list[Step]]:
-        limits = self.config.limits
         default = self.config.repair
         parsed = [
             step
             for index, raw in enumerate(raw_steps)
             if (step := self.parse_step(raw, f"step {index + 1}")) is not None
         ]
-        self.keep_media(parsed)
         if kind is None:
             kind = _most_used_kind(parsed)
+        parsed = self.drop_steps(parsed, kind)
+        # Only now: a dropped step must not take an image from one that stays.
+        self.keep_media(parsed)
         steps: list[Step] = []
         for step in parsed:
             where = f"step {step.text!r}"
@@ -371,10 +391,6 @@ class _Repair:
                 steps.append(Step(text=step.text, answer=step.answer, media=step.media))
                 continue
             amount = step.seconds if kind is StepKind.TIMED else step.reps
-            other = step.reps if kind is StepKind.TIMED else step.seconds
-            if amount is None and other is not None:
-                self.note(f"{where} is not {kind} like the artifact; dropped")
-                continue
             if amount is None:
                 amount = (
                     default.default_seconds
@@ -393,9 +409,6 @@ class _Repair:
                     media=step.media,
                 )
             )
-        if len(steps) > limits.max_steps:
-            self.note(f"more than {limits.max_steps} steps; the rest dropped")
-            steps = steps[: limits.max_steps]
         return kind, steps
 
     def placeholders(self, raw: list[str]) -> list[str]:

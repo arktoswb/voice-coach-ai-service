@@ -62,6 +62,7 @@ from app.services.media.files import InvalidMediaError
 from app.services.media.store import (
     ImageReference,
     LoadedReference,
+    OwnerDeletedError,
     add_media,
     load_reference,
 )
@@ -288,7 +289,7 @@ def _call_once(
     except ProviderError as error:
         call.status = AgentCallStatus.PROVIDER_FAILED
         call.error = str(error)
-    except (ValidationError, InvalidMediaError) as error:
+    except (ValidationError, InvalidMediaError, OwnerDeletedError) as error:
         call.status = AgentCallStatus.INVALID_OUTPUT
         call.error = str(error)
     call.latency_ms = round((time.perf_counter() - started) * 1000)

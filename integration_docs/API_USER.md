@@ -774,7 +774,7 @@ Start drawing a step. Needs login. Answers `202` with a pending task.
 - `kind`: `image` or `video`.
 - `reference`: one of the step's references. Left out or null: the first.
 
-While a task draws the step, asking again answers that task, whatever the `kind`. Different steps can be drawn at the same time; the service runs at most 4 of these tasks at once, and more stay `pending`.
+While a task draws the step, asking again answers that task, whatever the `kind`, also when the step has moved since. The task's `step_index` stays where the step was at first. Different steps can be drawn at the same time; the service runs at most 4 of these tasks at once, and more stay `pending`.
 
 Errors: `404` `artifact_not_found`, `409` `step_media_step_not_found`, `404` `step_media_reference_not_found`.
 
