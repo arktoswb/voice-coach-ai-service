@@ -251,10 +251,10 @@ An artifact's content was changed. Not sent when a save changes nothing.
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
-  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change. Required.
+  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task or a step media task; undo is the user undoing a change. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
   - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
-  - `task_id` (string). The remake task that wrote the change. Set when origin is ai. Optional.
+  - `task_id` (string). The remake or step media task that wrote the change. Set when origin is ai. Optional.
 
 ### `artifact_deleted`
 
@@ -324,6 +324,36 @@ A remake task ended. On success, the artifact was replaced, or a new artifact wa
   - `agent_call_id` (string). The agent_calls row of the agent call that wrote the artifact, for joining with the agent logs. Set when the agent was called. Optional.
   - `repair_count` (integer). Number of repairs made to the agent's answer before it was saved. Set when the agent answered. Optional.
   - `new_artifact_id` (string). The new artifact, when the request no longer fit the remade one and the remake was saved as new. Optional.
+
+### `step_media_requested`
+
+The user asked AI to draw a step. A task starts. Not sent when one for the same step is already running.
+
+- `user_id`: required
+- `event_data`:
+  - `task_id` (string). A step media task's id. Required.
+  - `artifact_id` (string). The artifact the step is in. Required.
+  - `step_index` (integer). The step's position, from 0. Required.
+  - `kind` (enum: `image`, `video`). What the user asked for. Required.
+  - `reference_source` (enum: `this_artifact`, `other_artifact`, `default`). Where the reference image came from: a step of the same artifact, one of another artifact, or the default images. Required.
+  - `reference_id` (string). The reference's image id, or a default image's id. Required.
+  - `reference_chosen` (boolean). Whether the client named the reference. False when the service took the first one it offers. Required.
+
+### `step_media_finished`
+
+A step media task ended. On success, the image is on the step.
+
+- `user_id`: required
+- `event_data`:
+  - `task_id` (string). A step media task's id. Required.
+  - `artifact_id` (string). The artifact the step is in. Required.
+  - `kind` (enum: `image`, `video`). What the user asked for. Required.
+  - `task_status` (enum: `succeeded`, `failed`). How the task ended. Required.
+  - `duration_ms` (integer). Duration in milliseconds. Required.
+  - `media_id` (string). The image drawn. Set when the agent drew one, even if the step had changed meanwhile. Optional.
+  - `agent_call_id` (string). The agent_calls row of the agent call. Set when the agent was called. Optional.
+  - `error_code` (string). A short machine-readable error code. Optional.
+  - `error_message` (string, at most 1000 characters). A human-readable error message. Optional.
 
 ### `change_undone`
 

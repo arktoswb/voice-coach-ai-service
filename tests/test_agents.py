@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 import re
@@ -9,6 +10,7 @@ import httpx2
 import openai
 import pytest
 from openai.lib._pydantic import to_strict_json_schema
+from openai.types import Image, ImagesResponse
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,11 +19,13 @@ from app.core.config import (
     REPO_ROOT,
     AppConfig,
     ConfigError,
+    ImageRoute,
     PromptVariant,
+    VideoRoute,
     load_config,
 )
 from app.core.database import make_engine, make_session_factory, upgrade
-from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
+from app.models import AgentCall, AgentCallSource, AgentCallStatus, Media, User
 from app.services.agents.core import (
     AgentCallError,
     AgentNotFoundError,
@@ -29,11 +33,14 @@ from app.services.agents.core import (
     VariantRuns,
     run_agent,
 )
+from app.services.agents.gemini import GeminiVideoProvider
 from app.services.agents.manual_calls import with_api_key
 from app.services.agents.providers import (
+    ImageRequest,
     OpenAIProvider,
     ProviderError,
     ProviderRequest,
+    VideoRequest,
     describe_error,
     is_retryable,
     make_providers,
@@ -41,6 +48,8 @@ from app.services.agents.providers import (
 from app.services.agents.registry import AGENTS
 from app.services.agents.spec import INPUT_JSON, render_prompt, template_fields
 from app.services.artifacts.document import DraftStep
+from app.services.media.files import MediaFile
+from app.services.media.store import UnknownReferenceError
 from tests.fakes import FakeProvider, load_module
 
 QUESTION = {"question": "Why?"}
@@ -631,6 +640,124 @@ def test_openai_provider_errors_hold_no_key(config: AppConfig) -> None:
     assert not caught.value.retryable
 
 
+def test_openai_draws_with_the_routes_settings(config: AppConfig) -> None:
+    provider = OpenAIProvider(
+        with_api_key(config, "openai", TYPED_KEY), "OPENAI_API_KEY"
+    )
+    routes = config.providers.routes
+    agent = config.agents.root["generate_step_image"]
+    route = routes.usable_image_route(agent.route_name(routes))
+    assert isinstance(route, ImageRoute)
+    sent: dict[str, Any] = {}
+    answers = [base64.b64encode(b"drawn").decode(), None, "not base64!"]
+
+    def edit(**params: Any) -> ImagesResponse:
+        sent.update(params)
+        return ImagesResponse(created=1, data=[Image(b64_json=answers.pop(0))])
+
+    client = provider._get_client()
+    client.images.edit = edit  # type: ignore[method-assign,assignment]
+    request = ImageRequest(
+        route=route,
+        timeout_seconds=1,
+        prompt="Draw",
+        reference=MediaFile(b"webp", "image/webp"),
+    )
+    assert provider.draw(request).data == b"drawn"
+    assert sent["image"] == ("reference.webp", b"webp", "image/webp")
+    for field in ("model", "size", "quality", "background"):
+        assert sent[field] == getattr(route, field)
+    assert sent.get("output_compression") == route.output_compression
+    for _ in range(2):
+        with pytest.raises(ProviderError):
+            provider.draw(request)
+
+
+def _gemini(
+    config: AppConfig, answer: Callable[[httpx2.Request], httpx2.Response]
+) -> tuple[GeminiVideoProvider, VideoRequest]:
+    routes = config.providers.routes
+    name = config.agents.root["generate_step_video"].route_name(routes)
+    route = routes.usable_image_route(name)
+    assert isinstance(route, VideoRoute)
+    provider = GeminiVideoProvider(
+        with_api_key(config, route.provider, TYPED_KEY),
+        routes.providers[route.provider],
+        httpx2.MockTransport(answer),
+    )
+    request = VideoRequest(
+        route=route,
+        timeout_seconds=1,
+        prompt="Squat",
+        reference=MediaFile(b"webp", "image/webp"),
+    )
+    return provider, request
+
+
+def _gemini_answer(data: str) -> dict[str, Any]:
+    content = [{"type": "video", "mime_type": "video/mp4", "data": data}]
+    return {
+        "status": "completed",
+        "steps": [{"type": "thought"}, {"type": "model_output", "content": content}],
+        "usage": {"total_input_tokens": 5, "total_output_tokens": 7},
+    }
+
+
+def test_gemini_films_with_the_routes_settings(config: AppConfig) -> None:
+    sent: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        data = base64.b64encode(b"filmed").decode()
+        return httpx2.Response(200, json=_gemini_answer(data))
+
+    provider, request = _gemini(config, answer)
+    drawn = provider.film(request)
+    assert (drawn.data, drawn.tokens_input, drawn.tokens_output) == (b"filmed", 5, 7)
+    [body] = [json.loads(r.content) for r in sent]
+    assert TYPED_KEY not in str(sent[0].url)
+    assert body["model"] == request.route.model
+    assert body["response_format"]["duration"] == f"{request.route.seconds}s"
+    assert body["response_format"]["resolution"] == request.route.resolution
+    assert body["store"] is False
+    # Only for its style, not the first frame.
+    assert [p["type"] for p in body["input"]] == ["image", "text"]
+    task = body["generation_config"]["video_config"]["task"]
+    assert task == "reference_to_video"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "retryable"),
+    [
+        (400, {"error": f"Bad key {TYPED_KEY}"}, False),
+        (402, {"error": "No credit"}, False),
+        (429, {"error": "Slow down"}, True),
+        (503, {"error": "Busy"}, True),
+        (200, {"status": "failed", "steps": []}, False),
+        (200, _gemini_answer("not base64!"), False),
+        (200, ["no object"], False),
+    ],
+)
+def test_gemini_failures(
+    config: AppConfig, status: int, body: Any, retryable: bool
+) -> None:
+    provider, request = _gemini(config, lambda _: httpx2.Response(status, json=body))
+    with pytest.raises(ProviderError) as caught:
+        provider.film(request)
+    assert caught.value.retryable is retryable
+    assert TYPED_KEY not in str(caught.value)
+
+
+def test_gemini_timeouts_are_retryable(config: AppConfig) -> None:
+    def time_out(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("too slow", request=request)
+
+    provider, request = _gemini(config, time_out)
+    with pytest.raises(ProviderError) as caught:
+        provider.film(request)
+    assert caught.value.retryable
+
+
 def test_openai_errors_marked_retryable() -> None:
     request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
     retryable = [
@@ -658,7 +785,103 @@ def test_unknown_user_is_rejected_before_the_provider_call(
     assert _calls(db) == []
 
 
+STEP = {
+    "artifact_title": "Workout",
+    "artifact_description": "",
+    "step_text": "Squats",
+}
+
+
+def test_an_unknown_reference_is_rejected_before_the_provider_call(
+    db: Session, config: AppConfig, fake: FakeProvider
+) -> None:
+    for type in ("default", "media"):
+        agent_input = {**STEP, "reference": {"type": type, "id": "nope"}}
+        with pytest.raises(UnknownReferenceError):
+            run_agent(db, config, {"openai": fake}, "generate_step_image", agent_input)
+    assert fake.drawings == []
+    assert _calls(db) == []
+
+
 # Experiments
+
+
+def _image_experiment(route: str, **settings: Any) -> dict[str, Any]:
+    return {
+        "id": "draw",
+        "description": "A test experiment.",
+        "agent": "generate_step_image",
+        "enabled": True,
+        "variants": [
+            {
+                "id": "other",
+                "description": "A test variant.",
+                "route": route,
+                "settings": settings,
+                "prompt_variant": None,
+            }
+        ],
+    }
+
+
+def _other_image_route(data: dict[str, Any]) -> None:
+    routes = data["image_routes"]
+    image = next(r for r in routes.values() if r["kind"] == "image")
+    routes["test_image"] = {**image, "model": "test-model"}
+
+
+def test_each_variant_of_an_agent_that_draws_saves_its_image(
+    db: Session, config: AppConfig, configs_copy: Path, fake: FakeProvider
+) -> None:
+    _edit(configs_copy / "providers" / "routes.json", _other_image_route)
+    experiment = _image_experiment("test_image")
+    edited = _config_with(
+        configs_copy, config, lambda d: d["experiments"].append(experiment)
+    )
+    reference = {"type": "default", "id": config.reference_images.images[0].id}
+    run_agent(
+        db,
+        edited,
+        {"openai": fake},
+        "generate_step_image",
+        {**STEP, "reference": reference},
+        variant_runs=VariantRuns.WAIT,
+    )
+    control, variant = _calls(db)
+    assert variant.model == "test-model"
+    assert variant.control_call_id == control.id
+    drawn = [json.loads(c.output or "")["media_id"] for c in (control, variant)]
+    assert set(db.scalars(select(Media.id))) == set(drawn)
+    assert len(set(drawn)) == 2
+
+
+def test_bad_image_routes_stop_the_service(configs_copy: Path) -> None:
+    video = next(
+        name
+        for name, route in json.loads(
+            (configs_copy / "providers" / "routes.json").read_text()
+        )["image_routes"].items()
+        if route["kind"] == "video"
+    )
+    path = configs_copy / "providers" / "experiments.json"
+    original = path.read_text()
+    for experiment in (
+        _image_experiment(video),
+        _image_experiment("openai_low"),
+        {**_image_experiment(video), "agent": "create_artifact"},
+    ):
+        path.write_text(original)
+        _break_providers(
+            configs_copy,
+            "experiments.json",
+            lambda d, e=experiment: d["experiments"].append(e),
+        )
+    path.write_text(original)
+    _break_providers(
+        configs_copy,
+        "routes.json",
+        lambda d: d["image_routes"][video].update(background_same=255),
+    )
 
 
 def test_no_experiment_makes_one_call(

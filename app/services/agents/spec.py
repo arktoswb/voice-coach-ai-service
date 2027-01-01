@@ -4,6 +4,9 @@ Everything else about an agent, its effort and prompts, is in its config. The
 output model is the schema the provider must answer in, and the core validates
 the answer against it. Output models forbid extra fields and give every field
 without a default, so they work as strict JSON schemas.
+
+An agent that draws sets reference_of, and its output is GeneratedMedia: the
+core saves the image or video the provider answers with and fills it in.
 """
 
 import json
@@ -11,11 +14,21 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from app.core.config import AgentConfig, AppConfig, PromptText
+from app.core.config import AgentConfig, AppConfig, MediaKind, PromptText
+from app.services.media.store import ImageReference
 
 INPUT_JSON = "input_json"
+
+
+class GeneratedMedia(BaseModel):
+    """The output of an agent that draws: the media row of its image or video."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    media_id: str
+    kind: MediaKind
 
 
 @dataclass(frozen=True)
@@ -27,6 +40,8 @@ class AgentSpec:
     # web tools give it, so a hand-written input can skip what the service
     # would fill in from config.
     input_defaults: Callable[[AppConfig], dict[str, Any]] | None = None
+    # For an agent that draws: the reference image its input names.
+    reference_of: Callable[[BaseModel], ImageReference] | None = None
 
 
 @dataclass(frozen=True)

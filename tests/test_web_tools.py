@@ -34,7 +34,7 @@ def tool(
 
     def providers_for(call_config: AppConfig) -> Providers:
         seen.append(call_config)
-        return {"openai": fake}
+        return {"openai": fake, "gemini_video": fake}
 
     with TestClient(server.create_tool_app(config, providers_for)) as client:
         yield client
@@ -74,7 +74,7 @@ def test_agents_lists_agents_providers_and_examples(
     assert "question" in agent["input_schema"]["properties"]
     [example] = body["examples"]["provider_check"]
     assert example["input"]["question"]
-    [provider] = body["providers"]
+    provider = next(p for p in body["providers"] if p["name"] == "openai")
     assert provider["name"] == "openai"
     assert provider["secret"] == "OPENAI_API_KEY"
 
@@ -268,4 +268,29 @@ def test_rules_come_from_config_unless_overridden(
     ids=["no-context-field", "no-rules-field", "no-user-id", "unknown-user"],
 )
 def test_bad_context_or_rules(tool: TestClient, body: dict[str, Any]) -> None:
+    assert tool.post("/api/call", json=body).status_code == 422
+
+
+def test_drawings_and_references_are_shown(tool: TestClient, config: AppConfig) -> None:
+    offered = tool.get("/api/references").json()["references"]
+    assert [r["id"] for r in offered] == [i.id for i in config.reference_images.images]
+    assert tool.get("/api/agents").json()["agents"]["generate_step_video"]["draws"]
+    agent_input: dict[str, Any] = {
+        "artifact_title": "Workout",
+        "artifact_description": "",
+        "step_text": "Squats",
+        "reference": {"type": "default", "id": offered[0]["id"]},
+    }
+    body = {"agent": "generate_step_video", "input": agent_input}
+    media_id = tool.post("/api/call", json=body).json()["output"]["media_id"]
+    drawn = tool.get(f"/api/media/{media_id}")
+    assert drawn.headers["content-type"] == "video/mp4"
+    newest = tool.get("/api/references").json()["references"][-1]
+    assert newest["id"] == media_id
+    for one in (offered[0], newest):
+        still = tool.get(f"/api/references/{one['type']}/{one['id']}")
+        assert still.headers["content-type"] == "image/webp"
+    assert tool.get("/api/media/nope").status_code == 404
+    assert tool.get("/api/references/media/nope").status_code == 404
+    agent_input["reference"]["id"] = "nope"
     assert tool.post("/api/call", json=body).status_code == 422

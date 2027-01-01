@@ -7,7 +7,11 @@
     "by_effort names one route for each of low, medium and high. They must use an implemented provider.",
     "A provider with implemented false is a placeholder: its routes are listed for later and no agent or experiment may use them yet.",
     "api_key_secret names the secret in configs/secrets.json that holds the provider's key.",
-    "calls are the default call settings for every agent; an agent's config overrides any of them in its own calls. max_retries counts attempts after the first, made only for failures the provider marks retryable: timeouts, lost connections, rate limits and server errors. Each attempt has its own timeout_per_retry_seconds. The wait before a retry starts at retry_delay_seconds and doubles each time. failure_per_retry_log_level logs a failed attempt that will be retried; failure_per_call_log_level logs a call that failed for good."
+    "calls are the default call settings for every agent; an agent's config overrides any of them in its own calls. max_retries counts attempts after the first, made only for failures the provider marks retryable: timeouts, lost connections, rate limits and server errors. Each attempt has its own timeout_per_retry_seconds. The wait before a retry starts at retry_delay_seconds and doubles each time. failure_per_retry_log_level logs a failed attempt that will be retried; failure_per_call_log_level logs a call that failed for good.",
+    "image_routes serve agents that draw, which name one as image_route in place of an effort. kind is image or video, and an agent's experiments use routes of its kind.",
+    "An image route: size is WIDTHxHEIGHT in multiples of 16. quality is the provider's. background is opaque: left to the model, it sometimes makes a transparent one, which shows as blotches. The image is WebP, at output_compression percent.",
+    "A video route: resolution and aspect_ratio are the provider's, and its price follows resolution and length. seconds is the length drawn, which the provider must take; left out, the provider draws its longest. The reference image is sent only for its style, never as a frame. The middle square of the video is kept, as a silent MP4 of clip_size by clip_size pixels; clip_crf is its H.264 quality, where lower is better and larger. Videos often begin and end with nothing moving, which is cut but for still_frames at each end; still is less motion than still_motion, a part of the motion where the video moves much. They are also drawn a little slowly, so clip_speed is how many times faster the clip plays. Much above 1.5, quick arms show in several places at once to the eye. They also leave patches in a plain background, so a color within background_same of it (0 to 255) becomes the reference image's background color, one from background_other on is kept, and between them the two are mixed. Keep them low: dark clothes can be as close as 8 to a dark background.",
+    "url is where calls go, for a provider called without its own client library."
   ],
   "calls": {
     "max_retries": 2,
@@ -31,6 +35,12 @@
       "description": "Placeholder. Not implemented.",
       "implemented": false,
       "api_key_secret": null
+    },
+    "gemini_video": {
+      "description": "Gemini API Interactions, for videos only. It needs a project with billing: the model has no free tier.",
+      "implemented": true,
+      "api_key_secret": "GEMINI_API_KEY",
+      "url": "https://generativelanguage.googleapis.com/v1beta/interactions"
     }
   },
   "routes": {
@@ -102,5 +112,40 @@
     "low": "openai_low",
     "medium": "openai_medium",
     "high": "openai_high"
+  },
+  "image_routes": {
+    "openai_image_flare": {
+      "provider": "openai",
+      "model": "gpt-image-2.6-flare",
+      "kind": "image",
+      "size": "1024x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "output_compression": 80
+    },
+    "openai_image_sunburst": {
+      "provider": "openai",
+      "model": "gpt-image-2.6-sunburst",
+      "kind": "image",
+      "size": "1024x1024",
+      "quality": "medium",
+      "background": "opaque",
+      "output_compression": 80
+    },
+    "gemini_video_omni": {
+      "provider": "gemini_video",
+      "model": "gemini-omni-1.2-flash",
+      "kind": "video",
+      "resolution": "720p",
+      "aspect_ratio": "16:9",
+      "seconds": 5,
+      "clip_size": 640,
+      "clip_crf": 23,
+      "clip_speed": 1.5,
+      "still_motion": 0.1,
+      "still_frames": 1,
+      "background_same": 5,
+      "background_other": 8
+    }
   }
 }

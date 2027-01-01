@@ -35,6 +35,18 @@
         "Analytics change feed (integration_docs/API_ANALYTICS.md): each write of an analytics entity in configs/system/analytics_change_feed.json writes a dated change in the same transaction, and telemetry events go only into the feed. GET /analytics/changes, POST /analytics/changes/acknowledge, GET /analytics/snapshot, GET /analytics/snapshot/{entity}, with X-Analytics-Key. Changes are deleted when acknowledged, or past a maximum age; a reader behind deleted changes gets 410 and rebuilds from the snapshot."
       ],
       "compatibility": "First release. Later versions keep serving clients built against it as documented in integration_docs/."
+    },
+    {
+      "version": "0.2.0",
+      "status": "development",
+      "released_on": null,
+      "changes": [
+        "Images and short looping videos of steps, drawn one step at a time by agents generate_step_image and generate_step_video from a reference image: GET /artifacts/{id}/steps/{index}/references, POST /step-media-tasks, GET /step-media-tasks/{id}. A step has an optional media.",
+        "GET /media/{id}, which answers Range requests, /media/{id}/still and /reference-images/{id} serve them with no headers. Two default reference images per theme, drawn with scripts/create_content/reference_images.py.",
+        "Agents that draw use image_routes in configs/providers/routes.json; videos come from the Gemini API, secret GEMINI_API_KEY. The reference gives the style, and its character only to steps done with the body. web_tools/call_agent/ picks their reference image and shows what they drew.",
+        "Artifact and step media tasks that wait for a free worker are logged, at reached_max_parallel_tasks_log_level."
+      ],
+      "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image."
     }
   ]
 }

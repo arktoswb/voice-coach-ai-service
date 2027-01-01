@@ -32,7 +32,7 @@ The entities and the fields analytics gets are listed in `entities` of `configs/
 A payload holds the entity's fields, in the config's order:
 
 - Times are ISO 8601, with an offset of `+00:00`.
-- Columns that hold JSON come parsed: `artifacts.document`, `agent_calls.input` and `agent_calls.model_input`. `agent_calls.output` is the provider's raw text, which may not be JSON.
+- Columns that hold JSON come parsed: `artifacts.document`, `agent_calls.input` and `agent_calls.model_input`. `agent_calls.output` is the provider's raw text, which may not be JSON. For the agents that draw, `generate_step_image` and `generate_step_video`, it is `{"media_id", "kind"}`; the image or video is at `GET /media/{media_id}` of the service for as long as it is kept, and is not in the feed.
 - What each field means is in the models in `app/models/`. The artifact document is in `COACH_ARTIFACT_SCHEMA.md`, telemetry records in `TELEMETRY.md`.
 
 ## Telemetry events

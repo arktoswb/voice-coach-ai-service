@@ -18,6 +18,7 @@ from app.routers import (
     health,
     session_log,
     speech,
+    step_media,
     telemetry,
     users,
 )
@@ -27,6 +28,7 @@ from app.services.analytics_change_feed.recorder import check_entities
 from app.services.artifacts.tasks import ArtifactTasks
 from app.services.speech.google import GoogleSpeech, Synthesizer
 from app.services.speech.service import SpeechService
+from app.services.step_media.tasks import StepMediaTasks
 from app.services.telemetry.store import TelemetryStore
 
 
@@ -56,6 +58,7 @@ def create_app(
         yield
         app.state.analytics_change_feed_pruner.stop()
         app.state.artifact_tasks.shutdown()
+        app.state.step_media_tasks.shutdown()
         app.state.speech.close()
         engine.dispose()
 
@@ -66,10 +69,12 @@ def create_app(
     )
     app.state.config = config
     app.state.session_factory = make_session_factory(engine)
+    providers = providers if providers is not None else make_providers(config)
     app.state.artifact_tasks = ArtifactTasks(
-        config,
-        app.state.session_factory,
-        providers if providers is not None else make_providers(config),
+        config, app.state.session_factory, providers
+    )
+    app.state.step_media_tasks = StepMediaTasks(
+        config, app.state.session_factory, providers
     )
     app.state.speech = SpeechService(
         config, synthesizer if synthesizer is not None else GoogleSpeech(config)
@@ -99,6 +104,7 @@ def create_app(
     app.include_router(users.router, tags=["users"])
     app.include_router(artifacts.router, tags=["artifacts"])
     app.include_router(artifact_tasks.router, tags=["artifact tasks"])
+    app.include_router(step_media.router, tags=["step media"])
     app.include_router(content.router, tags=["content"])
     app.include_router(session_log.router, tags=["session log"])
     app.include_router(speech.router, tags=["speech"])

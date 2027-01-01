@@ -56,6 +56,11 @@
   .choices label, label.check { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; margin: 0; }
   label.check { font-weight: 600; margin-top: 14px; }
   .sub { margin-top: 8px; }
+  .refs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-height: 300px; overflow: auto; }
+  .refs button { margin: 0; padding: 2px; background: none; border: 2px solid var(--border); line-height: 0; }
+  .refs button[aria-pressed=true] { border-color: var(--accent); }
+  .refs img { width: 100%; border-radius: 4px; }
+  .drawn { display: block; width: 100%; max-width: 420px; border-radius: 8px; margin-top: 8px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -79,6 +84,11 @@
         <button type="button" id="format">Format</button>
       </div>
       <div class="msg" id="input-msg"></div>
+
+      <div id="reference-box" hidden>
+        <label>Reference image <span class="hint">fills reference in the input; a video is used by its first frame</span></label>
+        <div class="refs" id="references"></div>
+      </div>
 
       <div id="context-box" hidden>
         <label>User context <span class="hint">the user's artifacts the agent reads</span></label>
@@ -164,8 +174,10 @@ function selectAgent() {
   const agent = catalog.agents[name];
   const settings = Object.entries(agent.route_settings)
     .map(([name, value]) => `${name} ${value === null ? "not sent" : value}`).join(", ");
+  const effort = agent.draws ? "" : ` Effort ${agent.effort},`;
   $("agent-desc").textContent =
-    `${agent.description} Effort ${agent.effort}, route ${agent.route}: ${agent.model}, ${settings}.`;
+    `${agent.description}${effort} route ${agent.route}: ${agent.model}, ${settings}.`;
+  $("reference-box").hidden = !agent.draws;
   const enabled = agent.experiments.find((e) => e.enabled);
   const describe = (e) => `${e.id}${e.enabled ? " (enabled)" : ""}: ${e.variants.join(", ")}`;
   $("experiment").innerHTML =
@@ -193,7 +205,34 @@ function checkJson(id, msgId, kind) {
   }
 }
 
-const checkInput = () => checkJson("input", "input-msg", "object");
+function checkInput() {
+  const value = checkJson("input", "input-msg", "object");
+  const reference = (value && value.reference) || {};
+  for (const button of document.querySelectorAll("#references button")) {
+    const same = button.dataset.type === reference.type && button.dataset.id === reference.id;
+    button.setAttribute("aria-pressed", String(same));
+  }
+  return value;
+}
+
+async function loadReferences() {
+  const response = await fetch("/api/references");
+  const { references } = await response.json();
+  $("references").innerHTML = references.map((r) => `
+    <button type="button" data-type="${r.type}" data-id="${escapeHtml(r.id)}" title="${escapeHtml(r.name)}">
+      <img loading="lazy" alt="${escapeHtml(r.name)}" src="/api/references/${r.type}/${encodeURIComponent(r.id)}">
+    </button>`).join("");
+  checkInput();
+}
+
+function pickReference(event) {
+  const button = event.target.closest("button");
+  const value = checkInput();
+  if (!button || value === undefined) return;
+  value.reference = { type: button.dataset.type, id: button.dataset.id };
+  $("input").value = JSON.stringify(value, null, 2);
+  checkInput();
+}
 const contextSource = () => document.querySelector("input[name=context]:checked").value;
 
 function showSetApart() {
@@ -251,6 +290,13 @@ function renderKeys() {
   }
 }
 
+function drawing(output) {
+  const src = `/api/media/${output.media_id}`;
+  return output.kind === "video"
+    ? `<video class="drawn" aria-label="What the agent drew" autoplay loop muted playsinline controls src="${src}"></video>`
+    : `<img class="drawn" alt="What the agent drew" src="${src}">`;
+}
+
 function renderCall(call, title) {
   const ok = call.status === "succeeded";
   const field = (name, value) => value === null || value === undefined ? "" : `<span><b>${name}</b> ${escapeHtml(String(value))}</span>`;
@@ -263,11 +309,13 @@ function renderCall(call, title) {
       ${field("prompt variant", call.prompt_variant)}
       ${field("latency", `${call.latency_ms} ms`)} ${field("tokens", tokens)}
     </div>
+    ${ok && call.output.media_id ? drawing(call.output) : ""}
     ${ok ? block("Output", call.output) : block("Error", call.error || "")}
     ${!ok && call.raw_output ? block("Raw output", call.raw_output) : ""}
     ${block("Model input: system", call.model_input.system)}
     ${block("Model input: user", call.model_input.user)}
-    ${block("Model input: settings", call.model_input.settings)}`;
+    ${block("Model input: settings", call.model_input.settings)}
+    ${call.model_input.reference ? block("Model input: reference image", call.model_input.reference) : ""}`;
 }
 
 function renderResult(result) {
@@ -307,6 +355,7 @@ async function run(event) {
       return;
     }
     renderResult(body);
+    if (catalog.agents[$("agent").value].draws) await loadReferences();
   } catch (error) {
     $("run-msg").textContent = `Could not reach the tool server: ${error.message}`;
   } finally {
@@ -321,6 +370,7 @@ async function start() {
   $("agent").innerHTML = Object.keys(catalog.agents).map((n) => `<option>${escapeHtml(n)}</option>`).join("");
   renderKeys();
   selectAgent();
+  await loadReferences();
 }
 
 $("agent").addEventListener("change", selectAgent);
@@ -330,6 +380,7 @@ $("format").addEventListener("click", () => {
   if (value !== undefined) $("input").value = JSON.stringify(value, null, 2);
 });
 $("input").addEventListener("input", checkInput);
+$("references").addEventListener("click", pickReference);
 for (const radio of document.querySelectorAll("input[name=context]")) radio.addEventListener("change", showSetApart);
 $("override-rules").addEventListener("change", showSetApart);
 $("context-json").addEventListener("input", () => checkJson("context-json", "context-msg", "list"));

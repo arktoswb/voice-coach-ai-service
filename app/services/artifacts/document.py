@@ -17,16 +17,24 @@ A step may be sent as text with its amount at the end, which is parsed. With
 no step_kind, the kind most steps use is taken, ties going to the first
 measured step. A step with no amount gets the default one for the kind; a step
 measured the other way is dropped.
+
+A step may show an image or video an agent drew, its media. What is sent names it
+by id, and null takes it off. A step sent without the media field keeps the one
+it has: the one on the step with the same text in the document replaced. So an
+agent, which is not shown media, and a client that does not know the field
+never take images off steps they leave alone.
 """
 
 import re
+from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.config import ArtifactLimits, ArtifactsConfig
+from app.core.config import ArtifactLimits, ArtifactsConfig, MediaKind
 from app.core.errors import ApiError
 
 
@@ -43,6 +51,12 @@ class _Stored(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class StepMedia(_Stored):
+    # The image's id: GET /media/{id}.
+    id: str
+    kind: MediaKind
+
+
 class Step(_Stored):
     text: str
     # Set for a timed step only.
@@ -54,6 +68,8 @@ class Step(_Stored):
     # against it, so agents write only the words to say. Optional, for any
     # step kind.
     answer: str | None = None
+    # The image or video that shows the step.
+    media: StepMedia | None = None
 
 
 class Playlist(_Stored):
@@ -83,6 +99,10 @@ class ArtifactDocument(_Stored):
         """The document as answered: steps without the amounts their kind
         does not use."""
         return self.model_dump(mode="json", exclude_none=True)
+
+    def without_media(self) -> "ArtifactDocument":
+        steps = [s.model_copy(update={"media": None}) for s in self.steps]
+        return self.model_copy(update={"steps": steps})
 
 
 # What may be sent. Steps are taken as anything, so a malformed step is
@@ -134,10 +154,11 @@ class ArtifactDraft(_Sent):
 
     @classmethod
     def of(cls, document: ArtifactDocument) -> "ArtifactDraft":
-        """A stored document as an agent reads it: without schema_version and
-        ai_can_read."""
+        """A stored document as an agent reads it: without schema_version,
+        ai_can_read and the steps' media."""
         data = document.model_dump(exclude={"schema_version", "ai_can_read"})
         for step in data["steps"]:
+            step.pop("media", None)
             for key in ("seconds", "reps", "answer"):
                 step.setdefault(key, None)
         return cls.model_validate(data)
@@ -184,6 +205,9 @@ class _Parsed:
     seconds: int | None = None
     reps: int | None = None
     answer: str | None = None
+    media: StepMedia | None = None
+    # Whether the step was sent with a media field that settles its media.
+    media_sent: bool = False
 
     @property
     def kind(self) -> StepKind:
@@ -197,6 +221,10 @@ class _Parsed:
 @dataclass
 class _Repair:
     config: ArtifactsConfig
+    # The user's images that steps may name.
+    media: Mapping[str, MediaKind]
+    # The document replaced, if any.
+    before: ArtifactDocument | None
     repairs: list[str] = field(default_factory=list)
 
     def note(self, text: str) -> None:
@@ -268,7 +296,7 @@ class _Repair:
         if not isinstance(raw, dict):
             self.note(f"{where} is neither text nor an object; dropped")
             return None
-        unknown = sorted(set(raw) - {"text", "seconds", "reps", "answer"})
+        unknown = sorted(set(raw) - {"text", "seconds", "reps", "answer", "media"})
         if unknown:
             self.note(f"{where}: unknown fields {unknown} ignored")
         text = raw.get("text")
@@ -292,12 +320,57 @@ class _Repair:
             parsed.answer = answer or None
         elif answer is not None:
             self.note(f"{where}: answer {answer!r} is not text; ignored")
+        if "media" in raw:
+            self.read_media(raw["media"], parsed, where)
         return parsed
+
+    def read_media(self, raw: Any, parsed: _Parsed, where: str) -> None:
+        media_id = sent_media_id(raw)
+        if raw is None:
+            parsed.media_sent = True
+        elif media_id is None:
+            self.note(f"{where}: media names no image id; ignored")
+        elif media_id in self.media:
+            parsed.media_sent = True
+            parsed.media = StepMedia(id=media_id, kind=self.media[media_id])
+        else:
+            parsed.media_sent = True
+            self.note(f"{where}: the user has no image {media_id}; dropped")
+
+    def keep_media(self, parsed: list[_Parsed]) -> None:
+        """Give steps sent without the media field the media they had. Of
+        steps with the same text, the first gets the first one's, and so on."""
+        had: dict[str, list[StepMedia | None]] = defaultdict(list)
+        for step in self.before.steps if self.before else []:
+            had[step.text].append(step.media)
+        sent = {step.media.id for step in parsed if step.media}
+        for new in parsed:
+            media = had[new.text].pop(0) if had[new.text] else None
+            if not new.media_sent and media is not None and media.id not in sent:
+                new.media = media
+
+    def drop_steps(self, parsed: list[_Parsed], kind: StepKind) -> list[_Parsed]:
+        """The steps to save: not those measured the other way than kind, nor
+        those past the limit."""
+        kept: list[_Parsed] = []
+        for step in parsed:
+            if kind is StepKind.UNMEASURED or step.kind in (kind, StepKind.UNMEASURED):
+                kept.append(step)
+            elif kind is StepKind.COUNTED and step.reps is not None:
+                # Sent with both amounts.
+                kept.append(step)
+            else:
+                self.note(
+                    f"step {step.text!r} is not {kind} like the artifact; dropped"
+                )
+        max_steps = self.config.limits.max_steps
+        if len(kept) > max_steps:
+            self.note(f"more than {max_steps} steps; the rest dropped")
+        return kept[:max_steps]
 
     def steps(
         self, raw_steps: list[Any], kind: StepKind | None
     ) -> tuple[StepKind, list[Step]]:
-        limits = self.config.limits
         default = self.config.repair
         parsed = [
             step
@@ -306,19 +379,18 @@ class _Repair:
         ]
         if kind is None:
             kind = _most_used_kind(parsed)
+        parsed = self.drop_steps(parsed, kind)
+        # Only now: a dropped step must not take an image from one that stays.
+        self.keep_media(parsed)
         steps: list[Step] = []
         for step in parsed:
             where = f"step {step.text!r}"
             if kind is StepKind.UNMEASURED:
                 if step.kind is not StepKind.UNMEASURED:
                     self.note(f"{where}: amount dropped, the artifact is unmeasured")
-                steps.append(Step(text=step.text, answer=step.answer))
+                steps.append(Step(text=step.text, answer=step.answer, media=step.media))
                 continue
             amount = step.seconds if kind is StepKind.TIMED else step.reps
-            other = step.reps if kind is StepKind.TIMED else step.seconds
-            if amount is None and other is not None:
-                self.note(f"{where} is not {kind} like the artifact; dropped")
-                continue
             if amount is None:
                 amount = (
                     default.default_seconds
@@ -327,13 +399,16 @@ class _Repair:
                 )
                 unit = "seconds" if kind is StepKind.TIMED else "reps"
                 self.note(f"{where} had no {unit}; {amount} given")
-            if kind is StepKind.TIMED:
-                steps.append(Step(text=step.text, seconds=amount, answer=step.answer))
-            else:
-                steps.append(Step(text=step.text, reps=amount, answer=step.answer))
-        if len(steps) > limits.max_steps:
-            self.note(f"more than {limits.max_steps} steps; the rest dropped")
-            steps = steps[: limits.max_steps]
+            timed = kind is StepKind.TIMED
+            steps.append(
+                Step(
+                    text=step.text,
+                    seconds=amount if timed else None,
+                    reps=None if timed else amount,
+                    answer=step.answer,
+                    media=step.media,
+                )
+            )
         return kind, steps
 
     def placeholders(self, raw: list[str]) -> list[str]:
@@ -371,12 +446,24 @@ class Built:
     repairs: list[str]
 
 
+def sent_media_id(raw: Any) -> str | None:
+    """The image id in a sent step's media."""
+    media_id = raw.get("id") if isinstance(raw, dict) else None
+    return media_id if isinstance(media_id, str) else None
+
+
 def build_document(
-    config: ArtifactsConfig, content: ArtifactContent, ai_can_read: bool
+    config: ArtifactsConfig,
+    content: ArtifactContent,
+    ai_can_read: bool,
+    media: Mapping[str, MediaKind] | None = None,
+    before: ArtifactDocument | None = None,
 ) -> Built:
-    """The stored document for content, repaired. Raises ApiError when the
-    title is empty or no step is usable."""
-    repair = _Repair(config)
+    """The stored document for content, repaired. media is the user's images
+    that content may name, with their kinds, and before the document that
+    content replaces. Raises ApiError when the title is empty or no step is
+    usable."""
+    repair = _Repair(config, media or {}, before)
     limits = config.limits
     title = repair.line(content.title, limits.title_max_length, "title")
     if not title:

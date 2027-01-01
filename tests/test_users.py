@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from app.core.config import AppConfig
+from app.core.config import AppConfig, MediaKind
 from app.core.database import (
     Base,
     alembic_config,
@@ -24,9 +24,10 @@ from app.models import (
     User,
 )
 from app.services.agents.core import run_agent
+from app.services.media.store import add_media
 from app.services.telemetry.store import TelemetryStore
 from app.services.users import service
-from tests.fakes import FakeProvider
+from tests.fakes import FakeProvider, image_bytes
 
 
 def _register(client: TestClient, headers: dict[str, str], name: str) -> Any:
@@ -232,6 +233,7 @@ def _fill(
     ]:
         response = client.post(path, json=body, headers=auth)
         assert response.status_code == 201, response.text
+    add_media(db, image_bytes(MediaKind.IMAGE), MediaKind.IMAGE, user_id)
     run_agent(
         db,
         config,

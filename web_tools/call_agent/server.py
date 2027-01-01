@@ -14,6 +14,10 @@ the page overrides them.
 
     uv run python web_tools/call_agent/server.py
 
+An agent that draws has its reference image picked from the default images and
+the newest images in the DB, and its drawings are shown, a video playing. To
+compare image models side by side, run the agent's experiment.
+
 Then open the address it prints. It runs apart from the service, on the host
 and port of the web tools config, and calls agents the same way as
 scripts/call_agent/: logged in agent_calls with source "script". A key typed in
@@ -26,15 +30,18 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import REPO_ROOT, AppConfig, ConfigError, load_config
 from app.core.database import make_engine, make_session_factory, upgrade
+from app.core.ranges import ranged_response
+from app.models import Media
 from app.services.agents.core import AgentNotFoundError
 from app.services.agents.manual_calls import (
     call_and_describe,
@@ -45,6 +52,13 @@ from app.services.agents.manual_calls import (
 )
 from app.services.agents.providers import Providers, make_providers
 from app.services.agents.registry import AGENTS
+from app.services.media.store import (
+    ImageReference,
+    ReferenceType,
+    UnknownReferenceError,
+    load_reference,
+    read_media,
+)
 
 PAGE = Path(__file__).with_name("index.html")
 EXAMPLES = REPO_ROOT / "scripts" / "call_agent" / "examples"
@@ -199,6 +213,42 @@ def create_tool_app(
             "examples": _examples(config),
             "set_apart": _set_apart(config),
         }
+
+    @app.get("/api/references")
+    def references() -> dict[str, Any]:
+        """The default images, then the newest drawn ones."""
+        newest = select(Media.id, Media.kind).order_by(Media.created_at.desc())
+        with session_factory() as db:
+            drawn = db.execute(newest.limit(config.step_media.references.max_listed))
+            return {
+                "references": [
+                    *(
+                        {"type": ReferenceType.DEFAULT, "id": i.id, "name": i.name}
+                        for i in config.reference_images.images
+                    ),
+                    *(
+                        {"type": ReferenceType.MEDIA, "id": id, "name": f"Drawn {kind}"}
+                        for id, kind in drawn
+                    ),
+                ]
+            }
+
+    @app.get("/api/references/{type}/{id}")
+    def reference(type: ReferenceType, id: str) -> Response:
+        try:
+            with session_factory() as db:
+                found = load_reference(db, config, ImageReference(type=type, id=id))
+        except UnknownReferenceError as error:
+            raise HTTPException(404, str(error)) from error
+        return Response(found.data, media_type=found.content_type)
+
+    @app.get("/api/media/{media_id}")
+    def media(media_id: str, range: Annotated[str | None, Header()] = None) -> Response:
+        with session_factory() as db:
+            image = read_media(db, media_id)
+        if image is None:
+            raise HTTPException(404, f"No image {media_id}")
+        return ranged_response(image.data, image.content_type, range)
 
     # A plain def: FastAPI runs it in a thread, so a slow provider call does
     # not block the server.

@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -342,6 +343,35 @@ def test_one_remake_runs_per_artifact(
     _wait(client, auth, third)
 
 
+def test_a_task_that_waits_for_a_worker_is_logged(
+    client: TestClient,
+    config: AppConfig,
+    headers: dict[str, str],
+    fake: FakeProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    running = config.artifact_tasks.running
+    limit = running.max_parallel_tasks
+
+    def waits() -> list[logging.LogRecord]:
+        return [r for r in caplog.records if "at most" in r.getMessage()]
+
+    auth = _register(client, headers, "Anna")
+    release = threading.Event()
+    fake.before_answer = lambda: release.wait(5)
+    try:
+        tasks = [_start_create(client, auth) for _ in range(limit)]
+        assert waits() == []
+        tasks.append(_start_create(client, auth))
+    finally:
+        release.set()
+    [record] = waits()
+    assert tasks[-1]["task_id"] in record.getMessage()
+    assert record.levelname == running.reached_max_parallel_tasks_log_level
+    for task in tasks:
+        _wait(client, auth, task)
+
+
 def test_a_pending_task_says_when_to_poll(
     client: TestClient, config: AppConfig, headers: dict[str, str], fake: FakeProvider
 ) -> None:
@@ -639,9 +669,9 @@ def test_an_enabled_experiment_runs_its_variants(
         agent: [(c.variant, c.route) for c in calls if c.agent == agent]
         for agent in ("create_artifact", "remake_artifact")
     }
-    routes = config.providers.routes.by_effort
+    routes = config.providers.routes
     for agent, rows in by_agent.items():
-        control = routes[config.agents.root[agent].effort]
+        control = config.agents.root[agent].route_name(routes)
         assert rows == [("control", control), ("low_route", "openai_low")], agent
 
 
@@ -921,3 +951,12 @@ def test_a_task_that_ends_while_answered_is_answered_consistently(
     assert answer.status is TaskStatus.PENDING
     assert answer.saved_artifact_id is None and answer.artifact is None
     assert answer.client_polling is not None
+
+
+def test_integration_script_takes_a_task_that_ended_at_once() -> None:
+    script = load_module(
+        REPO_ROOT / "scripts" / "integration_tests" / "artifact_tasks.py"
+    )
+    ended = {"task_id": "t_1", "status": "succeeded", "client_polling": None}
+    # It is not polled, so no client is needed.
+    assert script.poll(None, {}, ended, 0) == ended

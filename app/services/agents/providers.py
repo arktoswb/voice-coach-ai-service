@@ -1,4 +1,5 @@
-"""Providers: one class per provider that answers a prompt with JSON text.
+"""Providers: one class per provider that answers a prompt with JSON text, or
+draws an image or a video from a prompt and a reference image.
 
 A provider only talks to its API. It does not parse the answer: the core
 validates it against the agent's output schema, so a fake provider in tests goes
@@ -6,6 +7,8 @@ through the same checks. Placeholder providers in the routes config have no
 class here, and a call routed to one fails as a provider failure.
 """
 
+import base64
+import binascii
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,7 +18,8 @@ import openai
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel
 
-from app.core.config import AppConfig, ConfigError
+from app.core.config import AppConfig, ConfigError, ImageRoute, VideoRoute
+from app.services.media.files import MediaFile
 
 
 class ProviderError(Exception):
@@ -47,15 +51,46 @@ class ProviderAnswer:
     tokens_output: int | None
 
 
+@dataclass(frozen=True)
+class ImageRequest:
+    # The model and its settings.
+    route: ImageRoute
+    timeout_seconds: float
+    prompt: str
+    reference: MediaFile
+
+
+@dataclass(frozen=True)
+class VideoRequest:
+    route: VideoRoute
+    timeout_seconds: float
+    prompt: str
+    # Shows the style and maybe the character. Never a frame of the video.
+    reference: MediaFile
+
+
+@dataclass(frozen=True)
+class DrawnAnswer:
+    # WebP for an image, a video file for a video.
+    data: bytes
+    tokens_input: int | None
+    tokens_output: int | None
+
+
 class Provider(Protocol):
     def complete(self, request: ProviderRequest) -> ProviderAnswer: ...
+
+    def draw(self, request: ImageRequest) -> DrawnAnswer: ...
+
+    def film(self, request: VideoRequest) -> DrawnAnswer: ...
 
 
 Providers = Mapping[str, Provider]
 
 
 class OpenAIProvider:
-    """OpenAI Responses API with a strict JSON schema for the output."""
+    """OpenAI Responses API with a strict JSON schema for the output, and the
+    Images API's edit endpoint, which draws from a reference image."""
 
     def __init__(self, config: AppConfig, api_key_secret: str) -> None:
         self._config = config
@@ -116,6 +151,51 @@ class OpenAIProvider:
             tokens_output=usage.output_tokens if usage else None,
         )
 
+    def film(self, request: VideoRequest) -> DrawnAnswer:
+        raise ProviderError("The OpenAI provider draws no videos")
+
+    def draw(self, request: ImageRequest) -> DrawnAnswer:
+        route = request.route
+        params: dict[str, Any] = {
+            "size": route.size,
+            "quality": route.quality,
+            "background": route.background,
+            "output_format": "webp",
+        }
+        if route.output_compression is not None:
+            params["output_compression"] = route.output_compression
+        reference = request.reference
+        extension = reference.content_type.removeprefix("image/")
+        try:
+            response = self._get_client().images.edit(
+                model=route.model,
+                image=(
+                    f"reference.{extension}",
+                    reference.data,
+                    reference.content_type,
+                ),
+                prompt=request.prompt,
+                timeout=request.timeout_seconds,
+                **params,
+            )
+        except openai.OpenAIError as error:
+            raise ProviderError(
+                describe_error(error, self._key), retryable=is_retryable(error)
+            ) from error
+        encoded = response.data[0].b64_json if response.data else None
+        if not encoded:
+            raise ProviderError("The answer has no image")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except binascii.Error as error:
+            raise ProviderError(f"The image is not base64: {error}") from error
+        usage = response.usage
+        return DrawnAnswer(
+            data=data,
+            tokens_input=usage.input_tokens if usage else None,
+            tokens_output=usage.output_tokens if usage else None,
+        )
+
 
 # OpenAI API keys: sk- then letters, digits, - and _, or * where OpenAI's error
 # messages mask the middle of a key.
@@ -167,12 +247,17 @@ def is_retryable(error: openai.OpenAIError) -> bool:
 
 def make_providers(config: AppConfig) -> dict[str, Provider]:
     """A provider for each implemented provider in the routes config."""
+    # Here, as it imports this module.
+    from app.services.agents.gemini import GeminiVideoProvider
+
     providers: dict[str, Provider] = {}
     for name, info in config.providers.routes.providers.items():
         if not info.implemented:
             continue
         if name == "openai" and info.api_key_secret is not None:
             providers[name] = OpenAIProvider(config, info.api_key_secret)
+        elif name == "gemini_video":
+            providers[name] = GeminiVideoProvider(config, info)
         else:
             raise ConfigError(f"Provider {name} is marked implemented but has no code")
     return providers

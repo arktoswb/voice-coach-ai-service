@@ -1,0 +1,67 @@
+{
+  "description": "Images and videos of steps. The user asks for one step at a time; a task runs the agent generate_step_image or generate_step_video with a reference image, saves the result in the DB and puts it on the step. A client starts a task and polls it until it ends.",
+  "references": {
+    "description": "The reference images offered for a step, best first: the images on the same artifact's steps, the closest step first, the step itself included; then those of the user's other artifacts, newest first; then the default images, those of the user's theme first. The first one is used when the client names none. A video is used by its first frame. max_listed caps the user's own images in the list; the default images always follow.",
+    "max_listed": 240
+  },
+  "running": {
+    "description": "Each service process runs these tasks in its own worker threads, apart from those of artifact_tasks.json: at most max_parallel_tasks at once. More tasks wait and start in the order they came. A new task that has to wait is logged at reached_max_parallel_tasks_log_level. At most one runs per step: asking again while one runs answers the running task.",
+    "max_parallel_tasks": 4,
+    "reached_max_parallel_tasks_log_level": "WARNING"
+  },
+  "finished": {
+    "description": "As in artifact_tasks.json: a finished task can be polled for keep_seconds, and a restart forgets all tasks. failure_log_level logs a task that failed for an expected reason, such as a failed agent call or a step edited meanwhile.",
+    "keep_seconds": 3600,
+    "failure_log_level": "ERROR"
+  },
+  "client_polling": {
+    "description": "How clients poll a task, sent to them in every pending task. An image usually takes about 10 seconds and a video about 30, and the provider may need up to 2 minutes.",
+    "interval_seconds": 2,
+    "give_up_after_seconds": 240
+  },
+  "unused": {
+    "description": "An image that no step uses, nor any version kept to undo, is deleted once it is older than keep_days: one replaced, one an experiment variant drew, or one drawn from the scripts. Checked each time a task saves an image.",
+    "keep_days": 7
+  },
+  "serving": {
+    "description": "cache_control is the Cache-Control header of image answers. An image never changes under its id, so browsers can keep it.",
+    "cache_control": "public, max-age=31536000, immutable"
+  },
+  "answers": {
+    "not_found": {
+      "status": 404,
+      "code": "media_not_found",
+      "message": "There is no image with this id."
+    },
+    "step_not_found": {
+      "status": 409,
+      "code": "step_media_step_not_found",
+      "message": "The artifact has no such step at this position. Load it again and retry."
+    },
+    "reference_not_found": {
+      "status": 404,
+      "code": "step_media_reference_not_found",
+      "message": "The user has no reference image with this id."
+    },
+    "task_not_found": {
+      "status": 404,
+      "code": "step_media_task_not_found",
+      "message": "The user has no task with this id. The service may have restarted: start the task again."
+    },
+    "agent_failed": {
+      "status": 502,
+      "code": "step_media_agent_failed",
+      "message": "AI could not draw this step. Try again, or reword the step."
+    },
+    "step_changed": {
+      "status": 409,
+      "code": "step_media_step_changed",
+      "message": "The step was changed or removed while AI drew it, so the image was not added."
+    },
+    "task_crashed": {
+      "status": 500,
+      "code": "step_media_task_crashed",
+      "message": "The task failed. Try again."
+    }
+  }
+}

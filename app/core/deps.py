@@ -13,6 +13,7 @@ from app.core.errors import ApiError
 from app.models import User
 from app.services.artifacts.tasks import ArtifactTasks
 from app.services.speech.service import SpeechService
+from app.services.step_media.tasks import StepMediaTasks
 from app.services.telemetry.store import TelemetryStore
 from app.services.users.service import user_for_token
 
@@ -52,6 +53,15 @@ def get_artifact_tasks(request: Request) -> ArtifactTasks:
 
 
 ArtifactTasksDep = Annotated[ArtifactTasks, Depends(get_artifact_tasks)]
+
+
+def get_step_media_tasks(request: Request) -> StepMediaTasks:
+    """The tasks that draw images and videos of steps with an agent."""
+    tasks: StepMediaTasks = request.app.state.step_media_tasks
+    return tasks
+
+
+StepMediaTasksDep = Annotated[StepMediaTasks, Depends(get_step_media_tasks)]
 
 
 def get_speech(request: Request) -> SpeechService:
