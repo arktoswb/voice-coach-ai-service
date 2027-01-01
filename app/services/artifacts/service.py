@@ -13,6 +13,9 @@ saved as a new artifact starts it with an entry whose document is null:
 undoing that entry deletes the artifact. A change of ai_can_read is not
 kept, and creating an artifact by hand is undone by deleting it.
 
+A step's image is set by set_step_media(), when an agent drew it, which is a
+change by AI like a remake. Content may name only images of the user.
+
 ai_can_read is set only by the user, with set_ai_can_read(). An agent that
 creates or remakes an artifact may be shown only ai_readable(): the user's
 other artifacts with it on.
@@ -29,7 +32,7 @@ from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
-from app.core.config import AppConfig
+from app.core.config import AppConfig, MediaKind
 from app.core.database import utc_now
 from app.core.errors import ApiError
 from app.models import Artifact, User
@@ -41,9 +44,12 @@ from app.services.analytics_change_feed.recorder import (
 from app.services.artifacts.document import (
     ArtifactContent,
     ArtifactDocument,
+    StepMedia,
     build_document,
     read_document,
+    sent_media_id,
 )
+from app.services.media.store import kinds_of
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +122,14 @@ def get_artifact(
     return artifact
 
 
+def _media_in(
+    db: Session, user: User, content: ArtifactContent
+) -> dict[str, MediaKind]:
+    """The user's images that the content names, with their kinds."""
+    sent = (sent_media_id(s.get("media")) for s in content.steps if isinstance(s, dict))
+    return kinds_of(db, user, {media_id for media_id in sent if media_id is not None})
+
+
 def create(
     db: Session, config: AppConfig, user: User, content: ArtifactContent
 ) -> Saved:
@@ -133,9 +147,12 @@ def update(
 ) -> Saved:
     """Replace the artifact's content, repaired, keeping the replaced one to
     undo. Keeps ai_can_read."""
+    media = _media_in(db, user, content)
 
     def change(before: ArtifactDocument, versions: Versions) -> Change:
-        built = build_document(config.artifacts, content, before.ai_can_read)
+        built = build_document(
+            config.artifacts, content, before.ai_can_read, media, before
+        )
         if built.document == before:
             return before, built.repairs, None
         entry = _entry(ChangeOrigin.MANUAL, None, before)
@@ -156,20 +173,60 @@ def remake(
     """Replace the artifact's content with a remake of based_on, the document
     the agent was given, keeping the replaced one to undo. Keeps ai_can_read.
     Raises ApiError when the content changed since, so a remake never undoes
-    an edit the user saved while the agent ran; a change of ai_can_read alone
-    does not count."""
+    an edit the user saved while the agent ran; a change of ai_can_read or of
+    the steps' images alone does not count."""
 
     def change(before: ArtifactDocument, versions: Versions) -> Change:
         unchanged = before.model_copy(update={"ai_can_read": based_on.ai_can_read})
-        if unchanged != based_on:
+        if unchanged.without_media() != based_on.without_media():
             raise ApiError(config.artifact_tasks.answers.changed_while_remaking)
-        built = build_document(config.artifacts, content, before.ai_can_read)
+        built = build_document(
+            config.artifacts, content, before.ai_can_read, before=before
+        )
         if built.document == before:
             return before, built.repairs, None
         entry = _entry(ChangeOrigin.AI, task_id, before)
         return built.document, built.repairs, _push(config, versions, entry)
 
     return _change(db, config, user, artifact_id, change)
+
+
+def find_step(
+    document: ArtifactDocument, step_index: int, step_text: str
+) -> int | None:
+    """Where the step with this text is now, the closest one to step_index."""
+    same = [i for i, step in enumerate(document.steps) if step.text == step_text]
+    return min(same, key=lambda i: abs(i - step_index), default=None)
+
+
+def set_step_media(
+    db: Session,
+    config: AppConfig,
+    user: User,
+    artifact_id: int,
+    step_index: int,
+    step_text: str,
+    media: StepMedia,
+    task_id: str,
+) -> tuple[Saved, int]:
+    """Put an image an agent drew on the step, which may have moved since,
+    keeping the document before to undo. Answers the step's position too.
+    Raises ApiError when no step has the text any more."""
+    positions: list[int] = []
+
+    def change(before: ArtifactDocument, versions: Versions) -> Change:
+        index = find_step(before, step_index, step_text)
+        if index is None:
+            raise ApiError(config.step_media.answers.step_changed)
+        positions.append(index)
+        steps = list(before.steps)
+        steps[index] = steps[index].model_copy(update={"media": media})
+        entry = _entry(ChangeOrigin.AI, task_id, before)
+        after = before.model_copy(update={"steps": steps})
+        return after, [], _push(config, versions, entry)
+
+    saved = _change(db, config, user, artifact_id, change)
+    return saved, positions[-1]
 
 
 def remake_as_new(
@@ -193,7 +250,10 @@ def _create(
     versions: Versions,
 ) -> Saved:
     built = build_document(
-        config.artifacts, content, config.artifacts.ai_can_read_default
+        config.artifacts,
+        content,
+        config.artifacts.ai_can_read_default,
+        _media_in(db, user, content),
     )
     artifact = Artifact(
         user_id=user.id,

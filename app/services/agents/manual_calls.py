@@ -17,7 +17,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import AppConfig, ConfigError
+from app.core.config import AppConfig, ConfigError, ImageRoute, Route, VideoRoute
 from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
 from app.services.agents.core import (
     AgentCallError,
@@ -38,11 +38,17 @@ def describe_agents(config: AppConfig) -> dict[str, Any]:
     described: dict[str, Any] = {}
     for name, spec in AGENTS.items():
         agent = config.agents.root[name]
-        route = routes.routes[routes.by_effort[agent.effort]]
+        route_name = agent.route_name(routes)
+        route: Route | ImageRoute | VideoRoute = (
+            routes.routes[route_name]
+            if agent.image_route is None
+            else routes.image_routes[route_name]
+        )
         described[name] = {
             "description": agent.description,
             "effort": agent.effort,
-            "route": routes.by_effort[agent.effort],
+            "route": route_name,
+            "draws": agent.image_route is not None,
             "model": route.model,
             "route_settings": route.settings,
             "call_settings": routes.calls.with_overrides(agent.calls).model_dump(
@@ -134,7 +140,7 @@ def call_and_describe(
 ) -> dict[str, Any]:
     """Run the agent, wait for its experiment's variants, and describe the
     control call, failed or not, with its variant calls under "variants".
-    Raises AgentNotFoundError, ValidationError and UnknownUserError like
+    Raises AgentNotFoundError, ValidationError and the other ValueErrors of
     run_agent()."""
     try:
         call_id = run_agent(

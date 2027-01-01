@@ -20,6 +20,16 @@ class ArtifactResponse(BaseModel):
     can_undo: bool
 
 
+class TaskError(BaseModel):
+    code: str
+    message: str
+
+
+class ClientPollingResponse(BaseModel):
+    interval_seconds: float
+    give_up_after_seconds: float
+
+
 def artifact_response(
     artifact: Artifact, document: ArtifactDocument
 ) -> ArtifactResponse:

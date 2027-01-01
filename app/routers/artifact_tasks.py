@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 from app.core.config import AppConfig
 from app.core.deps import ArtifactTasksDep, ConfigDep, CurrentUserDep, DbDep
 from app.models import Artifact, User
-from app.routers.schemas import ArtifactResponse, artifact_response
+from app.routers.schemas import (
+    ArtifactResponse,
+    ClientPollingResponse,
+    TaskError,
+    artifact_response,
+)
 from app.services.artifacts import service
 from app.services.artifacts.service import RemakeSavedAs, Saved
 from app.services.artifacts.tasks import (
@@ -35,16 +40,6 @@ class RemakeTaskRequest(BaseModel):
 
     artifact_id: int
     prompt: str
-
-
-class TaskError(BaseModel):
-    code: str
-    message: str
-
-
-class ClientPollingResponse(BaseModel):
-    interval_seconds: float
-    give_up_after_seconds: float
 
 
 class TaskResponse(BaseModel):

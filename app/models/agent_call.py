@@ -95,8 +95,11 @@ class AgentCall(Base):
     # temperature. Every one is listed, even when null: a null setting was not
     # sent, and a null reasoning_effort with use_default_effort means the model
     # used its own default, recorded in default_effort when known.
+    # An agent that draws also has "reference", the reference image sent, by
+    # type and id, and the settings of its image route.
     model_input: Mapped[str] = mapped_column(Text, info={JSON_TEXT: True})
     # The provider's raw answer, kept even when it does not fit the schema.
+    # For an agent that draws, the id and kind of the media row it was saved as.
     # Null when the provider did not answer.
     output: Mapped[str | None] = mapped_column(Text)
     # Why the call failed: the provider error or the schema validation error.

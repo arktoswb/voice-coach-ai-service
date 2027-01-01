@@ -4,6 +4,13 @@ Everything else about an agent, its effort and prompts, is in its config. The
 output model is the schema the provider must answer in, and the core validates
 the answer against it. Output models forbid extra fields and give every field
 without a default, so they work as strict JSON schemas.
+
+An agent that draws sets reference_of, and its output is GeneratedMedia: the
+core saves the image or video the provider answers with and fills it in. One
+that draws videos also sets clip_of.
+
+An agent that needs another agent's answer sets complete_input, which runs the
+other one and puts its answer in the input.
 """
 
 import json
@@ -11,11 +18,33 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from app.core.config import AgentConfig, AppConfig, PromptText
+from app.core.config import AgentConfig, AppConfig, MediaKind, MovementPace, PromptText
+from app.services.media.store import ImageReference
 
 INPUT_JSON = "input_json"
+
+
+class GeneratedMedia(BaseModel):
+    """The output of an agent that draws: the media row of its image or video."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    media_id: str
+    kind: MediaKind
+
+
+@dataclass(frozen=True)
+class ClipPlan:
+    # The length to draw, before the pace speeds it up.
+    seconds: int
+    pace: MovementPace
+
+
+# Runs another agent by name for the same user and source, and answers its
+# output. Raises AgentCallError when its call fails.
+RunOther = Callable[[str, BaseModel], BaseModel]
 
 
 @dataclass(frozen=True)
@@ -27,6 +56,12 @@ class AgentSpec:
     # web tools give it, so a hand-written input can skip what the service
     # would fill in from config.
     input_defaults: Callable[[AppConfig], dict[str, Any]] | None = None
+    # For an agent that draws: the reference image its input names.
+    reference_of: Callable[[BaseModel], ImageReference] | None = None
+    # For an agent that draws videos: the clip its input asks for.
+    clip_of: Callable[[BaseModel], ClipPlan] | None = None
+    # Fills in what the input leaves out, before the agent's own call.
+    complete_input: Callable[[BaseModel, RunOther], BaseModel] | None = None
 
 
 @dataclass(frozen=True)

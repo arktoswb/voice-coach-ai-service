@@ -20,7 +20,7 @@ The service answers by the rules in `configs/versions.json`:
 - Not `MAJOR.MINOR.PATCH`: `400`, code `api_version_invalid`.
 - Not listed: `400`, code `api_version_unknown`.
 
-`GET /health`, `/docs`, `/redoc`, `/openapi.json` and CORS preflight requests need no version.
+`GET /health`, `/docs`, `/redoc`, `/openapi.json`, the images under `/media/` and `/reference-images/`, and CORS preflight requests need no version.
 
 Error example:
 
@@ -208,7 +208,7 @@ Emits `user_logged_out`.
 
 ### DELETE /users/me
 
-Delete the logged-in user, with all their artifacts and Session Log entries. This cannot be undone, so ask the user to confirm first. Needs login. Answers `204` with no body.
+Delete the logged-in user, with all their artifacts, images and Session Log entries. This cannot be undone, so ask the user to confirm first. Needs login. Answers `204` with no body.
 
 ```http
 DELETE /users/me
@@ -222,7 +222,7 @@ HTTP/1.1 204 No Content
 - The token stops working: calls with it answer `401`, code `not_logged_in`, a second delete included. Forget it, as at logout.
 - The name is free to register again. The new user gets a new id and none of the old data.
 - Feature requests, contact messages and the log of agent calls stay, no longer linked to the user. Their text is kept as it was.
-- An artifact task still running saves nothing, and can no longer be polled.
+- An artifact or step media task still running saves nothing, and can no longer be polled.
 
 Emits `user_deleted`.
 
@@ -700,6 +700,127 @@ Errors:
 - `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
 Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.
+
+## Images and videos of steps
+
+Since API version 0.2.0. An agent draws one step at a time, when the user asks for it: a still image or a short looping video with no sound. It takes the character and the art style from a reference image, so an artifact's images match. This runs as a task, polled like those above.
+
+The flow for a client:
+
+1. The user picks image or video on a step. Save unsaved edits first: the service draws the saved step.
+2. Get the step's references. Show the first one as picked, and the rest below it, in the order given.
+3. Start a task with the picked reference, and poll it as its `client_polling` says.
+4. Once it `succeeded`, the image is already on the step. Show the task's `artifact`.
+
+An image is replaced by drawing the step again, taken off by saving the step with `"media": null`, and either can be undone with `POST /artifacts/{id}/undo`. An artifact's document keeps images through edits as described in `COACH_ARTIFACT_SCHEMA.md`.
+
+### GET /artifacts/{id}/steps/{step_index}/references
+
+The reference images for a step, best first. `step_index` counts from 0. Needs login.
+
+1. Images on the same artifact, the closest step first, the step itself included.
+2. Images on the user's other artifacts, newest artifact first. At most 24 images in 1 and 2.
+3. The default images: the female and the male character of the user's theme, then those of the other themes.
+
+```json
+{
+  "references": [
+    {
+      "reference": {"type": "media", "id": "m_0f8c6a1e5b7d4c39a2e1f0b9d8c7a6e5"},
+      "source": "this_artifact",
+      "kind": "video",
+      "name": "Squats",
+      "still_url": "/media/m_0f8c6a1e5b7d4c39a2e1f0b9d8c7a6e5/still",
+      "artifact_id": 7,
+      "step_index": 0,
+      "theme": null
+    },
+    {
+      "reference": {"type": "default", "id": "black_female"},
+      "source": "default",
+      "kind": "image",
+      "name": "Black, woman",
+      "still_url": "/reference-images/black_female",
+      "artifact_id": null,
+      "step_index": null,
+      "theme": "black"
+    }
+  ]
+}
+```
+
+- `reference`: send it back as it is to draw with this one.
+- `source`: `this_artifact`, `other_artifact` or `default`.
+- `still_url`: a path on the service, for a thumbnail. It is what the agent is given: for a video, its first frame.
+- `name`: the text of the step the image is on, or the default image's name.
+
+No such step: `409`, code `step_media_step_not_found`.
+
+### POST /step-media-tasks
+
+Start drawing a step. Needs login. Answers `202` with a pending task.
+
+```json
+{
+  "artifact_id": 7,
+  "step_index": 1,
+  "step_text": "Plank",
+  "kind": "video",
+  "reference": {"type": "default", "id": "black_female"}
+}
+```
+
+- `step_text`: the step's text as saved. It must match the step at `step_index`, so an old page cannot draw the wrong step.
+- `kind`: `image` or `video`.
+- `reference`: one of the step's references. Left out or null: the first.
+
+While a task draws the step, asking again answers that task, whatever the `kind`. Different steps can be drawn at the same time; the service runs at most 4 of these tasks at once, and more stay `pending`.
+
+Errors: `404` `artifact_not_found`, `409` `step_media_step_not_found`, `404` `step_media_reference_not_found`.
+
+### GET /step-media-tasks/{task_id}
+
+The task. Needs login.
+
+```json
+{
+  "task_id": "t_5d1c...",
+  "status": "succeeded",
+  "artifact_id": 7,
+  "step_index": 1,
+  "step_text": "Plank",
+  "kind": "video",
+  "reference": {"reference": {"type": "default", "id": "black_female"}, "source": "default", "...": "..."},
+  "saved_step_index": 1,
+  "media": {"id": "m_77aa...", "kind": "video"},
+  "artifact": {"id": 7, "...": "..."},
+  "error": null,
+  "client_polling": null
+}
+```
+
+- `saved_step_index`: where the step was when the image was put on it. It differs from `step_index` when the user moved the step meanwhile. Null until `succeeded`.
+- `media`, `artifact`: once `succeeded`, the image and the artifact as stored now.
+- `error`: once `failed`, `{"code", "message"}`:
+  - `step_media_agent_failed`: the agent call failed, or the provider refused to draw the step. Try again, or reword the step.
+  - `step_media_step_changed`: the step's text was changed or the step removed meanwhile, so the image was not added.
+  - `step_media_reference_not_found`: the reference image was deleted meanwhile.
+  - `artifact_not_found`: the artifact was deleted meanwhile.
+  - `step_media_task_crashed`: a bug in the service. Try again.
+
+An image usually takes about 10 seconds and a video about 30. Tasks live in memory: after a restart, polling answers `404`, code `step_media_task_not_found`.
+
+Emits `step_media_requested` and `step_media_finished`, and `artifact_updated` with origin `ai` when the image is saved.
+
+### GET /media/{id}, GET /media/{id}/still, GET /reference-images/{id}
+
+The file itself, for an `img` or `video` element: these need no login, no `X-API-Version` and no other header. Whoever has a media id can load it, and it cannot be guessed.
+
+- `/media/{id}`: `image/webp`, 1024 by 1024 pixels, or `video/mp4` (H.264), 640 by 640, about 1 to 5 seconds, with no sound track. It never changes, and browsers may keep it. It answers `Range` requests, which Safari needs to play a video. To play one by itself, over and over: `<video src="..." poster=".../still" autoplay loop muted playsinline>`.
+- `/media/{id}/still`: a video's first frame as `image/webp`, or the image itself. Use it for thumbnails, and when the user prefers reduced motion.
+- `/reference-images/{id}`: a default reference image.
+
+Unknown id: `404`, code `media_not_found`. An image no step uses, nor any change that can be undone, is deleted after 7 days.
 
 ## Session Log
 

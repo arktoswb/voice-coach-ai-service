@@ -13,13 +13,21 @@ input, one after another, after the control has finished. Their answers are
 only logged, each row linked to the control's, for analytics to compare. The
 service runs them in a background thread so the caller does not wait; scripts
 wait for them. No streaming: a call returns when the answer is complete.
+
+An agent that draws goes the same way, on an image route. Its reference image
+is read before the first call, and each image or video drawn is saved in the
+same transaction as its agent_calls row, whose output names it.
+
+An agent whose spec has complete_input may run another agent first, through
+run_agent() too, so that call is logged as its own.
 """
 
 import json
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -33,19 +41,31 @@ from app.core.config import (
     AppConfig,
     CallSettings,
     Experiment,
+    ImageRoute,
+    Route,
     Variant,
+    VideoRoute,
 )
 from app.models import AgentCall, AgentCallSource, AgentCallStatus, User
 from app.services.agents.providers import (
-    Provider,
-    ProviderAnswer,
+    DrawnAnswer,
+    ImageRequest,
     ProviderError,
     ProviderRequest,
     Providers,
+    VideoRequest,
 )
 from app.services.agents.registry import get_agent
-from app.services.agents.spec import AgentSpec, render_prompt
+from app.services.agents.spec import AgentSpec, GeneratedMedia, Prompt, render_prompt
 from app.services.analytics_change_feed.recorder import record_upsert
+from app.services.media.files import InvalidMediaError
+from app.services.media.store import (
+    ImageReference,
+    LoadedReference,
+    add_media,
+    load_reference,
+)
+from app.services.media.video import background_color, to_clip, widen
 
 logger = logging.getLogger(__name__)
 
@@ -100,21 +120,23 @@ class _Run:
     experiment: Experiment | None
     user_id: int | None
     source: AgentCallSource
+    # For an agent that draws: the reference image and what the input calls it.
+    reference: tuple[ImageReference, LoadedReference] | None
 
 
 def _level(name: str) -> int:
     return logging.getLevelNamesMapping()[name]
 
 
-def _complete_with_retries(
-    provider: Provider, request: ProviderRequest, run: _Run, variant_id: str | None
-) -> ProviderAnswer:
+def _with_retries[Answer](
+    send: Callable[[], Answer], run: _Run, variant_id: str | None
+) -> Answer:
     """The provider's answer, retrying retryable failures up to max_retries
     times. Raises the last ProviderError."""
     settings = run.settings
     for retry in range(settings.max_retries + 1):
         try:
-            return provider.complete(request)
+            return send()
         except ProviderError as error:
             if not error.retryable or retry == settings.max_retries:
                 raise
@@ -133,20 +155,100 @@ def _complete_with_retries(
     raise AssertionError("the loop returns or raises")
 
 
+def _route(
+    run: _Run, variant: Variant | None
+) -> tuple[str, Route | ImageRoute | VideoRoute]:
+    """The name and the route of a call, with the variant's settings."""
+    routes = run.config.providers.routes
+    name = (
+        variant.route
+        if variant and variant.route
+        else run.agent_config.route_name(routes)
+    )
+    if run.agent_config.image_route is not None:
+        return name, routes.usable_image_route(name)
+    route = routes.usable_route(name)
+    if variant is not None:
+        # Checked when the config loaded: the result is a valid route.
+        route = route.with_settings(variant.settings)
+    return name, route
+
+
+def _draw(
+    run: _Run, route: ImageRoute | VideoRoute, prompt: Prompt, variant_id: str | None
+) -> DrawnAnswer:
+    """What the route's provider draws: an image, or a clip ready to show.
+    Raises ProviderError and InvalidMediaError."""
+    provider = run.providers[route.provider]
+    timeout = run.settings.timeout_per_retry_seconds
+    # These APIs take one prompt, with no system message.
+    text = "\n\n".join(p for p in (prompt.system, prompt.user) if p)
+    assert run.reference is not None  # run_agent loads it
+    reference = run.reference[1]
+    if isinstance(route, ImageRoute):
+        image = ImageRequest(
+            route=route, timeout_seconds=timeout, prompt=text, reference=reference.file
+        )
+        return _with_retries(lambda: provider.draw(image), run, variant_id)
+    assert run.spec.clip_of is not None  # every agent that draws videos
+    clip = run.spec.clip_of(run.agent_input)
+    video = VideoRequest(
+        route=route,
+        timeout_seconds=timeout,
+        prompt=text,
+        reference=widen(reference.file, route, is_clip=reference.is_clip),
+        starts_as_reference=reference.at_rest,
+        seconds=min(max(clip.seconds, route.min_seconds), route.max_seconds),
+    )
+    drawn = _with_retries(lambda: provider.film(video), run, variant_id)
+    # The background gets the color it has in the reference image.
+    made = to_clip(drawn.data, route, clip.pace, background_color(reference.file))
+    return replace(drawn, data=made)
+
+
+def _answer(
+    db: Session,
+    run: _Run,
+    route: Route | ImageRoute | VideoRoute,
+    prompt: Prompt,
+    variant_id: str | None,
+    call: AgentCall,
+) -> None:
+    """Send the call to its provider and fill in its output and tokens. Saves
+    what an agent that draws drew, without committing."""
+    provider = run.providers.get(route.provider)
+    if provider is None:
+        raise ProviderError(f"Provider {route.provider} is not set up")
+    if not isinstance(route, Route):
+        drawn = _draw(run, route, prompt, variant_id)
+        call.tokens_input = drawn.tokens_input
+        call.tokens_output = drawn.tokens_output
+        media_id = add_media(db, drawn.data, route.kind, run.user_id)
+        call.output = GeneratedMedia(
+            media_id=media_id, kind=route.kind
+        ).model_dump_json()
+        return
+    request = ProviderRequest(
+        model=route.model,
+        timeout_seconds=run.settings.timeout_per_retry_seconds,
+        reasoning_effort=route.reasoning_effort,
+        max_output_tokens=route.max_output_tokens,
+        temperature=route.temperature,
+        system_prompt=prompt.system,
+        user_prompt=prompt.user,
+        output_schema=run.spec.output_model,
+    )
+    answer = _with_retries(lambda: provider.complete(request), run, variant_id)
+    call.output = answer.text
+    call.tokens_input = answer.tokens_input
+    call.tokens_output = answer.tokens_output
+
+
 def _call_once(
     db: Session, run: _Run, variant: Variant | None, control_call_id: int | None
 ) -> tuple[AgentCall, BaseModel | None]:
     """One provider call, logged. variant None is the control."""
-    routes = run.config.providers.routes
-    route_name = (
-        variant.route
-        if variant and variant.route
-        else routes.by_effort[run.agent_config.effort]
-    )
-    route = routes.usable_route(route_name)
-    if variant is not None:
-        # Checked when the config loaded: the result is a valid route.
-        route = route.with_settings(variant.settings)
+    route_name, route = _route(run, variant)
     prompt_variant = variant.prompt_variant if variant else None
     prompt = render_prompt(run.agent_config, prompt_variant, run.agent_input)
     if run.experiment is None:
@@ -154,6 +256,13 @@ def _call_once(
     else:
         variant_id = variant.id if variant else CONTROL_VARIANT
 
+    model_input: dict[str, Any] = {
+        "system": prompt.system,
+        "user": prompt.user,
+        "settings": route.settings,
+    }
+    if run.reference is not None:
+        model_input["reference"] = run.reference[0].model_dump(mode="json")
     call = AgentCall(
         agent=run.spec.name,
         experiment=run.experiment.id if run.experiment else None,
@@ -164,9 +273,7 @@ def _call_once(
         provider=route.provider,
         model=route.model,
         input=run.agent_input.model_dump_json(),
-        model_input=json.dumps(
-            {"system": prompt.system, "user": prompt.user, "settings": route.settings}
-        ),
+        model_input=json.dumps(model_input),
         source=run.source,
         # Looked up by the insert itself: null when the user was deleted while
         # the provider answered, where the id would break the foreign key.
@@ -175,29 +282,13 @@ def _call_once(
     output: BaseModel | None = None
     started = time.perf_counter()
     try:
-        provider = run.providers.get(route.provider)
-        if provider is None:
-            raise ProviderError(f"Provider {route.provider} is not set up")
-        request = ProviderRequest(
-            model=route.model,
-            timeout_seconds=run.settings.timeout_per_retry_seconds,
-            reasoning_effort=route.reasoning_effort,
-            max_output_tokens=route.max_output_tokens,
-            temperature=route.temperature,
-            system_prompt=prompt.system,
-            user_prompt=prompt.user,
-            output_schema=run.spec.output_model,
-        )
-        answer = _complete_with_retries(provider, request, run, variant_id)
-        call.output = answer.text
-        call.tokens_input = answer.tokens_input
-        call.tokens_output = answer.tokens_output
-        output = run.spec.output_model.model_validate_json(answer.text)
+        _answer(db, run, route, prompt, variant_id, call)
+        output = run.spec.output_model.model_validate_json(call.output or "")
         call.status = AgentCallStatus.SUCCEEDED
     except ProviderError as error:
         call.status = AgentCallStatus.PROVIDER_FAILED
         call.error = str(error)
-    except ValidationError as error:
+    except (ValidationError, InvalidMediaError) as error:
         call.status = AgentCallStatus.INVALID_OUTPUT
         call.error = str(error)
     call.latency_ms = round((time.perf_counter() - started) * 1000)
@@ -267,8 +358,11 @@ def run_agent(
 
     Raises AgentNotFoundError for an unknown agent or experiment,
     ValidationError for input that does not fit the agent's input model,
-    UnknownUserError for a user_id with no user (none of these is logged), and
-    AgentCallError when the control call fails. Variants run even then."""
+    UnknownUserError for a user_id with no user, UnknownReferenceError for a
+    reference image that does not exist (none of these is logged), and
+    AgentCallError when the control call fails. Variants run even then. It is
+    also raised when the agent needs another agent's answer and that call
+    fails, and the agent is then not called."""
     spec = get_agent(name)
     agent_config = config.agents.get(name)
     if spec is None or agent_config is None:
@@ -285,6 +379,27 @@ def run_agent(
     if user_id is not None and db.get(User, user_id) is None:
         raise UnknownUserError(f"No user with id {user_id}")
 
+    reference = None
+    if spec.reference_of is not None:
+        named = spec.reference_of(parsed_input)
+        reference = (named, load_reference(db, config, named))
+
+    if spec.complete_input is not None:
+
+        def run_other(other: str, other_input: BaseModel) -> BaseModel:
+            return run_agent(
+                db,
+                config,
+                providers,
+                other,
+                other_input,
+                user_id=user_id,
+                source=source,
+                variant_runs=variant_runs,
+            ).output
+
+        parsed_input = spec.complete_input(parsed_input, run_other)
+
     run = _Run(
         config=config,
         providers=providers,
@@ -295,6 +410,7 @@ def run_agent(
         experiment=experiment,
         user_id=user_id,
         source=source,
+        reference=reference,
     )
     control, output = _call_once(db, run, None, None)
 

@@ -1,0 +1,504 @@
+import json
+import threading
+import time
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy import update as sa_update
+from sqlalchemy.orm import Session
+
+from app.core.config import REPO_ROOT, AppConfig, MediaKind
+from app.core.database import make_engine, make_session_factory, utc_now
+from app.main import create_app
+from app.models import AgentCall, Media, User
+from app.services.agents.providers import ProviderError, VideoRequest
+from app.services.media.files import InvalidMediaError
+from app.services.media.store import (
+    add_media,
+    delete_unused,
+    read_media,
+)
+from app.services.telemetry.store import TelemetryStore
+from tests.fakes import FakeProvider, image_bytes, load_module
+
+STEPS = ["Squats", "Plank", "Lunges", "Rest"]
+
+
+@pytest.fixture
+def fake() -> FakeProvider:
+    return FakeProvider()
+
+
+@pytest.fixture
+def client(
+    config: AppConfig, telemetry_store: TelemetryStore, fake: FakeProvider
+) -> Iterator[TestClient]:
+    app = create_app(config, telemetry_store, {"openai": fake, "gemini_video": fake})
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def db(client: TestClient, config: AppConfig) -> Iterator[Session]:
+    engine = make_engine(config.database.resolved_url)
+    with make_session_factory(engine)() as session:
+        yield session
+    engine.dispose()
+
+
+def _register(client: TestClient, headers: dict[str, str], name: str) -> dict[str, str]:
+    token = client.post("/users", json={"name": name}, headers=headers).json()["token"]
+    return {**headers, "Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def auth(client: TestClient, headers: dict[str, str]) -> dict[str, str]:
+    return _register(client, headers, "Anna")
+
+
+def _create(client: TestClient, auth: dict[str, str], steps: list[Any]) -> int:
+    body = {"title": "Workout", "steps": steps}
+    response = client.post("/artifacts", json=body, headers=auth)
+    assert response.status_code == 201, response.text
+    artifact_id: int = response.json()["artifact"]["id"]
+    return artifact_id
+
+
+def _steps(client: TestClient, auth: dict[str, str], artifact_id: int) -> Any:
+    artifact = client.get(f"/artifacts/{artifact_id}", headers=auth).json()
+    return artifact["document"]["steps"]
+
+
+def _save(
+    client: TestClient, auth: dict[str, str], artifact_id: int, steps: list[Any]
+) -> Any:
+    response = client.put(
+        f"/artifacts/{artifact_id}",
+        json={"title": "Workout", "steps": steps},
+        headers=auth,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _start(
+    client: TestClient,
+    auth: dict[str, str],
+    artifact_id: int,
+    index: int,
+    text: str,
+    **body: Any,
+) -> Any:
+    return client.post(
+        "/step-media-tasks",
+        json={
+            "artifact_id": artifact_id,
+            "step_index": index,
+            "step_text": text,
+            "kind": "image",
+            **body,
+        },
+        headers=auth,
+    )
+
+
+def _wait(client: TestClient, auth: dict[str, str], task: dict[str, Any]) -> Any:
+    deadline = time.monotonic() + 5
+    while task["status"] == "pending":
+        assert task["client_polling"] is not None
+        assert time.monotonic() < deadline, "task did not finish"
+        time.sleep(0.01)
+        task = client.get(f"/step-media-tasks/{task['task_id']}", headers=auth).json()
+    assert task["client_polling"] is None
+    return task
+
+
+def _draw(
+    client: TestClient,
+    auth: dict[str, str],
+    artifact_id: int,
+    index: int,
+    text: str,
+    **body: Any,
+) -> Any:
+    response = _start(client, auth, artifact_id, index, text, **body)
+    assert response.status_code == 202, response.text
+    return _wait(client, auth, response.json())
+
+
+def _references(
+    client: TestClient, auth: dict[str, str], artifact_id: int, index: int
+) -> Any:
+    path = f"/artifacts/{artifact_id}/steps/{index}/references"
+    return client.get(path, headers=auth).json()["references"]
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_a_drawing_is_put_on_its_step_only(
+    client: TestClient, auth: dict[str, str], fake: FakeProvider, kind: str
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    task = _draw(client, auth, artifact_id, 1, "Plank", kind=kind)
+    assert (task["status"], task["error"]) == ("succeeded", None)
+    assert task["media"]["kind"] == kind
+    assert task["saved_step_index"] == 1
+    steps = _steps(client, auth, artifact_id)
+    assert [s.get("media") for s in steps] == [None, task["media"], None, None]
+    assert task["artifact"]["document"]["steps"] == steps
+    [drawing] = fake.drawings
+    assert drawing.route.kind == kind
+    assert "Plank" in drawing.prompt
+
+
+def test_images_load_without_login_or_version(
+    client: TestClient, auth: dict[str, str], config: AppConfig
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    task = _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+    path = f"/media/{task['media']['id']}"
+    video = client.get(path)
+    assert video.status_code == 200
+    assert video.headers["content-type"] == "video/mp4"
+    assert video.headers["cache-control"] == config.step_media.serving.cache_control
+    still = client.get(f"{path}/still")
+    assert still.headers["content-type"] == "image/webp"
+    for missing in ("/media/m_nope", "/media/m_nope/still", "/reference-images/nope"):
+        response = client.get(missing)
+        assert response.status_code == 404
+        code = response.json()["error"]["code"]
+        assert code == config.step_media.answers.not_found.code
+    for image in config.reference_images.images:
+        response = client.get(f"/reference-images/{image.id}")
+        assert response.headers["content-type"] == config.reference_images.content_type
+
+
+def test_a_video_loads_in_parts(client: TestClient, auth: dict[str, str]) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    task = _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+    path = f"/media/{task['media']['id']}"
+    data = client.get(path).content
+    size = len(data)
+    for asked, start, end in [
+        ("bytes=0-1", 0, 2),
+        ("bytes=5-", 5, size),
+        ("bytes=-3", size - 3, size),
+        (f"bytes=1-{size + 9}", 1, size),
+    ]:
+        part = client.get(path, headers={"Range": asked})
+        assert (part.status_code, part.content) == (206, data[start:end]), asked
+        assert part.headers["content-range"] == f"bytes {start}-{end - 1}/{size}"
+    beyond = client.get(path, headers={"Range": f"bytes={size}-"})
+    assert beyond.status_code == 416
+    for ignored in ("bytes=-", "bytes=3-1", "bytes=0-1,4-5", "lines=1-2"):
+        whole = client.get(path, headers={"Range": ignored})
+        assert (whole.status_code, whole.content) == (200, data), ignored
+
+
+def test_a_video_is_drawn_from_its_movement(
+    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+
+    def last() -> VideoRequest:
+        request = fake.drawings[-1]
+        assert isinstance(request, VideoRequest)
+        return request
+
+    _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+    [described] = fake.requests
+    assert "Squats" in described.user_prompt
+    assert "Goes down." in last().prompt
+    # A default character starts the clip, and so does an earlier clip.
+    assert last().starts_as_reference
+    _draw(client, auth, artifact_id, 1, "Plank", kind="video")
+    assert last().starts_as_reference
+    # An image has the pose of its step, so it only shows the character.
+    _draw(client, auth, artifact_id, 1, "Plank")
+    _draw(client, auth, artifact_id, 1, "Plank", kind="video")
+    assert not last().starts_as_reference
+
+    for seconds, limit in ((0, "min_seconds"), (999, "max_seconds")):
+        movement = {"movement": "Down.", "seconds": seconds, "pace": "calm"}
+        fake.texts["StepMovement"] = json.dumps(movement)
+        _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+        assert last().seconds == getattr(last().route, limit)
+
+
+def test_no_video_is_drawn_without_its_movement(
+    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
+) -> None:
+    fake.texts["StepMovement"] = "{}"
+    artifact_id = _create(client, auth, STEPS)
+    task = _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+    assert task["error"]["code"] == config.step_media.answers.agent_failed.code
+    assert fake.drawings == []
+
+
+def test_references_are_offered_closest_first_then_by_theme(
+    client: TestClient, auth: dict[str, str], config: AppConfig
+) -> None:
+    theme = config.users.settings.themes[-1]
+    client.patch("/users/me/settings", json={"theme": theme}, headers=auth)
+    other = _create(client, auth, ["Yoga"])
+    artifact_id = _create(client, auth, STEPS)
+    offered = _references(client, auth, artifact_id, 2)
+    expected = [i.id for i in config.reference_images.for_theme(theme)]
+    assert [o["reference"]["id"] for o in offered] == expected
+    assert offered[0]["theme"] == theme
+
+    far = _draw(client, auth, artifact_id, 0, "Squats", kind="video")["media"]["id"]
+    near = _draw(client, auth, artifact_id, 3, "Rest")["media"]["id"]
+    elsewhere = _draw(client, auth, other, 0, "Yoga")["media"]["id"]
+    offered = _references(client, auth, artifact_id, 2)
+    assert [o["reference"]["id"] for o in offered] == [near, far, elsewhere, *expected]
+    assert [o["source"] for o in offered[:4]] == [
+        "this_artifact",
+        "this_artifact",
+        "other_artifact",
+        "default",
+    ]
+    for one in offered:
+        still = client.get(one["still_url"])
+        assert still.headers["content-type"] == "image/webp"
+
+
+def test_the_first_reference_is_used_unless_one_is_chosen(
+    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    task = _draw(client, auth, artifact_id, 0, "Squats", kind="video")
+    first = config.reference_images.for_theme(config.users.settings.default_theme)[0]
+    assert task["reference"]["reference"] == {"type": "default", "id": first.id}
+
+    # The video of the step next to it, by its first frame.
+    task = _draw(client, auth, artifact_id, 1, "Plank")
+    assert task["reference"]["source"] == "this_artifact"
+    still = client.get(task["reference"]["still_url"]).content
+    assert fake.drawings[-1].reference.data == still
+    assert fake.drawings[-1].reference.content_type == "image/webp"
+
+    images = config.reference_images
+    last = images.images[-1]
+    chosen = {"type": "default", "id": last.id}
+    task = _draw(client, auth, artifact_id, 2, "Lunges", reference=chosen)
+    assert task["reference"]["reference"] == chosen
+    assert fake.drawings[-1].reference.data == images.path(last).read_bytes()
+
+
+def test_requests_that_name_what_is_not_there_are_refused(
+    client: TestClient, headers: dict[str, str], auth: dict[str, str], config: AppConfig
+) -> None:
+    answers = config.step_media.answers
+    artifact_id = _create(client, auth, STEPS)
+    media = _draw(client, auth, artifact_id, 0, "Squats")["media"]
+    ben = _register(client, headers, "Ben")
+    bens = _create(client, ben, ["Yoga"])
+    not_bens = {"type": "media", "id": media["id"]}
+    for response, answer in [
+        (_start(client, ben, artifact_id, 0, "Squats"), None),
+        (_start(client, auth, artifact_id, 0, "Plank"), answers.step_not_found),
+        (_start(client, auth, artifact_id, 99, "Plank"), answers.step_not_found),
+        (_start(client, auth, artifact_id, -1, "Rest"), answers.step_not_found),
+        (
+            _start(client, ben, bens, 0, "Yoga", reference=not_bens),
+            answers.reference_not_found,
+        ),
+    ]:
+        answer = answer or config.artifacts.answers.not_found
+        assert response.status_code == answer.status
+        assert response.json()["error"]["code"] == answer.code
+    task = _draw(client, auth, artifact_id, 0, "Squats")
+    response = client.get(f"/step-media-tasks/{task['task_id']}", headers=ben)
+    assert response.json()["error"]["code"] == answers.task_not_found.code
+
+
+def test_a_failed_drawing_changes_nothing(
+    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    code = config.step_media.answers.agent_failed.code
+    fake.error = ProviderError("blocked")
+    task = _draw(client, auth, artifact_id, 0, "Squats")
+    assert (task["status"], task["error"]["code"]) == ("failed", code)
+    fake.error, fake.image = None, b"not an image"
+    task = _draw(client, auth, artifact_id, 0, "Squats")
+    assert (task["status"], task["error"]["code"]) == ("failed", code)
+    assert all("media" not in s for s in _steps(client, auth, artifact_id))
+
+
+def test_a_step_that_moves_while_drawn_gets_its_image(
+    client: TestClient, auth: dict[str, str], config: AppConfig, fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    go, drawing = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        drawing.set()
+        assert go.wait(5)
+
+    fake.before_answer = hold
+    moved = _start(client, auth, artifact_id, 0, "Squats").json()
+    removed = _start(client, auth, artifact_id, 1, "Plank").json()
+    again = _start(client, auth, artifact_id, 0, "Squats", kind="video").json()
+    assert again["task_id"] == moved["task_id"]
+    assert drawing.wait(5)
+    _save(client, auth, artifact_id, ["Rest", "Lunges", "Squats"])
+    go.set()
+    moved = _wait(client, auth, moved)
+    assert moved["saved_step_index"] == 2
+    removed = _wait(client, auth, removed)
+    assert removed["error"]["code"] == config.step_media.answers.step_changed.code
+    steps = _steps(client, auth, artifact_id)
+    assert [s.get("media") for s in steps] == [None, None, moved["media"]]
+
+
+def test_undo_takes_the_image_off(client: TestClient, auth: dict[str, str]) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    before = _steps(client, auth, artifact_id)
+    _draw(client, auth, artifact_id, 0, "Squats")
+    undone = client.post(f"/artifacts/{artifact_id}/undo", headers=auth).json()
+    assert undone["undone_origin"] == "ai"
+    assert undone["artifact"]["document"]["steps"] == before
+
+
+def test_saving_keeps_moves_and_removes_images(
+    client: TestClient, headers: dict[str, str], auth: dict[str, str]
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    squats = _draw(client, auth, artifact_id, 0, "Squats")["media"]
+    plank = _draw(client, auth, artifact_id, 1, "Plank")["media"]
+
+    # A client that does not know the field sends it for no step.
+    saved = _save(client, auth, artifact_id, ["Plank", "Squats", "New"])
+    assert saved["repairs"] == []
+    steps = saved["artifact"]["document"]["steps"]
+    assert [s.get("media") for s in steps] == [plank, squats, None]
+
+    # null takes an image off, and an image can go on any step.
+    sent = [{"text": "Plank", "media": None}, {"text": "New", "media": squats}]
+    steps = _save(client, auth, artifact_id, sent)["artifact"]["document"]["steps"]
+    assert [s.get("media") for s in steps] == [None, squats]
+
+    # Of steps with the same text, one image is not given out twice.
+    sent = [{"text": "New"}, {"text": "New", "media": squats}]
+    steps = _save(client, auth, artifact_id, sent)["artifact"]["document"]["steps"]
+    assert [s.get("media") for s in steps] == [None, squats]
+
+    # Another user's image, or none at all, is not taken.
+    ben = _register(client, headers, "Ben")
+    for media in (squats, {"id": "m_nope"}, "m_nope"):
+        body = {"title": "Stolen", "steps": [{"text": "Squats", "media": media}]}
+        saved = client.post("/artifacts", json=body, headers=ben).json()
+        assert len(saved["repairs"]) == 1
+        assert "media" not in saved["artifact"]["document"]["steps"][0]
+
+
+def test_a_remake_keeps_images_and_is_not_shown_them(
+    client: TestClient, auth: dict[str, str], fake: FakeProvider
+) -> None:
+    artifact_id = _create(client, auth, STEPS)
+    early = _draw(client, auth, artifact_id, 0, "Squats")["media"]
+    step = {"seconds": None, "reps": None, "answer": None}
+    fake.texts["RemakeArtifactOutput"] = json.dumps(
+        {
+            "title": "Workout",
+            "description": "",
+            "step_kind": "unmeasured",
+            "steps": [{"text": t, **step} for t in ("Plank", "Squats", "Jumps")],
+            "playlist": {"shuffle": False, "random": False, "repeat": False},
+            "remake_placeholders": [],
+            "new_artifact": False,
+        }
+    )
+    go, writing = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        writing.set()
+        assert go.wait(5)
+
+    fake.before_answer = hold
+    body = {"artifact_id": artifact_id, "prompt": "Add jumps"}
+    remake = client.post("/artifact-tasks/remake", json=body, headers=auth).json()
+    assert writing.wait(5)
+    # An image added while the agent writes does not refuse the remake.
+    fake.before_answer = None
+    late = _draw(client, auth, artifact_id, 1, "Plank")["media"]
+    go.set()
+    deadline = time.monotonic() + 5
+    while remake["status"] == "pending":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+        path = f"/artifact-tasks/{remake['task_id']}"
+        remake = client.get(path, headers=auth).json()
+    assert remake["status"] == "succeeded", remake["error"]
+    steps = _steps(client, auth, artifact_id)
+    assert [s.get("media") for s in steps] == [late, early, None]
+    [request] = fake.requests
+    assert early["id"] not in request.user_prompt + request.system_prompt
+
+
+def test_the_call_log_names_the_image_and_events_are_sent(
+    client: TestClient,
+    auth: dict[str, str],
+    db: Session,
+    telemetry_store: TelemetryStore,
+) -> None:
+    artifact_id = _create(client, auth, [{"text": "2 + 2?", "answer": "4"}])
+    task = _draw(client, auth, artifact_id, 0, "2 + 2?")
+    [call] = db.scalars(select(AgentCall)).all()
+    assert json.loads(call.output or "") == {
+        "media_id": task["media"]["id"],
+        "kind": "image",
+    }
+    reference = task["reference"]["reference"]
+    assert json.loads(call.model_input)["reference"] == reference
+    assert "answer" not in json.loads(call.input)
+    events = {e.event: e.event_data or {} for e in telemetry_store.read()}
+    requested = events["step_media_requested"]
+    assert requested["reference_chosen"] is False
+    assert requested["reference_id"] == reference["id"]
+    assert events["artifact_updated"]["task_id"] == task["task_id"]
+    finished = events["step_media_finished"]
+    assert finished["media_id"] == task["media"]["id"]
+    assert finished["agent_call_id"] == str(call.id)
+
+
+def test_only_old_images_no_document_names_are_deleted(
+    client: TestClient, auth: dict[str, str], config: AppConfig, db: Session
+) -> None:
+    user = db.scalars(select(User)).one()
+    artifact_id = _create(client, auth, STEPS)
+    replaced = _draw(client, auth, artifact_id, 0, "Squats")["media"]["id"]
+    shown = _draw(client, auth, artifact_id, 0, "Squats")["media"]["id"]
+    data = image_bytes(MediaKind.IMAGE)
+    orphan = add_media(db, data, MediaKind.IMAGE, user.id)
+    nobodys = add_media(db, data, MediaKind.IMAGE, None)
+    days = config.step_media.unused.keep_days + 1
+    db.execute(sa_update(Media).values(created_at=utc_now() - timedelta(days=days)))
+    fresh = add_media(db, data, MediaKind.IMAGE, user.id)
+    db.commit()
+    delete_unused(db, config, user)
+    left = set(db.scalars(select(Media.id)))
+    # The replaced one can still come back with undo.
+    assert left == {replaced, shown, fresh}
+    assert not left & {orphan, nobodys}
+
+
+def test_an_image_of_the_wrong_kind_is_refused(client: TestClient, db: Session) -> None:
+    for data, kind in [
+        (image_bytes(MediaKind.VIDEO), MediaKind.IMAGE),
+        (image_bytes(MediaKind.IMAGE), MediaKind.VIDEO),
+        (image_bytes(MediaKind.IMAGE)[:20], MediaKind.IMAGE),
+    ]:
+        with pytest.raises(InvalidMediaError):
+            add_media(db, data, kind, None)
+    assert read_media(db, "m_nope") is None
+
+
+def test_integration_script(client: TestClient, config: AppConfig) -> None:
+    script = load_module(REPO_ROOT / "scripts" / "integration_tests" / "step_media.py")
+    script.run(client, config, interval=0.01)

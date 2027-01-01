@@ -1,0 +1,67 @@
+{
+  "description": "The default reference images: characters an agent draws a step's image or video with, when the user has none of their own or picks one of these. Each theme of configs/services/users.json has its own art style and colors, with a female and a male character. Images are offered in this order, those of the user's theme first. Files are in folder, a path in this repo.",
+  "folder": "assets/reference_images",
+  "content_type": "image/webp",
+  "images": [
+    {
+      "id": "black_female",
+      "theme": "black",
+      "name": "Black, woman",
+      "file": "black_female.webp"
+    },
+    {
+      "id": "black_male",
+      "theme": "black",
+      "name": "Black, man",
+      "file": "black_male.webp"
+    },
+    {
+      "id": "blue_female",
+      "theme": "blue",
+      "name": "Blue, woman",
+      "file": "blue_female.webp"
+    },
+    {
+      "id": "blue_male",
+      "theme": "blue",
+      "name": "Blue, man",
+      "file": "blue_male.webp"
+    },
+    {
+      "id": "cyan_female",
+      "theme": "cyan",
+      "name": "Cyan, woman",
+      "file": "cyan_female.webp"
+    },
+    {
+      "id": "cyan_male",
+      "theme": "cyan",
+      "name": "Cyan, man",
+      "file": "cyan_male.webp"
+    },
+    {
+      "id": "ocean_female",
+      "theme": "ocean",
+      "name": "Ocean, woman",
+      "file": "ocean_female.webp"
+    },
+    {
+      "id": "ocean_male",
+      "theme": "ocean",
+      "name": "Ocean, man",
+      "file": "ocean_male.webp"
+    },
+    {
+      "id": "cyberpunk_female",
+      "theme": "cyberpunk",
+      "name": "Cyberpunk, woman",
+      "file": "cyberpunk_female.webp"
+    },
+    {
+      "id": "cyberpunk_male",
+      "theme": "cyberpunk",
+      "name": "Cyberpunk, man",
+      "file": "cyberpunk_male.webp"
+    }
+  ]
+}

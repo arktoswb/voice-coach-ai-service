@@ -39,7 +39,7 @@ Fields, all always present:
   - `timed`: each step lasts `seconds`. "Squats, 45 seconds."
   - `counted`: each step is done `reps` times; the user says when it is done. "Jumping jacks, 30 reps."
   - `unmeasured`: each step is only its text, and the user moves on. "Left hand, yellow."
-- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A client can match the user's speech against it, so the agents write only the words the user is expected to say, such as "6", with no explanation and with numbers as digits; an artifact made by hand, or an older one, may hold more. A step without an answer has no `answer` field.
+- `steps`: 1 to 200 steps, in order. Each has `text` (one line, at most 300 characters), plus `seconds` (1 to 86400) for a timed artifact or `reps` (1 to 10000) for a counted one. A step never has the other amount. A step may also have an `answer` (one line, at most 300 characters): the coach says it at the end of the step, before the next one. That is after its seconds for a timed step, and when the user says done or next otherwise. Questions, quizzes and language drills use it: the text asks, the user answers aloud, the coach says the right answer. A client can match the user's speech against it, so the agents write only the words the user is expected to say, such as "6", with no explanation and with numbers as digits; an artifact made by hand, or an older one, may hold more. A step without an answer has no `answer` field. A step may also have `media`, an image or video an agent drew of it: `{"id": "m_...", "kind": "image"}`, with `kind` `image` or `video`. Show it from `GET /media/{id}`; see Images and videos of steps in `API_USER.md`. A step without one has no `media` field. Since API version 0.2.0.
 - `playlist`: how the player orders the steps.
   - `shuffle`: every step once, in a random order. Good for poses.
   - `random`: each next step picked at random, so one can come twice in a row. Good for Twister. Every step is as likely as any other, so a step listed twice comes up twice as often. When `random` is on, `shuffle` is stored off.
@@ -91,6 +91,12 @@ A step may be sent in either form:
 
 An object whose text ends in an amount is read the same way, unless the object gives `seconds` or `reps` itself.
 
+### Images when saving
+
+- Send a step's `media` back as it came to keep it, or on another step to move it. Only `id` is read.
+- Send `"media": null` to take it off.
+- A step sent without the `media` field, or as text, keeps the image of the step with the same text before. So a remake, or a client that does not know the field, takes no images off steps whose text stays the same. Changing a step's text without sending its `media` takes it off.
+
 ## Repairs
 
 The service fixes or drops what does not fit, instead of refusing the artifact, and answers with the list of what it did in `repairs`, one sentence per repair, for people. An empty list means nothing was changed. These are repaired:
@@ -104,6 +110,7 @@ The service fixes or drops what does not fit, instead of refusing the artifact, 
 - Text that is too long: cut to the limit. Line breaks and runs of spaces become one space. Periods and spaces at the end of a step's text are dropped, without a note.
 - Unknown fields of a step object: ignored.
 - An answer that is not text: ignored. An empty answer: no answer, without a note.
+- `media` that names no image of the user: dropped. `media` without an image id: ignored.
 - Steps or placeholders over their limit: the rest dropped.
 - Blank or repeated remake placeholders: dropped.
 - `shuffle` with `random`: `shuffle` turned off. No note.

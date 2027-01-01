@@ -21,6 +21,7 @@ from app.models import (
     Artifact,
     ContactMessage,
     FeatureRequest,
+    Media,
     SessionLog,
     User,
 )
@@ -32,9 +33,10 @@ from app.services.analytics_change_feed.recorder import (
 
 # What happens to a user's rows when the user is deleted, as the foreign keys to
 # users say: these go with the user, by ON DELETE CASCADE.
-DELETED_WITH_USER: tuple[type[Artifact] | type[SessionLog], ...] = (
+DELETED_WITH_USER: tuple[type[Artifact] | type[SessionLog] | type[Media], ...] = (
     Artifact,
     SessionLog,
+    Media,
 )
 # These stay, with no user, by ON DELETE SET NULL.
 KEPT_WITHOUT_USER: tuple[
@@ -140,7 +142,7 @@ def lock_existing(db: Session, user_id: int) -> bool:
 
 
 def delete(db: Session, config: AppConfig, user: User) -> None:
-    """Delete the user with their artifacts and Session Log. Their feature
+    """Delete the user with their artifacts, images and Session Log. Their feature
     requests, contact messages and agent calls stay, with no user."""
     # Locked, so no other request can add a row for the user between the reads
     # below and the delete: it would go without a change in the analytics feed.

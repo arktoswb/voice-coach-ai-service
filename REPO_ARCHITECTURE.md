@@ -29,7 +29,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
     - `server_events.json`. The closed list of server events, each with its own `event_data` fields. An event is added with the server code that emits it.
   - `providers/`
-    - `routes.json`. OpenAI models by effort: low, medium, high. Placeholders for other providers. No scores, no costs.
+    - `routes.json`. OpenAI models by effort: low, medium, high, and image routes for agents that draw: images by OpenAI, videos by the Gemini API. Placeholders for other providers. No scores, no costs.
     - `experiments.json`. A/B agent tests.
   - `agents/`. One config per agent. System prompt, settings, input construction rules, etc. A long prompt is a file next to it: `<agent>.system.md`, `<agent>.user.md`.
   - `services/`. Service-related configs. Most business logic is implemented by services.
@@ -39,9 +39,13 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `feedback.json`. Feature request and contact message limits, error answers.
     - `speech.json`. Text to speech: the longest text, how Google is called, the audio cache, error answers.
     - `artifact_tasks.json`. Tasks that create or remake an artifact with an agent: the longest user request (the box text, not the system prompt), how many artifacts the agent reads, parallel tasks, how long finished tasks are kept, how clients poll (sent to them in each task), log levels, error answers.
+    - `step_media.json`. Images and videos of steps: which reference images are offered, tasks and polling, how long unused images are kept, error answers.
   - `content/`. Example prompts for the use cases, placeholder suggestions, coach voices, etc. No default artifacts.
     - `coach_voices.json`. The coach voices a user can pick, with display names, and the default.
     - `example_prompts.json`. Example prompts for the create box, one per use case.
+    - `reference_images.json`. The default reference images agents draw steps from: a female and a male character per theme.
+- `assets/`. Files the service serves that are not configs.
+  - `reference_images/`. The images named in `configs/content/reference_images.json`.
 - `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
@@ -55,14 +59,14 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `reports/`
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent. An input can leave out fields the agent's spec gives defaults for: the artifact agents fill `context_artifacts` with none and `rules` from config.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
-  - `call_agent/`. Pick an agent, give its input, an experiment and a provider key, and read the logged control call and variant calls. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders. For the artifact agents, the user context is set apart from the input: none, a user's artifacts read from the DB as an artifact task reads them (the call can then be logged for that user), or a JSON list; the rules come from config unless overridden.
+  - `call_agent/`. Pick an agent, give its input, an experiment and a provider key, and read the logged control call and variant calls. For an agent that draws, pick the reference image and see the drawing. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders. For the artifact agents, the user context is set apart from the input: none, a user's artifacts read from the DB as an artifact task reads them (the call can then be logged for that user), or a JSON list; the rules come from config unless overridden.
 - `danger_zone/`
   - `DB_SQL_GUIDE.md`
   - `CURL_GUIDE.md`
 - `data/`. Local SQLite DB file. Gitignored, created on first run.
 - `app/`. Source code: boilerplate that implements the configs.
   - `main.py`. `create_app()` and the `serve` entry point.
-  - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
+  - `core/`. Config loader (`config.py`), API version check (`versioning.py`), shared dependencies (`deps.py`), answers to Range requests (`ranges.py`), error answers (`errors.py`), DB setup and migration runner (`database.py`).
   - `routers/`. Endpoints, one file per domain. Thin: parse, call a service, answer.
     - `schemas.py`. Request and response models shared by several routers. A model used by one router stays in its file.
   - `services/`. Business logic, one folder per domain, driven by `configs/services/` and `configs/agents/`.
@@ -70,9 +74,11 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `analytics_change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings, delete.
     - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
+    - `media/`. Images and videos agents drew, kept in the DB, and reading reference images (`store.py`). Putting a reference image on a video model's canvas and cutting the clip out of its video (`video.py`).
+    - `step_media/`. The reference images offered for a step (`references.py`) and the in-memory tasks that draw a step with an agent (`tasks.py`).
     - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log, entries of free text (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.
     - `speech/`. Text to speech: the Google call (`google.py`), the audio cache (`cache.py`), and the service that checks requests and uses both (`service.py`).
-    - `agents/`. The agent core (`core.py`), providers (`providers.py`), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
+    - `agents/`. The agent core (`core.py`), providers (`providers.py`, and `gemini.py` for videos), the registry (`registry.py`), agent calls made by hand from scripts and web tools (`manual_calls.py`) and one file per agent with its input and output models. An agent's file and its config in `configs/agents/` share its name.
   - `models/`. DB models, one file per domain. `__init__.py` imports them all, so the migrations see every table. `analytics_change.py` holds the analytics change feed's tables.
 - `migrations/`. Alembic migrations, starting from one clean initial migration in `versions/`. The app runs them to the latest at startup. Write a new one with `uv run alembic revision --autogenerate -m "..."`, then read and tidy it.
 - `tests/`. Unit and API tests (pytest), mirroring `app/`.

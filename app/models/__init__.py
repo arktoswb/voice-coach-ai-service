@@ -9,6 +9,7 @@ from app.models.analytics_change import (
 )
 from app.models.artifact import Artifact
 from app.models.feedback import ContactMessage, FeatureRequest
+from app.models.media import Media
 from app.models.session_log import SessionLog
 from app.models.user import User
 
@@ -22,6 +23,7 @@ __all__ = [
     "AnalyticsChangeOperation",
     "ContactMessage",
     "FeatureRequest",
+    "Media",
     "SessionLog",
     "User",
 ]

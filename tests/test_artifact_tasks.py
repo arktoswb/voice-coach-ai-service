@@ -639,9 +639,9 @@ def test_an_enabled_experiment_runs_its_variants(
         agent: [(c.variant, c.route) for c in calls if c.agent == agent]
         for agent in ("create_artifact", "remake_artifact")
     }
-    routes = config.providers.routes.by_effort
+    routes = config.providers.routes
     for agent, rows in by_agent.items():
-        control = routes[config.agents.root[agent].effort]
+        control = config.agents.root[agent].route_name(routes)
         assert rows == [("control", control), ("low_route", "openai_low")], agent
 
 

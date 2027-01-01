@@ -14,7 +14,7 @@ from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from string import Template
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -145,6 +145,7 @@ class Secrets(BaseSettings):
     )
 
     OPENAI_API_KEY: SecretStr | None = None
+    GEMINI_API_KEY: SecretStr | None = None
     GOOGLE_CLOUD_TTS_API_KEY: SecretStr | None = None
     ANALYTICS_API_KEY: SecretStr | None = None
 
@@ -202,6 +203,9 @@ class VersionCheckConfig(_Model):
     client_version_header: str
     service_api_version_header: str
     exempt_paths: list[str]
+    # Paths under these need no version either, such as images that a browser
+    # loads on its own.
+    exempt_path_prefixes: list[str]
     answers: VersionAnswers
 
 
@@ -602,6 +606,44 @@ class ArtifactTasksConfig(_Model):
     answers: ArtifactTaskAnswers
 
 
+class StepMediaReferences(_Model):
+    description: str
+    max_listed: int = Field(ge=1)
+
+
+class StepMediaUnused(_Model):
+    description: str
+    keep_days: float = Field(ge=0)
+
+
+class StepMediaServing(_Model):
+    description: str
+    cache_control: str
+
+
+class StepMediaAnswers(_Model):
+    not_found: ErrorAnswer
+    step_not_found: ErrorAnswer
+    reference_not_found: ErrorAnswer
+    task_not_found: ErrorAnswer
+    agent_failed: ErrorAnswer
+    step_changed: ErrorAnswer
+    task_crashed: ErrorAnswer
+
+
+class StepMediaConfig(_Model):
+    """configs/services/step_media.json"""
+
+    description: str
+    references: StepMediaReferences
+    running: ArtifactTaskRunning
+    finished: ArtifactTaskFinished
+    client_polling: ClientPolling
+    unused: StepMediaUnused
+    serving: StepMediaServing
+    answers: StepMediaAnswers
+
+
 class SessionLogAnswers(_Model):
     not_found: ErrorAnswer
     text_invalid: ErrorAnswer
@@ -765,6 +807,43 @@ class CoachVoicesConfig(_Model):
 # configs/providers/
 
 
+class ReferenceImage(_Model):
+    id: str = Field(pattern=r"^[a-z0-9_]+$")
+    theme: str
+    # Shown to people under the image.
+    name: str
+    file: str
+
+
+class ReferenceImagesConfig(_Model):
+    """configs/content/reference_images.json"""
+
+    description: str
+    folder: str
+    content_type: str
+    images: list[ReferenceImage] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        ids = [i.id for i in self.images]
+        if len(set(ids)) != len(ids):
+            raise ValueError("reference image ids must be unique")
+        missing = [i.file for i in self.images if not self.path(i).is_file()]
+        if missing:
+            raise ValueError(f"no such files in {self.folder}: {missing}")
+        return self
+
+    def path(self, image: ReferenceImage) -> Path:
+        return _resolve(self.folder) / image.file
+
+    def find(self, image_id: str) -> ReferenceImage | None:
+        return next((i for i in self.images if i.id == image_id), None)
+
+    def for_theme(self, theme: str) -> list[ReferenceImage]:
+        """Every image, those of the theme first, otherwise as listed."""
+        return sorted(self.images, key=lambda i: i.theme != theme)
+
+
 class Effort(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
@@ -775,6 +854,8 @@ class ProviderInfo(_Model):
     description: str
     implemented: bool
     api_key_secret: str | None
+    # Where calls go, for a provider called without its own client library.
+    url: str | None = None
 
 
 class Route(_Model):
@@ -826,6 +907,94 @@ class RouteSettingsOverrides(_Model):
     temperature: float | None = Field(default=None, ge=0)
 
 
+class MediaKind(StrEnum):
+    """What a step can show."""
+
+    IMAGE = "image"
+    VIDEO = "video"
+
+
+class MovementPace(StrEnum):
+    """How fast a step is done, which picks how much its clip is sped up."""
+
+    FAST = "fast"
+    STEADY = "steady"
+    CALM = "calm"
+
+
+class ImageRoute(_Model):
+    """A provider, a model and the settings sent with every call of an agent
+    that draws images. None of the settings has a default."""
+
+    provider: str
+    model: str
+    kind: Literal[MediaKind.IMAGE]
+    size: str = Field(pattern=r"^(auto|[1-9]\d*x[1-9]\d*)$")
+    quality: str
+    background: str
+    output_compression: int | None = Field(ge=0, le=100)
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"provider", "model"})
+
+
+class VideoRoute(_Model):
+    """The same for an agent that draws videos, with how its reference image
+    and its clip are made, by services/media/video.py."""
+
+    provider: str
+    model: str
+    kind: Literal[MediaKind.VIDEO]
+    resolution: str
+    aspect_ratio: str
+    # Limits on the length the agent's input asks for.
+    min_seconds: int = Field(ge=1)
+    max_seconds: int = Field(ge=1)
+    # The frame the reference image is put in: the size of the video's own.
+    canvas_width: int = Field(ge=16)
+    canvas_height: int = Field(ge=16)
+    # The size of the reference image and the room under it, as parts of the
+    # canvas height.
+    character_scale: float = Field(gt=0, le=1)
+    bottom_margin: float = Field(ge=0, lt=1)
+    # The side of the square clip in pixels, even for H.264, and its H.264
+    # quality: lower is better and larger.
+    clip_size: int = Field(ge=16, multiple_of=2)
+    clip_crf: int = Field(ge=0, le=51)
+    # How many times faster than drawn a clip plays.
+    clip_speed: dict[MovementPace, Annotated[float, Field(gt=0, le=4)]]
+    # The character standing still at the start and the end is cut, but for
+    # still_frames at each. Still is what moves less than still_motion, a part
+    # of the most that moves between two frames of the video.
+    still_motion: float = Field(ge=0, lt=1)
+    still_frames: int = Field(ge=0)
+    # How far a color may be from the background's, in its most different
+    # channel of 0 to 255, to become the one background color. Up to
+    # background_same it does, from background_other on it stays, and between
+    # them the two are mixed.
+    background_same: int = Field(ge=0, le=255)
+    background_other: int = Field(ge=0, le=255)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.min_seconds > self.max_seconds:
+            raise ValueError("min_seconds is more than max_seconds")
+        if set(self.clip_speed) != set(MovementPace):
+            raise ValueError("clip_speed needs a speed for each pace")
+        if self.background_same >= self.background_other:
+            raise ValueError("background_same must be less than background_other")
+        if self.canvas_width < self.canvas_height:
+            raise ValueError("the canvas must be at least as wide as high")
+        if self.character_scale + self.bottom_margin > 1:
+            raise ValueError("character_scale and bottom_margin exceed the canvas")
+        return self
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"provider", "model"})
+
+
 class CallSettings(_Model):
     """How the core makes one agent call: retries, timeouts and log levels."""
 
@@ -867,6 +1036,10 @@ class RoutesConfig(_Model):
     providers: dict[str, ProviderInfo]
     routes: dict[str, Route]
     by_effort: dict[Effort, str]
+    # For agents that draw, which name one in image_route.
+    image_routes: dict[
+        str, Annotated[ImageRoute | VideoRoute, Field(discriminator="kind")]
+    ]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -877,7 +1050,23 @@ class RoutesConfig(_Model):
             raise ValueError("by_effort needs a route for each effort")
         for route_name in self.by_effort.values():
             self.usable_route(route_name)
+        both = set(self.routes) & set(self.image_routes)
+        if both:
+            raise ValueError(f"routes and image_routes share names {sorted(both)}")
+        for name in self.image_routes:
+            self.usable_image_route(name)
         return self
+
+    def usable_image_route(self, name: str) -> ImageRoute | VideoRoute:
+        """The image route, or ValueError when it is unknown or its provider
+        is a placeholder or unknown."""
+        route = self.image_routes.get(name)
+        if route is None:
+            raise ValueError(f"unknown image route {name}")
+        provider = self.providers.get(route.provider)
+        if provider is None or not provider.implemented:
+            raise ValueError(f"image route {name}: unusable provider {route.provider}")
+        return route
 
     def usable_route(self, name: str) -> Route:
         """The route, or ValueError when it is unknown or a placeholder."""
@@ -967,7 +1156,10 @@ class ProvidersConfig(_Model):
             for variant in experiment.variants:
                 if variant.route is not None:
                     try:
-                        self.routes.usable_route(variant.route)
+                        if variant.route in self.routes.image_routes:
+                            self.routes.usable_image_route(variant.route)
+                        else:
+                            self.routes.usable_route(variant.route)
                     except ValueError as error:
                         raise ValueError(
                             f"experiment {experiment.id}, variant {variant.id}: {error}"
@@ -1021,11 +1213,27 @@ class AgentConfig(_Model):
     system prompt sends no instructions; the user prompt cannot be empty."""
 
     description: str
-    effort: Effort
+    # An agent that writes names an effort, which picks its route. One that
+    # draws names an image route instead.
+    effort: Effort | None = None
+    image_route: str | None = None
     system_prompt: PromptTemplate
     user_prompt: PromptTemplate = Field(min_length=1)
     prompt_variants: dict[str, PromptVariant]
     calls: CallSettingsOverrides
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.effort is None) == (self.image_route is None):
+            raise ValueError("an agent has either an effort or an image_route")
+        return self
+
+    def route_name(self, routes: RoutesConfig) -> str:
+        """The name of the agent's own route, in routes or image_routes."""
+        if self.image_route is not None:
+            return self.image_route
+        assert self.effort is not None  # _check
+        return routes.by_effort[self.effort]
 
 
 class AgentsConfig(RootModel[dict[str, AgentConfig]]):
@@ -1059,11 +1267,13 @@ class AppConfig(_Model):
     users: UsersConfig
     artifacts: ArtifactsConfig
     artifact_tasks: ArtifactTasksConfig
+    step_media: StepMediaConfig
     session_log: SessionLogConfig
     feedback: FeedbackConfig
     speech: SpeechConfig
     coach_voices: CoachVoicesConfig
     example_prompts: ExamplePromptsConfig
+    reference_images: ReferenceImagesConfig
     providers: ProvidersConfig
     agents: AgentsConfig
     secrets: Secrets
@@ -1081,13 +1291,25 @@ class AppConfig(_Model):
             secret = provider.api_key_secret
             if secret is not None and secret not in Secrets.model_fields:
                 raise ValueError(f"provider {name}: unknown secret {secret}")
+        themes = self.users.settings.themes
+        if {i.theme for i in self.reference_images.images} != set(themes):
+            raise ValueError(
+                "reference_images: needs images for exactly the themes of the "
+                f"users config, {themes}"
+            )
+        routes = self.providers.routes
+        for agent_name, agent_config in self.agents.root.items():
+            if agent_config.image_route is not None:
+                try:
+                    routes.usable_image_route(agent_config.image_route)
+                except ValueError as error:
+                    raise ValueError(f"agent {agent_name}: {error}") from error
         for experiment in self.providers.experiments.experiments:
             agent = self.agents.get(experiment.agent)
             if agent is None:
                 raise ValueError(
                     f"experiment {experiment.id}: unknown agent {experiment.agent}"
                 )
-            routes = self.providers.routes
             for variant in experiment.variants:
                 where = f"experiment {experiment.id}, variant {variant.id}"
                 prompt = variant.prompt_variant
@@ -1096,7 +1318,21 @@ class AppConfig(_Model):
                         f"{where}: agent {experiment.agent} has no prompt variant "
                         f"{prompt}"
                     )
-                route = routes.routes[variant.route or routes.by_effort[agent.effort]]
+                route_name = variant.route or agent.route_name(routes)
+                if agent.image_route is not None:
+                    own = routes.image_routes[agent.image_route]
+                    other = routes.image_routes.get(route_name)
+                    if other is None or other.kind is not own.kind:
+                        raise ValueError(f"{where}: needs an image route of its kind")
+                    if variant.settings.model_fields_set:
+                        raise ValueError(
+                            f"{where}: an image route takes no settings; name "
+                            "another image route"
+                        )
+                    continue
+                if route_name in routes.image_routes:
+                    raise ValueError(f"{where}: {route_name} is an image route")
+                route = routes.routes[route_name]
                 try:
                     route.with_settings(variant.settings)
                 except ValidationError as error:
@@ -1125,11 +1361,13 @@ CONFIG_FILES: dict[str, tuple[str, type[BaseModel]]] = {
     "users": ("services/users.json", UsersConfig),
     "artifacts": ("services/artifacts.json", ArtifactsConfig),
     "artifact_tasks": ("services/artifact_tasks.json", ArtifactTasksConfig),
+    "step_media": ("services/step_media.json", StepMediaConfig),
     "session_log": ("services/session_log.json", SessionLogConfig),
     "feedback": ("services/feedback.json", FeedbackConfig),
     "speech": ("services/speech.json", SpeechConfig),
     "coach_voices": ("content/coach_voices.json", CoachVoicesConfig),
     "example_prompts": ("content/example_prompts.json", ExamplePromptsConfig),
+    "reference_images": ("content/reference_images.json", ReferenceImagesConfig),
     "providers": ("providers/", ProvidersConfig),
     "agents": ("agents/", AgentsConfig),
 }

@@ -100,7 +100,7 @@
             "ai",
             "undo"
           ],
-          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change.",
+          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task or a step media task; undo is the user undoing a change.",
           "required": true
         },
         "step_count_before": {
@@ -115,7 +115,7 @@
         },
         "task_id": {
           "type": "string",
-          "description": "The remake task that wrote the change. Set when origin is ai.",
+          "description": "The remake or step media task that wrote the change. Set when origin is ai.",
           "required": false
         }
       }
@@ -305,6 +305,118 @@
         "new_artifact_id": {
           "type": "string",
           "description": "The new artifact, when the request no longer fit the remade one and the remake was saved as new.",
+          "required": false
+        }
+      }
+    },
+    {
+      "name": "step_media_requested",
+      "description": "The user asked AI to draw a step. A task starts. Not sent when one for the same step is already running.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A step media task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "The artifact the step is in.",
+          "required": true
+        },
+        "step_index": {
+          "type": "integer",
+          "description": "The step's position, from 0.",
+          "required": true
+        },
+        "kind": {
+          "type": "enum",
+          "values": [
+            "image",
+            "video"
+          ],
+          "description": "What the user asked for.",
+          "required": true
+        },
+        "reference_source": {
+          "type": "enum",
+          "values": [
+            "this_artifact",
+            "other_artifact",
+            "default"
+          ],
+          "description": "Where the reference image came from: a step of the same artifact, one of another artifact, or the default images.",
+          "required": true
+        },
+        "reference_id": {
+          "type": "string",
+          "description": "The reference's image id, or a default image's id.",
+          "required": true
+        },
+        "reference_chosen": {
+          "type": "boolean",
+          "description": "Whether the client named the reference. False when the service took the first one it offers.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "step_media_finished",
+      "description": "A step media task ended. On success, the image is on the step.",
+      "requires_user": true,
+      "fields": {
+        "task_id": {
+          "type": "string",
+          "description": "A step media task's id.",
+          "required": true
+        },
+        "artifact_id": {
+          "type": "string",
+          "description": "The artifact the step is in.",
+          "required": true
+        },
+        "kind": {
+          "type": "enum",
+          "values": [
+            "image",
+            "video"
+          ],
+          "description": "What the user asked for.",
+          "required": true
+        },
+        "task_status": {
+          "type": "enum",
+          "values": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "How the task ended.",
+          "required": true
+        },
+        "duration_ms": {
+          "type": "integer",
+          "description": "Duration in milliseconds.",
+          "required": true
+        },
+        "media_id": {
+          "type": "string",
+          "description": "The image drawn. Set when the agent drew one, even if the step had changed meanwhile.",
+          "required": false
+        },
+        "agent_call_id": {
+          "type": "string",
+          "description": "The agent_calls row of the agent call. Set when the agent was called.",
+          "required": false
+        },
+        "error_code": {
+          "type": "string",
+          "description": "A short machine-readable error code.",
+          "required": false
+        },
+        "error_message": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "A human-readable error message.",
           "required": false
         }
       }

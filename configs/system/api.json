@@ -4,6 +4,7 @@
     "client_version_header": "X-Client-Version",
     "service_api_version_header": "X-Service-API-Version",
     "exempt_paths": ["/health", "/docs", "/redoc", "/openapi.json"],
+    "exempt_path_prefixes": ["/media/", "/reference-images/"],
     "answers": {
       "missing": {
         "status": 400,

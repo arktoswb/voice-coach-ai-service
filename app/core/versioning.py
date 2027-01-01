@@ -51,7 +51,9 @@ class VersionCheckMiddleware(BaseHTTPMiddleware):
             self.check.client_version_header
         )
         exempt = (
-            request.method == "OPTIONS" or request.url.path in self.check.exempt_paths
+            request.method == "OPTIONS"
+            or request.url.path in self.check.exempt_paths
+            or request.url.path.startswith(tuple(self.check.exempt_path_prefixes))
         )
         answer = (
             None

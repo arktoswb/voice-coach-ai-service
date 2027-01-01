@@ -1,0 +1,15 @@
+{
+  "description": "Animates one step of an artifact as a short looping video, with the character and style of a reference image. When the input leaves out movement, seconds or pace, describe_step_movement is called first to write them.",
+  "image_route": "gemini_video_omni",
+  "system_prompt": {
+    "$file": "generate_step_video.system.md"
+  },
+  "user_prompt": {
+    "$file": "generate_step_video.user.md"
+  },
+  "prompt_variants": {},
+  "calls": {
+    "max_retries": 1,
+    "timeout_per_retry_seconds": 150
+  }
+}

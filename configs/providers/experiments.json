@@ -2,7 +2,7 @@
   "description": "A/B tests of agents. Every call of an agent with an enabled experiment runs the control, the agent as configured, and the caller gets its answer. Then each variant runs on the same input, only to be logged for comparison: the agent call log links each variant call to its control call.",
   "rules": [
     "agent names a config in configs/agents/. At most one enabled experiment per agent.",
-    "A variant names a route from routes.json, settings that change the route's settings (use_default_effort, reasoning_effort, max_output_tokens, temperature), a prompt_variant from the agent's config, or any of them. Settings change the variant's route, or the control's when the variant names none. A variant that changes nothing is refused. The id control is reserved for the control call.",
+    "A variant names a route from routes.json, settings that change the route's settings (use_default_effort, reasoning_effort, max_output_tokens, temperature), a prompt_variant from the agent's config, or any of them. Settings change the variant's route, or the control's when the variant names none. A variant that changes nothing is refused. The id control is reserved for the control call. An agent that draws can change only the prompt_variant and the route, to another image route of the same kind.",
     "Variants run after the control has finished, one at a time, so they do not compete with it for the provider's rate limits.",
     "Every variant multiplies the cost of each call of the agent. Disable an experiment once it has enough calls.",
     "Ids are never reused: a changed test gets a new id, so its logs do not mix with the old one."
@@ -70,6 +70,21 @@
             "use_default_effort": false,
             "reasoning_effort": "low"
           },
+          "prompt_variant": null
+        }
+      ]
+    },
+    {
+      "id": "generate_step_image_sunburst",
+      "description": "Example: is a step's image better from the more detailed Sunburst model than from the fast Flare.",
+      "agent": "generate_step_image",
+      "enabled": false,
+      "variants": [
+        {
+          "id": "sunburst",
+          "description": "The Sunburst model.",
+          "route": "openai_image_sunburst",
+          "settings": {},
           "prompt_variant": null
         }
       ]
