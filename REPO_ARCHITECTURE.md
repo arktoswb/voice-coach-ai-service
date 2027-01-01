@@ -45,7 +45,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `example_prompts.json`. Example prompts for the create box, one per use case.
     - `reference_images.json`. The default reference images agents draw steps from: a female and a male character per theme.
 - `assets/`. Files the service serves that are not configs.
-  - `reference_images/`. The images named in `configs/content/reference_images.json`.
+  - `reference_images/`. The images named in `configs/content/reference_images.json`, drawn with `scripts/create_content/reference_images.py`.
 - `integration_docs/`. Docs shared between repos. Owned by this service. Updated with every change that touches them.
   - `API_USER.md`. Endpoints for clients, with input and output examples.
   - `API_ANALYTICS.md`. Change-feed endpoints for analytics.
@@ -57,6 +57,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
   - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy. `telemetry_file_to_db.py` moves events from the old JSON Lines file into the DB.
   - `reports/`
+  - `create_content/`. Make content the service ships with. `reference_images.py` draws default reference images with AI, from the prompts in `reference_images.json` next to it, into `data/` to look at first.
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent. An input can leave out fields the agent's spec gives defaults for: the artifact agents fill `context_artifacts` with none and `rules` from config.
 - `web_tools/`. Small web pages for tasks where console output is not enough, such as running scripts. Each runs its own small server, apart from the service, on the host and port in `configs/system/web_tools.json`.
   - `call_agent/`. Pick an agent, give its input, an experiment and a provider key, and read the logged control call and variant calls. For an agent that draws, pick the reference image and see the drawing. The input can start from an example: the agent's file in `scripts/call_agent/examples/`, or that input with a create box example prompt from `configs/content/example_prompts.json`, or for a remake one of the artifact's remake placeholders. For the artifact agents, the user context is set apart from the input: none, a user's artifacts read from the DB as an artifact task reads them (the call can then be logged for that user), or a JSON list; the rules come from config unless overridden.

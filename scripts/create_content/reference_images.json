@@ -1,0 +1,85 @@
+{
+  "description": "How reference_images.py draws the default reference images, in two steps: character_prompt draws a new character from text, and outfit_prompt draws it again in its outfit, from the picture of the first step. ${person} and ${outfit} come from the image, ${background} and ${style} from its theme. Image ids and themes are those of configs/content/reference_images.json.",
+  "model": "gpt-image-2.6-sunburst",
+  "size": "1024x1024",
+  "quality": "high",
+  "output_compression": 90,
+  "timeout_seconds": 150,
+  "max_parallel": 5,
+  "character_prompt": "Character reference for a voice-coaching app that shows exercise and activity steps. One ${person}, adult, full body head to feet, standing relaxed in a three-quarter view, arms slightly away from the body so the silhouette is clear, friendly calm face with simple features. Modest sportswear. Original character: resembles no real person and no existing app, brand or cartoon. Centered, fills about 85% of the height, feet visible. Small simple shadow under the feet. One plain flat background of exactly ${background}, no scenery, no gradient, no frame, no text, no logos.\nStyle: ${style}",
+  "outfit_prompt": "Redraw this character in a new outfit. Keep the same person, face, hair, skin tone, art style, flat background color, camera and relaxed standing pose, full body, feet visible.\nNew outfit: ${outfit}. Close-fitting athletic wear as worn at a gym or a track meet, nothing baggy or loose, so the joints and the line of the arms, legs and torso are easy to see in an exercise guide.\nThe character is clearly an adult in their late twenties, with adult proportions and a natural athletic build. Neutral, friendly, sporty look, as in a fitness instruction app; not posed or sexualized. Plain background with no glow, gradient or texture. No text, no logos.",
+  "themes": {
+    "black": {
+      "background": "#2b1f2b",
+      "style": "bold modern flat vector illustration built from large smooth geometric shapes, no outlines, two-tone cel shading, crisp edges; clothes in hot pink #ec407a and off-white, with charcoal details"
+    },
+    "blue": {
+      "background": "#393b54",
+      "style": "warm cut-paper collage illustration: layered paper shapes with soft drop shadows and slight paper grain, rounded friendly proportions; clothes in burnt orange #e8622a and cream, with navy details"
+    },
+    "cyan": {
+      "background": "#484044",
+      "style": "retro 16-bit pixel art with clean large visible square pixels and a small limited palette, like a terminal-era game character, no anti-aliasing; clothes in pastel pink #fcc4e3 and pale cyan #c0e3fb"
+    },
+    "ocean": {
+      "background": "#003a69",
+      "style": "soft matte 3D clay render with smooth rounded simplified forms and gentle studio light; clothes in bright aqua #00bfff and white"
+    },
+    "cyberpunk": {
+      "background": "#254423",
+      "style": "angular neon line-art illustration: dark faceted body shapes with glowing crisp green #6dea4b contour lines, techwear sports outfit with a few light green panels, face clearly lit and readable"
+    }
+  },
+  "images": {
+    "black_female": {
+      "theme": "black",
+      "person": "woman with a short wavy dark bob, medium brown skin, long-sleeve top and loose joggers",
+      "outfit": "hot pink #ec407a racerback sports crop top, off-white fitted mid-thigh training shorts with a charcoal side stripe, off-white trainers"
+    },
+    "black_male": {
+      "theme": "black",
+      "person": "man with a short fade haircut and trimmed beard, dark skin, t-shirt and joggers",
+      "outfit": "hot pink #ec407a fitted sleeveless tank, off-white fitted above-the-knee training shorts with a charcoal side stripe, pink trainers"
+    },
+    "blue_female": {
+      "theme": "blue",
+      "person": "woman with a long red braid and freckles, light skin, t-shirt and knee-length shorts over leggings",
+      "outfit": "burnt orange #e8622a sports crop top with cream trim, navy fitted mid-thigh running shorts, bare legs, orange trainers"
+    },
+    "blue_male": {
+      "theme": "blue",
+      "person": "man with tousled brown hair, light skin and round glasses, t-shirt and shorts",
+      "outfit": "burnt orange #e8622a fitted sleeveless running vest with cream trim, navy fitted above-the-knee running shorts, short socks, navy trainers"
+    },
+    "cyan_female": {
+      "theme": "cyan",
+      "person": "woman with black hair in two buns, East Asian, oversized t-shirt and joggers",
+      "outfit": "pastel pink #fcc4e3 sports crop top, pale cyan #c0e3fb fitted mid-thigh shorts, bare legs, pink trainers; taller adult proportions, about seven heads tall"
+    },
+    "cyan_male": {
+      "theme": "cyan",
+      "person": "man with spiky blond hair and a headband, light skin, t-shirt and track pants",
+      "outfit": "pastel pink #fcc4e3 fitted sleeveless tank, pale cyan #c0e3fb fitted above-the-knee shorts, headband, pink trainers; taller adult proportions, about seven heads tall"
+    },
+    "ocean_female": {
+      "theme": "ocean",
+      "person": "woman with natural curly black hair, dark skin, tank top and full-length leggings",
+      "outfit": "bright aqua #00bfff sports crop top, white fitted mid-thigh training shorts, bare legs, white trainers"
+    },
+    "ocean_male": {
+      "theme": "ocean",
+      "person": "man with short straight black hair, South Asian, short-sleeve top and shorts",
+      "outfit": "bright aqua #00bfff fitted sleeveless tank with white side panels, white fitted above-the-knee shorts, white trainers"
+    },
+    "cyberpunk_female": {
+      "theme": "cyberpunk",
+      "person": "woman with an asymmetric silver undercut, tan skin, sleeveless hooded top and cargo leggings",
+      "outfit": "black sleeveless techwear sports crop top and black fitted mid-thigh shorts, both with glowing green #6dea4b seams, wristbands, black and green trainers"
+    },
+    "cyberpunk_male": {
+      "theme": "cyberpunk",
+      "person": "man with a short black mohawk, East Asian, sleeveless jacket and tapered cargo pants",
+      "outfit": "black fitted sleeveless techwear top and black fitted above-the-knee shorts, both with glowing green #6dea4b seams, wristbands, black and green trainers"
+    }
+  }
+}
