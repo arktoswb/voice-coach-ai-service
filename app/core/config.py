@@ -343,6 +343,8 @@ class TelemetryFieldType(StrEnum):
     INTEGER = "integer"
     BOOLEAN = "boolean"
     ENUM = "enum"
+    # A JSON object, whose shape the description tells.
+    OBJECT = "object"
 
 
 class TelemetryField(_Model):

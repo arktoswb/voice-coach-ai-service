@@ -255,7 +255,9 @@ An artifact's content was changed by hand, by a remake or by undo: changed and c
   - `title` (string, at most 1000 characters). The artifact's title, after the change. Required.
   - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change. Required.
   - `changed` (string). The parts changed, separated by commas: title, description, step_kind, playlist, steps_moved, steps_edited, steps_added, steps_removed, remake_placeholders. Required.
-  - `changes` (string, at most 2000 characters). What changed, for people to read, such as: moved step 3 "Plank" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are. Required.
+  - `changes` (string, at most 2000 characters). What changed, for people to read, such as: moved step 3 "Plank" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are. Not for code to read: content_before and content_after hold the change itself. Required.
+  - `content_before` (object). The document's fields that changed, each whole and as before the change, in the format of COACH_ARTIFACT_SCHEMA.md: some of title, description, step_kind, steps, playlist and remake_placeholders. Laid over the document after the change, they give the one before. Required.
+  - `content_after` (object). The same fields as after the change. Laid over the document before the change, they give the one after, so a replay can show each change without comparing steps. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
   - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
   - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake or an image an agent drew. Set when origin is undo. Optional.
@@ -362,6 +364,7 @@ A step media task ended. On success, the image is on the step; no artifact_updat
   - `task_status` (enum: `succeeded`, `failed`). How the task ended. Required.
   - `duration_ms` (integer). Duration in milliseconds. Required.
   - `media_id` (string). The image drawn. Set when the agent drew one, even if the step had changed meanwhile. Optional.
+  - `step_index` (integer). The step the image was put on, from 0: it may have moved since it was asked for. With media_id and kind, it is the step's new media. Set when the task succeeded. Optional.
   - `agent_call_id` (string). The agent_calls row of the agent call. Set when the agent was called. Optional.
   - `error_code` (string). A short machine-readable error code. Optional.
   - `error_message` (string, at most 1000 characters). A human-readable error message. Optional.

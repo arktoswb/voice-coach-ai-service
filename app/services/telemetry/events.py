@@ -101,6 +101,9 @@ def _check_value(
         case TelemetryFieldType.BOOLEAN:
             if not isinstance(value, bool):
                 return f"{where} must be true or false"
+        case TelemetryFieldType.OBJECT:
+            if not isinstance(value, dict):
+                return f"{where} must be an object"
         case TelemetryFieldType.ENUM:
             if value not in (field.values or []):
                 return f"{where} must be one of {field.values}"

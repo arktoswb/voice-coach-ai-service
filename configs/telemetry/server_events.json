@@ -123,7 +123,17 @@
         "changes": {
           "type": "string",
           "max_length": 2000,
-          "description": "What changed, for people to read, such as: moved step 3 \"Plank\" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are.",
+          "description": "What changed, for people to read, such as: moved step 3 \"Plank\" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are. Not for code to read: content_before and content_after hold the change itself.",
+          "required": true
+        },
+        "content_before": {
+          "type": "object",
+          "description": "The document's fields that changed, each whole and as before the change, in the format of COACH_ARTIFACT_SCHEMA.md: some of title, description, step_kind, steps, playlist and remake_placeholders. Laid over the document after the change, they give the one before.",
+          "required": true
+        },
+        "content_after": {
+          "type": "object",
+          "description": "The same fields as after the change. Laid over the document before the change, they give the one after, so a replay can show each change without comparing steps.",
           "required": true
         },
         "step_count_before": {
@@ -474,6 +484,11 @@
         "media_id": {
           "type": "string",
           "description": "The image drawn. Set when the agent drew one, even if the step had changed meanwhile.",
+          "required": false
+        },
+        "step_index": {
+          "type": "integer",
+          "description": "The step the image was put on, from 0: it may have moved since it was asked for. With media_id and kind, it is the step's new media. Set when the task succeeded.",
           "required": false
         },
         "agent_call_id": {

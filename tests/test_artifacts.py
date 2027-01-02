@@ -280,10 +280,11 @@ def test_events(
     client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
 ) -> None:
     auth = _register(client, headers, "Anna")
-    artifact_id = _create(client, auth)["id"]
+    created = _create(client, auth)
+    artifact_id, before = created["id"], created["document"]
     url = f"/artifacts/{artifact_id}"
     changed = {**YOGA, "steps": ["Mountain pose. 1 minute"]}
-    client.put(url, json=changed, headers=auth)
+    after = client.put(url, json=changed, headers=auth).json()["artifact"]["document"]
     client.put(url, json=changed, headers=auth)  # no change, no event
     client.put(f"{url}/ai-access", json={"ai_can_read": False}, headers=auth)
     client.put(f"{url}/ai-access", json={"ai_can_read": False}, headers=auth)
@@ -307,6 +308,8 @@ def test_events(
                 "origin": "manual",
                 "changed": records[1].event_data["changed"],
                 "changes": records[1].event_data["changes"],
+                "content_before": {"steps": before["steps"]},
+                "content_after": {"steps": after["steps"]},
                 "step_count_before": 2,
                 "step_count_after": 1,
             },

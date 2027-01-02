@@ -548,6 +548,7 @@ def test_the_call_log_names_the_image_and_events_are_sent(
     assert "artifact_updated" not in events
     finished = events["step_media_finished"]
     assert finished["media_id"] == task["media"]["id"]
+    assert finished["step_index"] == task["saved_step_index"]
     assert finished["agent_call_id"] == str(call.id)
 
 

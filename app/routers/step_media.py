@@ -182,6 +182,8 @@ def _on_finish(request: Request) -> OnFinish:
         }
         if task.media is not None:
             event_data["media_id"] = task.media.id
+        if status is TaskStatus.SUCCEEDED and task.saved_step_index is not None:
+            event_data["step_index"] = task.saved_step_index
         if task.agent_call_id is not None:
             event_data["agent_call_id"] = str(task.agent_call_id)
         if task.error is not None:

@@ -5,7 +5,11 @@ from typing import Any
 import pytest
 
 from app.core.config import AppConfig, ArtifactChangeSummary
-from app.services.artifacts.changes import Changes, describe_changes
+from app.services.artifacts.changes import (
+    Changes,
+    changed_content,
+    describe_changes,
+)
 from app.services.artifacts.document import ArtifactContent, build_document
 
 STEPS = ["Squats", "Plank", "Lunges", "Jumps", "Stretch"]
@@ -119,6 +123,33 @@ def test_changes(
     text: str,
 ) -> None:
     assert _describe(config, summary, before, after) == Changes(parts, text)
+
+
+@pytest.mark.parametrize(
+    ("change", "fields"),
+    [
+        ({"steps": ["Jumps", "Squats"]}, {"steps"}),
+        ({"playlist": {"repeat": True}}, {"playlist"}),
+        (
+            {"title": "Abs", "steps": ["Plank. 30 seconds"]},
+            {"title", "step_kind", "steps"},
+        ),
+    ],
+)
+def test_changed_content_redoes_and_undoes_the_change(
+    config: AppConfig, change: dict[str, Any], fields: set[str]
+) -> None:
+    content = {"title": "Workout", "steps": STEPS}
+    before, after = (
+        build_document(
+            config.artifacts, ArtifactContent.model_validate(c), True
+        ).document
+        for c in (content, {**content, **change})
+    )
+    old, new = changed_content(before, after)
+    assert set(old) == set(new) == fields
+    assert {**before.public(), **new} == after.public()
+    assert {**after.public(), **old} == before.public()
 
 
 def test_long_summaries_are_cut(

@@ -1,19 +1,26 @@
-"""What a change did to an artifact's content, for telemetry: which parts
-changed, and a short text that says how.
+"""What a change did to an artifact's content, for telemetry: the parts that
+changed as they were and as they are, for replay, and a short text that says
+how, for people.
 
-Steps have no ids, so they are compared by content. A step that is the same but
-for its place was moved. One that kept its text, or that took the place of
-another, was edited. The rest were added or removed. Positions in the text
-count from 1, as users see them.
+For the text, steps are compared by content, as they have no ids. A step that is
+the same but for its place was moved. One that kept its text, or that took the
+place of another, was edited. The rest were added or removed. Positions in the
+text count from 1, as users see them.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from os.path import commonprefix
+from typing import Any
 
 from app.core.config import ArtifactChangeSummary
-from app.services.artifacts.document import ArtifactDocument, Playlist, Step
+from app.services.artifacts.document import (
+    ArtifactContent,
+    ArtifactDocument,
+    Playlist,
+    Step,
+)
 
 
 @dataclass(frozen=True)
@@ -149,6 +156,22 @@ def _switches(before: Playlist, after: Playlist) -> list[str]:
         for name in Playlist.model_fields
         if getattr(before, name) != getattr(after, name)
     ]
+
+
+def changed_content(
+    before: ArtifactDocument, after: ArtifactDocument
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The content fields that differ, each whole, before and after the change,
+    in the document's format. Laid over the document, they undo or redo it."""
+    fields = {f for f in ArtifactContent.model_fields if _differ(f, before, after)}
+    return (
+        before.model_dump(mode="json", include=fields, exclude_none=True),
+        after.model_dump(mode="json", include=fields, exclude_none=True),
+    )
+
+
+def _differ(field: str, before: ArtifactDocument, after: ArtifactDocument) -> bool:
+    return bool(getattr(before, field) != getattr(after, field))
 
 
 def describe_changes(
