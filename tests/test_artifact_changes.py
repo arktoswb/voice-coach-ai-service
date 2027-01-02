@@ -72,6 +72,18 @@ def _describe(
             ["steps_edited"],
             'step 1 "Plank": seconds 30 to 45',
         ),
+        (  # Edited and moved in one save.
+            {"steps": ["Squats. 30 seconds", "Plank. 1 minute", "Rest. 1 minute"]},
+            {"steps": ["Plank. 1 minute", "Rest. 1 minute", "Squats. 45 seconds"]},
+            ["steps_edited"],
+            'step 1 "Squats", now step 3: seconds 30 to 45',
+        ),
+        (  # Only shifted by a step added before it.
+            {"steps": ["Plank. 1 minute", "Squats. 30 seconds"]},
+            {"steps": ["Rest. 1 minute", "Plank. 1 minute", "Squats. 45 seconds"]},
+            ["steps_edited", "steps_added"],
+            'step 2 "Squats", now step 3: seconds 30 to 45; added step 1 "Rest"',
+        ),
         (
             {"steps": [{"text": "2 + 2?"}]},
             {"steps": [{"text": "2 + 2?", "answer": "4"}]},

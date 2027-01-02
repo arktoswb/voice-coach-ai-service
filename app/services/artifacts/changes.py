@@ -164,6 +164,14 @@ def describe_changes(
     def named(steps: list[Step], index: int) -> str:
         return f"step {index + 1} {writer.quote(steps[index].text)}"
 
+    def edited(old: int, new: int) -> str:
+        # A changed text is quoted in the edits, so not here too.
+        same_text = before.steps[old].text == after.steps[new].text
+        name = named(before.steps, old) if same_text else f"step {old + 1}"
+        # Only where it is now: the user may have moved it, or steps added or
+        # removed before it may have shifted it.
+        return name if old == new else f"{name}, now step {new + 1}"
+
     pairs = _pair_steps(before.steps, after.steps)
     writer.add(
         "steps_moved",
@@ -172,13 +180,7 @@ def describe_changes(
     writer.add(
         "steps_edited",
         [
-            # A changed text is quoted in the edits, so not here too.
-            (
-                f"{named(before.steps, i)}: "
-                if before.steps[i].text == after.steps[j].text
-                else f"step {i + 1}: "
-            )
-            + _step_edits(writer, before.steps[i], after.steps[j])
+            f"{edited(i, j)}: {_step_edits(writer, before.steps[i], after.steps[j])}"
             for i, j in pairs.edited
         ],
     )
