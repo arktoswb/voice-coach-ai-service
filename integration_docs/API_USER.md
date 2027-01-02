@@ -448,7 +448,7 @@ Errors: as for create, and:
 - `404`, code `artifact_not_found`.
 - `409`, code `artifact_write_conflict`: the artifact changed twice while this request was saved. Load it again and retry. A change saved at the same moment as another, such as an edit and an AI permission change from two tabs, never undoes the other: the service retries once against the newer document first.
 
-Emits `artifact_updated` when the document changed.
+Emits `artifact_updated` when the document changed, saying what changed.
 
 ### DELETE /artifacts/{id}
 
@@ -699,7 +699,7 @@ Errors:
 - `404`, code `artifact_nothing_to_undo`: the artifact has no change left to undo.
 - `409`, code `artifact_write_conflict`, as for `PUT /artifacts/{id}`.
 
-Emits `change_undone`, then `artifact_updated` with origin `undo`, or `artifact_deleted`.
+Emits `artifact_updated`, or `artifact_deleted` when undo deleted the artifact, with origin `undo`.
 
 ## Images and videos of steps
 
@@ -810,7 +810,7 @@ The task. Needs login.
 
 An image usually takes about 10 seconds and a video about 30. Tasks live in memory: after a restart, polling answers `404`, code `step_media_task_not_found`.
 
-Emits `step_media_requested` and `step_media_finished`, and `artifact_updated` with origin `ai` when the image is saved.
+Emits `step_media_requested` and `step_media_finished`.
 
 ### GET /media/{id}, GET /media/{id}/still, GET /reference-images/{id}
 
@@ -948,7 +948,7 @@ Errors:
 - `503`, code `speech_unavailable`: the service has no text to speech key. Asking again will not help.
 - `502`, code `speech_provider_failed`: the provider did not answer. Try again.
 
-Emits `speech_served` when it answers with audio.
+Emits `speech_generated` when the provider made the audio, not when it came from the cache.
 
 ## Feature requests and contact messages
 

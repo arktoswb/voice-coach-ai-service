@@ -155,6 +155,7 @@ def _on_start(request: Request) -> OnStart:
                 "task_id": task.id,
                 "artifact_id": str(task.artifact_id),
                 "step_index": task.step_index,
+                "step_text": task.step_text,
                 "kind": task.kind.value,
                 "reference_source": task.reference.source.value,
                 "reference_id": task.reference.reference.id,
@@ -166,24 +167,12 @@ def _on_start(request: Request) -> OnStart:
 
 
 def _on_finish(request: Request) -> OnFinish:
-    """Emits the events of a finished task. They take their envelope from the
-    request that started it."""
+    """Emits the event of a finished task, which takes its envelope from the
+    request that started it. It says an image was saved, so no artifact_updated
+    repeats it."""
 
     def finished(task: StepMediaTask, status: TaskStatus, saved: Saved | None) -> None:
         user_id = str(task.user_id)
-        if saved is not None and saved.before is not None:
-            emit(
-                request,
-                "artifact_updated",
-                user_id=user_id,
-                event_data={
-                    "artifact_id": str(task.artifact_id),
-                    "origin": "ai",
-                    "step_count_before": len(saved.before.steps),
-                    "step_count_after": len(saved.document.steps),
-                    "task_id": task.id,
-                },
-            )
         event_data: dict[str, Any] = {
             "task_id": task.id,
             "artifact_id": str(task.artifact_id),

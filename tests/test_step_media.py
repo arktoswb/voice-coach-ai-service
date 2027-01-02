@@ -543,7 +543,9 @@ def test_the_call_log_names_the_image_and_events_are_sent(
     requested = events["step_media_requested"]
     assert requested["reference_chosen"] is False
     assert requested["reference_id"] == reference["id"]
-    assert events["artifact_updated"]["task_id"] == task["task_id"]
+    assert requested["step_text"] == "2 + 2?"
+    # step_media_finished tells it.
+    assert "artifact_updated" not in events
     finished = events["step_media_finished"]
     assert finished["media_id"] == task["media"]["id"]
     assert finished["agent_call_id"] == str(call.id)

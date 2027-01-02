@@ -240,29 +240,38 @@ An artifact was saved for the first time.
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
+  - `title` (string, at most 1000 characters). The artifact's title, so the event reads well after the artifact is renamed or deleted. Required.
   - `origin` (enum: `manual`, `ai`). Who wrote the change: manual is the user, by hand; ai is an agent, in a create or remake task. Required.
   - `step_count` (integer). Number of steps in the artifact. Required.
   - `task_id` (string). The create or remake task that wrote the change. Set when origin is ai. Optional.
 
 ### `artifact_updated`
 
-An artifact's content was changed. Not sent when a save changes nothing.
+An artifact's content was changed by hand, by a remake or by undo: changed and changes say how. Not sent when a save changes nothing, nor for an image a step media task put on a step, which step_media_finished tells.
 
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
-  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task or a step media task; undo is the user undoing a change. Required.
+  - `title` (string, at most 1000 characters). The artifact's title, after the change. Required.
+  - `origin` (enum: `manual`, `ai`, `undo`). Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change. Required.
+  - `changed` (string). The parts changed, separated by commas: title, description, step_kind, playlist, steps_moved, steps_edited, steps_added, steps_removed, remake_placeholders. Required.
+  - `changes` (string, at most 2000 characters). What changed, for people to read, such as: moved step 3 "Plank" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are. Required.
   - `step_count_before` (integer). Number of steps in the artifact, before the change. Required.
   - `step_count_after` (integer). Number of steps in the artifact, after the change. Required.
-  - `task_id` (string). The remake or step media task that wrote the change. Set when origin is ai. Optional.
+  - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake or an image an agent drew. Set when origin is undo. Optional.
+  - `task_id` (string). The remake task that wrote the change, when origin is ai. When origin is undo, the remake or step media task whose change was undone. Optional.
 
 ### `artifact_deleted`
 
-The user deleted an artifact.
+An artifact was deleted: by the user, or by undoing the remake that saved it as new.
 
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
+  - `title` (string, at most 1000 characters). The artifact's title, so the event reads well after the artifact is renamed or deleted. Required.
+  - `origin` (enum: `manual`, `undo`). manual: the user deleted it. undo: the user undid the remake that saved it as new. Required.
+  - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake or an image an agent drew. Set when origin is undo. Optional.
+  - `task_id` (string). The remake task whose change was undone. Set when origin is undo. Optional.
 
 ### `artifact_ai_access_changed`
 
@@ -271,6 +280,7 @@ The user turned the AI permission of an artifact on or off. ai_can_read is the n
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
+  - `title` (string, at most 1000 characters). The artifact's title, so the event reads well after the artifact is renamed or deleted. Required.
   - `ai_can_read` (boolean). Whether AI may read the artifact when it creates or remakes another one. On a change, the new value. Required.
 
 ### `create_requested`
@@ -334,6 +344,7 @@ The user asked AI to draw a step. A task starts. Not sent when one for the same 
   - `task_id` (string). A step media task's id. Required.
   - `artifact_id` (string). The artifact the step is in. Required.
   - `step_index` (integer). The step's position, from 0. Required.
+  - `step_text` (string, at most 1000 characters). The step's text. Required.
   - `kind` (enum: `image`, `video`). What the user asked for. Required.
   - `reference_source` (enum: `this_artifact`, `other_artifact`, `default`). Where the reference image came from: a step of the same artifact, one of another artifact, or the default images. Required.
   - `reference_id` (string). The reference's image id, or a default image's id. Required.
@@ -341,7 +352,7 @@ The user asked AI to draw a step. A task starts. Not sent when one for the same 
 
 ### `step_media_finished`
 
-A step media task ended. On success, the image is on the step.
+A step media task ended. On success, the image is on the step; no artifact_updated is sent for it.
 
 - `user_id`: required
 - `event_data`:
@@ -355,16 +366,6 @@ A step media task ended. On success, the image is on the step.
   - `error_code` (string). A short machine-readable error code. Optional.
   - `error_message` (string, at most 1000 characters). A human-readable error message. Optional.
 
-### `change_undone`
-
-The user undid an artifact's newest content change: the document before it was put back, or, for a remake that saved the artifact as new, the artifact was deleted. Followed by artifact_updated with origin undo, or artifact_deleted.
-
-- `user_id`: required
-- `event_data`:
-  - `artifact_id` (string). An artifact's id. Required.
-  - `undone_origin` (enum: `manual`, `ai`). Who made the change undone: manual is an edit by hand, ai a remake. Required.
-  - `task_id` (string). The remake task whose change was undone. Set when undone_origin is ai. Optional.
-
 ### `session_logged`
 
 The user added an entry to the Session Log.
@@ -372,7 +373,7 @@ The user added an entry to the Session Log.
 - `user_id`: required
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
-  - `text_length` (integer). Number of characters in the entry's text. Required.
+  - `text` (string, at most 10000 characters). The entry's text. Required.
 
 ### `session_log_updated`
 
@@ -381,7 +382,8 @@ The user changed the text of a Session Log entry. Not sent when the text is the 
 - `user_id`: required
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
-  - `text_length` (integer). Number of characters in the entry's text. Required.
+  - `text_before` (string, at most 10000 characters). The entry's text, before the change. Required.
+  - `text_after` (string, at most 10000 characters). The entry's text, after the change. Required.
 
 ### `session_log_deleted`
 
@@ -391,15 +393,14 @@ The user deleted a Session Log entry.
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
 
-### `speech_served`
+### `speech_generated`
 
-The service answered a text to speech call with audio, from the cache or from the provider. Not sent when the call failed.
+The provider made new audio for a text to speech call, which it bills by character. Not sent for audio from the cache, which costs nothing, nor when the call failed: what the coach said is in the client's player events.
 
 - `user_id`: required
 - `event_data`:
   - `voice_id` (string). A coach voice's id, from configs/content/coach_voices.json. Required.
-  - `character_count` (integer). Number of characters in the text spoken. The provider bills by character when the audio was not cached. Required.
-  - `cached` (boolean). Whether the audio came from the cache, with no provider call. Required.
+  - `character_count` (integer). Number of characters in the text spoken, which the provider bills. Required.
 
 ### `feature_request_submitted`
 

@@ -292,22 +292,41 @@ def test_events(
     assert [(r.event, r.event_data) for r in records] == [
         (
             "artifact_created",
-            {"artifact_id": str(artifact_id), "origin": "manual", "step_count": 2},
+            {
+                "artifact_id": str(artifact_id),
+                "title": YOGA["title"],
+                "origin": "manual",
+                "step_count": 2,
+            },
         ),
         (
             "artifact_updated",
             {
                 "artifact_id": str(artifact_id),
+                "title": YOGA["title"],
                 "origin": "manual",
+                "changed": records[1].event_data["changed"],
+                "changes": records[1].event_data["changes"],
                 "step_count_before": 2,
                 "step_count_after": 1,
             },
         ),
         (
             "artifact_ai_access_changed",
-            {"artifact_id": str(artifact_id), "ai_can_read": False},
+            {
+                "artifact_id": str(artifact_id),
+                "title": YOGA["title"],
+                "ai_can_read": False,
+            },
         ),
-        ("artifact_deleted", {"artifact_id": str(artifact_id)}),
+        (
+            "artifact_deleted",
+            {
+                "artifact_id": str(artifact_id),
+                "title": YOGA["title"],
+                "origin": "manual",
+            },
+        ),
     ]
 
 

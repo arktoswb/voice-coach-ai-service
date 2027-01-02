@@ -529,6 +529,15 @@ class ArtifactUndo(_Model):
     steps: int = Field(ge=0)
 
 
+class ArtifactChangeSummary(_Model):
+    """How artifact_updated tells what changed."""
+
+    description: str
+    # Longest summary, and longest text quoted in it, in characters.
+    max_length: int = Field(ge=1)
+    value_max_length: int = Field(ge=1)
+
+
 class ArtifactAnswers(_Model):
     not_found: ErrorAnswer
     nothing_to_undo: ErrorAnswer
@@ -544,6 +553,7 @@ class ArtifactsConfig(_Model):
     schema_version: int = Field(ge=1)
     ai_can_read_default: bool
     undo: ArtifactUndo
+    change_summary: ArtifactChangeSummary
     limits: ArtifactLimits
     repair: ArtifactRepair
     answers: ArtifactAnswers

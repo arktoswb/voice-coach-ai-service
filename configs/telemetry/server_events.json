@@ -62,6 +62,12 @@
           "description": "An artifact's id.",
           "required": true
         },
+        "title": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "The artifact's title, so the event reads well after the artifact is renamed or deleted.",
+          "required": true
+        },
         "origin": {
           "type": "enum",
           "values": [
@@ -85,12 +91,18 @@
     },
     {
       "name": "artifact_updated",
-      "description": "An artifact's content was changed. Not sent when a save changes nothing.",
+      "description": "An artifact's content was changed by hand, by a remake or by undo: changed and changes say how. Not sent when a save changes nothing, nor for an image a step media task put on a step, which step_media_finished tells.",
       "requires_user": true,
       "fields": {
         "artifact_id": {
           "type": "string",
           "description": "An artifact's id.",
+          "required": true
+        },
+        "title": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "The artifact's title, after the change.",
           "required": true
         },
         "origin": {
@@ -100,7 +112,18 @@
             "ai",
             "undo"
           ],
-          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task or a step media task; undo is the user undoing a change.",
+          "description": "Who wrote the change: manual is the user, by hand; ai is an agent, in a remake task; undo is the user undoing a change.",
+          "required": true
+        },
+        "changed": {
+          "type": "string",
+          "description": "The parts changed, separated by commas: title, description, step_kind, playlist, steps_moved, steps_edited, steps_added, steps_removed, remake_placeholders.",
+          "required": true
+        },
+        "changes": {
+          "type": "string",
+          "max_length": 2000,
+          "description": "What changed, for people to read, such as: moved step 3 \"Plank\" to 1; shuffle on. Steps count from 1. A long list is cut, and ends with how many more changes there are.",
           "required": true
         },
         "step_count_before": {
@@ -113,22 +136,60 @@
           "description": "Number of steps in the artifact, after the change.",
           "required": true
         },
+        "undone_origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "ai"
+          ],
+          "description": "Who made the change undone: manual is an edit by hand, ai a remake or an image an agent drew. Set when origin is undo.",
+          "required": false
+        },
         "task_id": {
           "type": "string",
-          "description": "The remake or step media task that wrote the change. Set when origin is ai.",
+          "description": "The remake task that wrote the change, when origin is ai. When origin is undo, the remake or step media task whose change was undone.",
           "required": false
         }
       }
     },
     {
       "name": "artifact_deleted",
-      "description": "The user deleted an artifact.",
+      "description": "An artifact was deleted: by the user, or by undoing the remake that saved it as new.",
       "requires_user": true,
       "fields": {
         "artifact_id": {
           "type": "string",
           "description": "An artifact's id.",
           "required": true
+        },
+        "title": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "The artifact's title, so the event reads well after the artifact is renamed or deleted.",
+          "required": true
+        },
+        "origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "undo"
+          ],
+          "description": "manual: the user deleted it. undo: the user undid the remake that saved it as new.",
+          "required": true
+        },
+        "undone_origin": {
+          "type": "enum",
+          "values": [
+            "manual",
+            "ai"
+          ],
+          "description": "Who made the change undone: manual is an edit by hand, ai a remake or an image an agent drew. Set when origin is undo.",
+          "required": false
+        },
+        "task_id": {
+          "type": "string",
+          "description": "The remake task whose change was undone. Set when origin is undo.",
+          "required": false
         }
       }
     },
@@ -140,6 +201,12 @@
         "artifact_id": {
           "type": "string",
           "description": "An artifact's id.",
+          "required": true
+        },
+        "title": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "The artifact's title, so the event reads well after the artifact is renamed or deleted.",
           "required": true
         },
         "ai_can_read": {
@@ -329,6 +396,12 @@
           "description": "The step's position, from 0.",
           "required": true
         },
+        "step_text": {
+          "type": "string",
+          "max_length": 1000,
+          "description": "The step's text.",
+          "required": true
+        },
         "kind": {
           "type": "enum",
           "values": [
@@ -362,7 +435,7 @@
     },
     {
       "name": "step_media_finished",
-      "description": "A step media task ended. On success, the image is on the step.",
+      "description": "A step media task ended. On success, the image is on the step; no artifact_updated is sent for it.",
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -422,32 +495,6 @@
       }
     },
     {
-      "name": "change_undone",
-      "description": "The user undid an artifact's newest content change: the document before it was put back, or, for a remake that saved the artifact as new, the artifact was deleted. Followed by artifact_updated with origin undo, or artifact_deleted.",
-      "requires_user": true,
-      "fields": {
-        "artifact_id": {
-          "type": "string",
-          "description": "An artifact's id.",
-          "required": true
-        },
-        "undone_origin": {
-          "type": "enum",
-          "values": [
-            "manual",
-            "ai"
-          ],
-          "description": "Who made the change undone: manual is an edit by hand, ai a remake.",
-          "required": true
-        },
-        "task_id": {
-          "type": "string",
-          "description": "The remake task whose change was undone. Set when undone_origin is ai.",
-          "required": false
-        }
-      }
-    },
-    {
       "name": "session_logged",
       "description": "The user added an entry to the Session Log.",
       "requires_user": true,
@@ -457,9 +504,10 @@
           "description": "A Session Log entry's id.",
           "required": true
         },
-        "text_length": {
-          "type": "integer",
-          "description": "Number of characters in the entry's text.",
+        "text": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The entry's text.",
           "required": true
         }
       }
@@ -474,9 +522,16 @@
           "description": "A Session Log entry's id.",
           "required": true
         },
-        "text_length": {
-          "type": "integer",
-          "description": "Number of characters in the entry's text.",
+        "text_before": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The entry's text, before the change.",
+          "required": true
+        },
+        "text_after": {
+          "type": "string",
+          "max_length": 10000,
+          "description": "The entry's text, after the change.",
           "required": true
         }
       }
@@ -494,8 +549,8 @@
       }
     },
     {
-      "name": "speech_served",
-      "description": "The service answered a text to speech call with audio, from the cache or from the provider. Not sent when the call failed.",
+      "name": "speech_generated",
+      "description": "The provider made new audio for a text to speech call, which it bills by character. Not sent for audio from the cache, which costs nothing, nor when the call failed: what the coach said is in the client's player events.",
       "requires_user": true,
       "fields": {
         "voice_id": {
@@ -505,12 +560,7 @@
         },
         "character_count": {
           "type": "integer",
-          "description": "Number of characters in the text spoken. The provider bills by character when the audio was not cached.",
-          "required": true
-        },
-        "cached": {
-          "type": "boolean",
-          "description": "Whether the audio came from the cache, with no provider call.",
+          "description": "Number of characters in the text spoken, which the provider bills.",
           "required": true
         }
       }

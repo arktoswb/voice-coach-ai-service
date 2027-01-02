@@ -16,7 +16,8 @@ from app.routers.schemas import (
     artifact_response,
 )
 from app.services.artifacts import service
-from app.services.artifacts.service import RemakeSavedAs, Saved
+from app.services.artifacts.events import emit_saved
+from app.services.artifacts.service import ChangeOrigin, RemakeSavedAs, Saved
 from app.services.artifacts.tasks import (
     ArtifactTask,
     OnFinish,
@@ -128,32 +129,8 @@ def _on_finish(request: Request) -> OnFinish:
 
     def finished(task: ArtifactTask, status: TaskStatus, saved: Saved | None) -> None:
         user_id = str(task.user_id)
-        if saved is not None and saved.before is None:
-            emit(
-                request,
-                "artifact_created",
-                user_id=user_id,
-                event_data={
-                    "artifact_id": str(saved.artifact.id),
-                    "origin": "ai",
-                    "step_count": len(saved.document.steps),
-                    "task_id": task.id,
-                },
-            )
-        elif saved is not None and saved.before != saved.document:
-            assert saved.before is not None
-            emit(
-                request,
-                "artifact_updated",
-                user_id=user_id,
-                event_data={
-                    "artifact_id": str(saved.artifact.id),
-                    "origin": "ai",
-                    "step_count_before": len(saved.before.steps),
-                    "step_count_after": len(saved.document.steps),
-                    "task_id": task.id,
-                },
-            )
+        if saved is not None:
+            emit_saved(request, user_id, saved, ChangeOrigin.AI, task.id)
         event_data: dict[str, Any] = {
             "task_id": task.id,
             "task_status": status.value,

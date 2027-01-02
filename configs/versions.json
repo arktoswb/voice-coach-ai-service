@@ -45,9 +45,10 @@
         "GET /media/{id}, which answers Range requests, /media/{id}/still and /reference-images/{id} serve them with no headers. Two default reference images per theme, drawn with scripts/create_content/reference_images.py.",
         "Agents that draw use image_routes in configs/providers/routes.json; videos come from the Gemini API, secret GEMINI_API_KEY. The reference gives the style, and its character only to steps done with the body. web_tools/call_agent/ picks their reference image and shows what they drew.",
         "Artifact and step media tasks that wait for a free worker are logged, at reached_max_parallel_tasks_log_level.",
+        "Server events say what happened: artifact_updated has what changed, artifact events the title, Session Log events the text, step_media_requested the step's text. Removed as repeats: change_undone, now origin undo of artifact_updated and artifact_deleted, and artifact_updated for a drawn step. speech_served is now speech_generated, sent only for new audio. Stored events: scripts/user_data_migration/export_event_details.py.",
         "GET /analytics/snapshot/{entity} takes an optional user_id for one user's rows, for session replay in analytics."
       ],
-      "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image. The snapshot without user_id answers as before."
+      "compatibility": "Clients of 0.1.1 keep working: media is a new optional field of a step, and a step saved without it keeps its image. The snapshot without user_id answers as before. Server events changed for analytics, which migrates its stored ones; clients neither send nor read them."
     }
   ]
 }
