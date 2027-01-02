@@ -24,7 +24,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
     - `web_tools.json`. Host and port of the local pages in `web_tools/`.
     - `analytics_change_feed.json`. The change feed analytics reads: the analytics entities and their fields, the key header and secret, page sizes, retention of changes, error answers.
-  - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
+  - `telemetry/`. The telemetry format, the levels of events with their colors, and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
     - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, ingest limits. Accepted events are stored in the DB.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
     - `server_events.json`. The closed list of server events, each with its own `event_data` fields. An event is added with the server code that emits it.
@@ -55,7 +55,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
   - `website_telemetry_draft.json`. A first list of the website's screens and events, for the website repo to move into its own config.
 - `scripts/`
   - `integration_tests/`. End-to-end checks against a running service, one script per domain. The tests run each against the app in memory too.
-  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy. `telemetry_file_to_db.py` moves events from the old JSON Lines file into the DB.
+  - `user_data_migration/`. Update all users' data instead of keeping old formats readable. This includes stored telemetry events when the catalog in `configs/telemetry/` changes. The analytics repo needs a matching script for its copy. `telemetry_file_to_db.py` moves events from the old JSON Lines file into the DB. `export_event_details.py` writes what the server events of 0.2.0 tell and older ones left out, for the analytics repo's `update_server_events.py`.
   - `reports/`
   - `create_content/`. Make content the service ships with. `reference_images.py` draws default reference images with AI, from the prompts in `reference_images.json` next to it, into `data/` to look at first.
   - `call_agent/`. Run any agent by name. `examples/` holds one input per agent. An input can leave out fields the agent's spec gives defaults for: the artifact agents fill `context_artifacts` with none and `rules` from config.
@@ -74,7 +74,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `telemetry/`. Event check, the store that puts accepted events in the change feed, `emit()` for server events, and the doc generator.
     - `analytics_change_feed/`. Recording a change when a service writes an analytics entity (`recorder.py`), reading, acknowledging and pruning changes, and the snapshot (`service.py`), and the timer that prunes (`pruner.py`).
     - `users/`. Register, log in and out, settings, delete.
-    - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
+    - `artifacts/`. The artifact document, its repair and the strict form agents read and write (`document.py`), the user's artifacts and undoing their changes (`service.py`), what a change did, for telemetry (`changes.py`), and the telemetry of saved artifacts (`events.py`), and the in-memory tasks that create or remake one with an agent (`tasks.py`).
     - `media/`. Images and videos agents drew, kept in the DB, and reading reference images (`store.py`). Cutting the clip out of its video (`video.py`).
     - `step_media/`. The reference images offered for a step (`references.py`) and the in-memory tasks that draw a step with an agent (`tasks.py`).
     - `records/`. Services that are little more than reads and writes of their tables, one file each: the Session Log, entries of free text (`session_log.py`), feature requests and contact messages (`feedback.py`). A service that grows its own logic moves to a folder of its own.

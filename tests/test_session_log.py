@@ -66,8 +66,15 @@ def test_events_and_changes(
     entry_id = str(entry["id"])
     records = [r for r in telemetry_store.read() if r.event.startswith("session_log")]
     assert [(r.event, r.event_data) for r in records] == [
-        ("session_logged", {"session_log_id": entry_id, "text_length": 4}),
-        ("session_log_updated", {"session_log_id": entry_id, "text_length": 9}),
+        ("session_logged", {"session_log_id": entry_id, "text": "Yoga"}),
+        (
+            "session_log_updated",
+            {
+                "session_log_id": entry_id,
+                "text_before": "Yoga",
+                "text_after": "Long yoga",
+            },
+        ),
         ("session_log_deleted", {"session_log_id": entry_id}),
     ]
     factory = client.app.state.session_factory  # type: ignore[attr-defined]

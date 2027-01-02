@@ -20,14 +20,14 @@ def speak(
 ) -> Response:
     """The text spoken in the coach voice, as audio."""
     spoken = speech.speak(body.text, body.voice_id)
-    emit(
-        request,
-        "speech_served",
-        user_id=str(user.id),
-        event_data={
-            "voice_id": body.voice_id,
-            "character_count": len(spoken.text),
-            "cached": spoken.cached,
-        },
-    )
+    if not spoken.cached:
+        emit(
+            request,
+            "speech_generated",
+            user_id=str(user.id),
+            event_data={
+                "voice_id": body.voice_id,
+                "character_count": len(spoken.text),
+            },
+        )
     return Response(content=spoken.audio, media_type=spoken.content_type)

@@ -114,6 +114,7 @@ X-Analytics-Key: ...
         "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
         "event": "artifact_updated",
         "emitter": "server",
+        "level": "info",
         "time_server": "2026-12-09T07:05:00.130000Z",
         "time_user": "2026-12-09T08:05:00+01:00",
         "user_id": "3",
@@ -123,7 +124,7 @@ X-Analytics-Key: ...
         "api_version": "0.1.0",
         "state_before": null,
         "state_after": null,
-        "event_data": {"artifact_id": "7", "origin": "manual", "step_count_before": 1, "step_count_after": 1}
+        "event_data": {"artifact_id": "7", "title": "Evening yoga", "origin": "manual", "changed": "title", "changes": "title \"Yoga\" to \"Evening yoga\"", "content_before": {"title": "Yoga"}, "content_after": {"title": "Evening yoga"}, "step_count_before": 1, "step_count_after": 1}
       },
       "time": "2026-12-09T07:05:00.131000Z"
     },

@@ -6,6 +6,11 @@
     "description": "Each content change, by hand or by an AI remake, keeps the document it replaced, so the user can undo changes newest first. A remake saved as a new artifact is undone by deleting it. Changes of ai_can_read are not kept. steps is how many changes each artifact keeps.",
     "steps": 20
   },
+  "change_summary": {
+    "description": "The text in the telemetry event artifact_updated that says what changed, such as: moved step 3 \"Plank\" to 1. max_length is its longest length in characters: changes that do not fit are only counted. Keep it within max_length of the event's changes field in configs/telemetry/server_events.json. value_max_length is the longest title, text or answer quoted in it before it is cut.",
+    "max_length": 1000,
+    "value_max_length": 60
+  },
   "limits": {
     "title_max_length": 200,
     "description_max_length": 500,

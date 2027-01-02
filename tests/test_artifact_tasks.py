@@ -274,6 +274,7 @@ def test_create_telemetry(
     }
     assert created.event_data == {
         "artifact_id": str(task["saved_artifact_id"]),
+        "title": task["artifact"]["document"]["title"],
         "origin": "ai",
         "step_count": 2,
         "task_id": task["task_id"],
@@ -770,15 +771,12 @@ def test_undo_puts_the_content_back_and_keeps_ai_can_read(
     assert body["artifact"]["document"] == {**original, "ai_can_read": False}
     assert body["artifact"]["can_undo"] is False
 
-    undone, updated = telemetry_store.read()[-2:]
-    assert undone.event == "change_undone"
-    assert undone.event_data == {
-        "artifact_id": str(artifact_id),
-        "undone_origin": "ai",
-        "task_id": task["task_id"],
-    }
+    updated = telemetry_store.read()[-1]
     assert updated.event == "artifact_updated"
     assert updated.event_data["origin"] == "undo"
+    assert updated.event_data["undone_origin"] == "ai"
+    assert updated.event_data["task_id"] == task["task_id"]
+    assert updated.event_data["title"] == original["title"]
 
     response = _undo(client, auth, artifact_id)
     assert response.status_code == 404
@@ -825,11 +823,10 @@ def test_undo_takes_back_edits_by_hand_and_remakes_in_order(
     response = _undo(client, auth, artifact_id)
     assert response.json()["undone_origin"] == "manual"
     assert response.json()["artifact"]["document"] == remade
-    undone = [r for r in telemetry_store.read() if r.event == "change_undone"]
-    assert undone[-1].event_data == {
-        "artifact_id": str(artifact_id),
-        "undone_origin": "manual",
-    }
+    undone = telemetry_store.read()[-1]
+    assert undone.event == "artifact_updated"
+    assert undone.event_data["undone_origin"] == "manual"
+    assert "task_id" not in undone.event_data
     response = _undo(client, auth, artifact_id)
     assert response.json()["undone_origin"] == "ai"
     assert response.json()["artifact"]["document"]["title"] == "Yoga"
@@ -862,14 +859,22 @@ def test_undo_of_a_new_artifact_deletes_it(
     fake.texts["RemakeArtifactOutput"] = json.dumps(QUIZ)
     auth = _register(client, headers, "Anna")
     artifact_id = _create_by_hand(client, auth, "Yoga")
-    new_id = _remake_and_wait(client, auth, artifact_id)["saved_artifact_id"]
+    task = _remake_and_wait(client, auth, artifact_id)
+    new_id = task["saved_artifact_id"]
     response = _undo(client, auth, new_id)
     assert response.status_code == 200
     assert response.json() == {"undone_origin": "ai", "artifact": None}
     ids = [a["id"] for a in client.get("/artifacts", headers=auth).json()["artifacts"]]
     assert ids == [artifact_id]
-    events = [r.event for r in telemetry_store.read()][-2:]
-    assert events == ["change_undone", "artifact_deleted"]
+    deleted = telemetry_store.read()[-1]
+    assert deleted.event == "artifact_deleted"
+    assert deleted.event_data == {
+        "artifact_id": str(new_id),
+        "title": QUIZ["title"],
+        "origin": "undo",
+        "undone_origin": "ai",
+        "task_id": task["task_id"],
+    }
     assert _undo(client, auth, artifact_id).status_code == 404
 
 

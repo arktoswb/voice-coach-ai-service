@@ -314,6 +314,8 @@ class Undone:
     # Who made the change undone, and its task for a remake.
     origin: ChangeOrigin
     task_id: str | None
+    # The artifact's title before the undo.
+    title: str
     # The artifact with its content put back. None when undo deleted it.
     saved: Saved | None
 
@@ -330,10 +332,11 @@ def undo(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone
         raise nothing
     top = versions[-1]
     if top["document"] is None:
+        title = document_of(artifact).title
         record_delete(db, config, artifact)
         db.delete(artifact)
         db.commit()
-        return Undone(ChangeOrigin(top["origin"]), top["task_id"], None)
+        return Undone(ChangeOrigin(top["origin"]), top["task_id"], title, None)
     undone: list[dict[str, Any]] = []
 
     def change(before: ArtifactDocument, current: Versions) -> Change:
@@ -346,14 +349,19 @@ def undo(db: Session, config: AppConfig, user: User, artifact_id: int) -> Undone
         return restored, [], current[:-1]
 
     saved = _change(db, config, user, artifact_id, change)
-    return Undone(ChangeOrigin(undone[0]["origin"]), undone[0]["task_id"], saved)
+    assert saved.before is not None
+    origin, task_id = ChangeOrigin(undone[0]["origin"]), undone[0]["task_id"]
+    return Undone(origin, task_id, saved.before.title, saved)
 
 
-def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> None:
+def delete(db: Session, config: AppConfig, user: User, artifact_id: int) -> str:
+    """Delete the artifact. Returns its title."""
     artifact = get_artifact(db, config, user, artifact_id)
+    title = document_of(artifact).title
     record_delete(db, config, artifact)
     db.delete(artifact)
     db.commit()
+    return title
 
 
 def set_ai_can_read(

@@ -59,7 +59,7 @@ def add_entry(
         request,
         "session_logged",
         user_id=str(user.id),
-        event_data={"session_log_id": str(entry.id), "text_length": len(entry.text)},
+        event_data={"session_log_id": str(entry.id), "text": entry.text},
     )
     return _response(entry)
 
@@ -74,15 +74,16 @@ def update_entry(
     db: DbDep,
 ) -> SessionLogResponse:
     """Replace the entry's text."""
-    entry, changed = service.update(db, config, user, entry_id, body.text)
-    if changed:
+    entry, text_before = service.update(db, config, user, entry_id, body.text)
+    if entry.text != text_before:
         emit(
             request,
             "session_log_updated",
             user_id=str(user.id),
             event_data={
                 "session_log_id": str(entry.id),
-                "text_length": len(entry.text),
+                "text_before": text_before,
+                "text_after": entry.text,
             },
         )
     return _response(entry)

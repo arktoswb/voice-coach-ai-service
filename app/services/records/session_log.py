@@ -55,18 +55,19 @@ def add(db: Session, config: AppConfig, user: User, text: str) -> SessionLog:
 
 def update(
     db: Session, config: AppConfig, user: User, entry_id: int, text: str
-) -> tuple[SessionLog, bool]:
-    """Replace the entry's text. Returns the entry and whether it changed."""
+) -> tuple[SessionLog, str]:
+    """Replace the entry's text. Returns the entry and its text before."""
     entry = _get(db, config, user, entry_id)
     text = _text(config, text)
     if text == entry.text:
-        return entry, False
+        return entry, text
+    text_before = entry.text
     before = analytics_payload(config, entry)
     entry.text = text
     entry.updated_at = utc_now()
     record_upsert(db, config, entry, before)
     db.commit()
-    return entry, True
+    return entry, text_before
 
 
 def delete(db: Session, config: AppConfig, user: User, entry_id: int) -> None:

@@ -1,5 +1,3 @@
-from typing import Any
-
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
@@ -7,6 +5,7 @@ from app.core.deps import ConfigDep, CurrentUserDep, DbDep
 from app.routers.schemas import ArtifactResponse, artifact_response
 from app.services.artifacts import service
 from app.services.artifacts.document import ArtifactContent
+from app.services.artifacts.events import emit_saved, emit_undone
 from app.services.artifacts.service import ChangeOrigin, Saved
 from app.services.telemetry.store import emit
 
@@ -65,16 +64,7 @@ def create_artifact(
 ) -> SavedArtifactResponse:
     """Create an artifact by hand."""
     saved = service.create(db, config, user, body)
-    emit(
-        request,
-        "artifact_created",
-        user_id=str(user.id),
-        event_data={
-            "artifact_id": str(saved.artifact.id),
-            "origin": "manual",
-            "step_count": len(saved.document.steps),
-        },
-    )
+    emit_saved(request, str(user.id), saved, ChangeOrigin.MANUAL)
     return _saved(saved)
 
 
@@ -89,19 +79,7 @@ def update_artifact(
 ) -> SavedArtifactResponse:
     """Replace the artifact's content. Keeps ai_can_read."""
     saved = service.update(db, config, user, artifact_id, body)
-    assert saved.before is not None
-    if saved.document != saved.before:
-        emit(
-            request,
-            "artifact_updated",
-            user_id=str(user.id),
-            event_data={
-                "artifact_id": str(artifact_id),
-                "origin": "manual",
-                "step_count_before": len(saved.before.steps),
-                "step_count_after": len(saved.document.steps),
-            },
-        )
+    emit_saved(request, str(user.id), saved, ChangeOrigin.MANUAL)
     return _saved(saved)
 
 
@@ -113,12 +91,16 @@ def delete_artifact(
     config: ConfigDep,
     db: DbDep,
 ) -> Response:
-    service.delete(db, config, user, artifact_id)
+    title = service.delete(db, config, user, artifact_id)
     emit(
         request,
         "artifact_deleted",
         user_id=str(user.id),
-        event_data={"artifact_id": str(artifact_id)},
+        event_data={
+            "artifact_id": str(artifact_id),
+            "title": title,
+            "origin": "manual",
+        },
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -142,6 +124,7 @@ def set_ai_access(
             user_id=str(user.id),
             event_data={
                 "artifact_id": str(artifact_id),
+                "title": saved.document.title,
                 "ai_can_read": body.ai_can_read,
             },
         )
@@ -166,35 +149,10 @@ def undo(
 ) -> UndoResponse:
     """Undo the artifact's newest content change, by hand or by AI."""
     undone = service.undo(db, config, user, artifact_id)
-    user_id = str(user.id)
-    event_data: dict[str, Any] = {
-        "artifact_id": str(artifact_id),
-        "undone_origin": undone.origin.value,
-    }
-    if undone.task_id is not None:
-        event_data["task_id"] = undone.task_id
-    emit(request, "change_undone", user_id=user_id, event_data=event_data)
+    emit_undone(request, str(user.id), artifact_id, undone)
     saved = undone.saved
     if saved is None:
-        emit(
-            request,
-            "artifact_deleted",
-            user_id=user_id,
-            event_data={"artifact_id": str(artifact_id)},
-        )
         return UndoResponse(undone_origin=undone.origin, artifact=None)
-    if saved.before is not None and saved.document != saved.before:
-        emit(
-            request,
-            "artifact_updated",
-            user_id=user_id,
-            event_data={
-                "artifact_id": str(artifact_id),
-                "origin": "undo",
-                "step_count_before": len(saved.before.steps),
-                "step_count_after": len(saved.document.steps),
-            },
-        )
     return UndoResponse(
         undone_origin=undone.origin,
         artifact=artifact_response(saved.artifact, saved.document),
