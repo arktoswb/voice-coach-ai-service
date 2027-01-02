@@ -10,11 +10,13 @@ Every event has three parts next to the envelope:
 - `state_after`: the screen the event led to and its fields, such as the player state after a command. Absent when the event does not change state.
 - `event_data`: the event's own fields, defined per event: what it is about, such as the artifact id or the command given.
 
+Every event also has a `level`, like a log line: `debug`, `info`, `success`, `warning` or `error`. It tells a person reading a session what to look at, and gives the event its color there. See "Levels" below.
+
 ## Client screens and events
 
 Clients look and work differently, so each client owns its screens and events. Adding one needs no change in the service.
 
-- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: each event has a name, a description and its own typed `event_data` fields, plus the screens its state may be on. Each screen lists the fields that describe its state. It checks its own events against that list in its tests, and generates its own doc from it.
+- Each client keeps the closed list of its screens and events in its own config, in the same shape as the server events below: each event has a name, a description, its level and its own typed `event_data` fields, plus the screens its state may be on. Each screen lists the fields that describe its state. It checks its own events against that list in its tests, and generates its own doc from it.
 - The service checks only that a client event follows the format (see "Client events" below), and rejects a client event that uses the name of a server event.
 - Clients with the same screens or events should use the same names, so analytics can compare them.
 
@@ -25,6 +27,7 @@ The stored record. The service keeps no copy of events: each accepted event goes
   "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
   "event": "player_command",
   "emitter": "website",
+  "level": "info",
   "time_server": "2026-12-07T09:15:02.481000Z",
   "time_user": "2026-12-07T10:15:02.300000+01:00",
   "user_id": "u_42",
@@ -53,6 +56,7 @@ Content-Type: application/json
     {
       "event_id": "0b6f1c1e-6a3e-4f5e-9d7c-2f7f6a2a4b10",
       "event": "player_command",
+      "level": "info",
       "client_system": {"client": "website", "device_type": "phone", "os": "ios", "browser": "safari"},
       "time_user": "2026-12-07T10:15:02.300+01:00",
       "session_id": "s_8d2f",
@@ -140,11 +144,22 @@ The analytics in this project is built for small data. A real product would also
 - `server`: This service, while handling a request. Takes the client system, session id and user time from the request headers.
 - `website`: The web client. Sends its events to POST /telemetry/events.
 
+## Levels
+
+How much an event matters to someone reading a list of events, as a log level. Every event has one. Each emitter's catalog gives its own events theirs, and a view that colors events by level uses the colors here, where normal is the view's usual text. default is the level of an event whose client sent none, as clients built for API 0.1.1 do.
+
+- `debug` (gray). Detail that matters only when looking closely, such as a click or a closed window.
+- `info` (normal). What the user or the service did. The default.
+- `success` (green). Heavy work is done: an agent's output, or new audio.
+- `warning` (orange). Something a reader should notice, and that is no failure of the app: a microphone that is blocked, a deleted account.
+- `error` (red). Something failed.
+
 ## Envelope
 
 - `event_id` (UUID). Made by the emitter. Unique per event, so a resent event can be dropped as a duplicate. From clients: a client must send it, not null. In the stored record: never null.
 - `event` (event name). The event's name: one of the server events below, or one of the client's own events. From clients: a client must send it, not null. In the stored record: never null.
 - `emitter` (emitter name). Who emitted the event. The service sets server for its own events and client_system.client for events it receives. From clients: the service sets it, a client never sends it. In the stored record: never null.
+- `level` (level name). How much the event matters to a reader: one of the levels below. The service sets the default level when the client sends none. From clients: a client may send it, or null. In the stored record: never null.
 - `time_server` (datetime, UTC). Set by the service when it emits or receives the event. From clients: the service sets it, a client never sends it. In the stored record: never null.
 - `time_user` (datetime with UTC offset). The user's local time when the event happened, from the user's device. Server events take it from the X-Client-Time header and are null without it. From clients: a client must send it, not null. In the stored record: may be null.
 - `user_id` (string). The logged-in user. Null before login. From clients: a client may send it, or null. In the stored record: may be null.
@@ -186,7 +201,7 @@ Each client keeps the closed list of its own screens and events in its own confi
 
 ## Server events
 
-The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields. Server events have no state: the server has no screen.
+The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields and its level, from the levels of contract.json. level_by gives another level for some values of one enum field, such as error for a task that failed. Server events have no state: the server has no screen.
 
 Strings are at most 200 characters unless the field says otherwise. Integers are 0 or more.
 
@@ -194,6 +209,7 @@ Strings are at most 200 characters unless the field says otherwise. Integers are
 
 A new user was created by typing a name, and logged in. Not followed by user_logged_in.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - No fields.
@@ -202,6 +218,7 @@ A new user was created by typing a name, and logged in. Not followed by user_log
 
 An existing user logged in.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - No fields.
@@ -210,6 +227,7 @@ An existing user logged in.
 
 The user logged out.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - No fields.
@@ -218,6 +236,7 @@ The user logged out.
 
 The user deleted their account, with their artifacts and Session Log. No artifact_deleted or session_log_deleted is sent for those. Events of a task that was still running can follow.
 
+- `level`: `warning`
 - `user_id`: required
 - `event_data`:
   - No fields.
@@ -226,6 +245,7 @@ The user deleted their account, with their artifacts and Session Log. No artifac
 
 The user saved settings that differ from the ones before. event_data holds all settings before and after.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `theme_before` (string). A color theme's id, before the change. Required.
@@ -237,6 +257,7 @@ The user saved settings that differ from the ones before. event_data holds all s
 
 An artifact was saved for the first time.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
@@ -249,6 +270,7 @@ An artifact was saved for the first time.
 
 An artifact's content was changed by hand, by a remake or by undo: changed and changes say how. Not sent when a save changes nothing, nor for an image a step media task put on a step, which step_media_finished tells.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
@@ -267,6 +289,7 @@ An artifact's content was changed by hand, by a remake or by undo: changed and c
 
 An artifact was deleted: by the user, or by undoing the remake that saved it as new.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
@@ -279,6 +302,7 @@ An artifact was deleted: by the user, or by undoing the remake that saved it as 
 
 The user turned the AI permission of an artifact on or off. ai_can_read is the new value. Not sent when the value stays the same.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `artifact_id` (string). An artifact's id. Required.
@@ -289,6 +313,7 @@ The user turned the AI permission of an artifact on or off. ai_can_read is the n
 
 The user asked AI to create an artifact. The task starts.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
@@ -299,6 +324,7 @@ The user asked AI to create an artifact. The task starts.
 
 A create task ended. On success, artifact_id is the new artifact.
 
+- `level`: `success`, or `error` when `task_status` is `failed`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
@@ -314,6 +340,7 @@ A create task ended. On success, artifact_id is the new artifact.
 
 The user asked AI to remake an open artifact. A task starts. Not sent when a remake of the same artifact is already running.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
@@ -325,6 +352,7 @@ The user asked AI to remake an open artifact. A task starts. Not sent when a rem
 
 A remake task ended. On success, the artifact was replaced, or a new artifact was saved and the remade one kept unchanged.
 
+- `level`: `success`, or `error` when `task_status` is `failed`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A create or remake task's id. Required.
@@ -341,6 +369,7 @@ A remake task ended. On success, the artifact was replaced, or a new artifact wa
 
 The user asked AI to draw a step. A task starts. Not sent when one for the same step is already running.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A step media task's id. Required.
@@ -356,6 +385,7 @@ The user asked AI to draw a step. A task starts. Not sent when one for the same 
 
 A step media task ended. On success, the image is on the step; no artifact_updated is sent for it.
 
+- `level`: `success`, or `error` when `task_status` is `failed`
 - `user_id`: required
 - `event_data`:
   - `task_id` (string). A step media task's id. Required.
@@ -373,6 +403,7 @@ A step media task ended. On success, the image is on the step; no artifact_updat
 
 The user added an entry to the Session Log.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
@@ -382,6 +413,7 @@ The user added an entry to the Session Log.
 
 The user changed the text of a Session Log entry. Not sent when the text is the same.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
@@ -392,6 +424,7 @@ The user changed the text of a Session Log entry. Not sent when the text is the 
 
 The user deleted a Session Log entry.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `session_log_id` (string). A Session Log entry's id. Required.
@@ -400,6 +433,7 @@ The user deleted a Session Log entry.
 
 The provider made new audio for a text to speech call, which it bills by character. Not sent for audio from the cache, which costs nothing, nor when the call failed: what the coach said is in the client's player events.
 
+- `level`: `success`
 - `user_id`: required
 - `event_data`:
   - `voice_id` (string). A coach voice's id, from configs/content/coach_voices.json. Required.
@@ -409,6 +443,7 @@ The provider made new audio for a text to speech call, which it bills by charact
 
 The user sent a feature request.
 
+- `level`: `info`
 - `user_id`: required
 - `event_data`:
   - `feature_request_id` (string). A feature request's id. Required.
@@ -418,6 +453,7 @@ The user sent a feature request.
 
 Someone sent a contact message. Also allowed before login, with no user_id then.
 
+- `level`: `info`
 - `user_id`: may be null
 - `event_data`:
   - `contact_message_id` (string). A contact message's id. Required.

@@ -55,6 +55,8 @@ class ClientEvent(BaseModel):
 
     event_id: UUID
     event: str
+    # None: the default level.
+    level: str | None = None
     client_system: dict[str, Any]
     time_user: AwareDatetime
     session_id: str = Field(min_length=1)
@@ -72,6 +74,7 @@ class TelemetryRecord(BaseModel):
     event_id: UUID
     event: str
     emitter: str
+    level: str
     time_server: datetime
     time_user: AwareDatetime | None
     user_id: str | None
@@ -236,10 +239,15 @@ def record_from_client(
         state_after=event.state_after,
         event_data=event.event_data,
     )
+    levels = telemetry.contract.levels
+    level = event.level if event.level is not None else levels.default
+    if level not in levels.names:
+        errors.append(f"level must be one of {levels.names}")
     if errors:
         return None, errors
     record = TelemetryRecord(
-        **event.model_dump(),
+        **event.model_dump(exclude={"level"}),
+        level=level,
         emitter=emitter,
         time_server=datetime.now(UTC),
         client_version=request.state.client_version,
@@ -292,13 +300,15 @@ def record_from_server(
         state_after=state_after,
         event_data=event_data,
     )
-    if errors:
+    spec = telemetry.find_server_event(event)
+    if errors or spec is None:
         raise TelemetryError("; ".join(errors))
     headers = telemetry.contract.request_headers
     return TelemetryRecord(
         event_id=uuid4(),
         event=event,
         emitter=emitter,
+        level=spec.level_of(event_data or {}),
         time_server=datetime.now(UTC),
         time_user=_header_time(request.headers.get(headers.time_user)),
         user_id=user_id,

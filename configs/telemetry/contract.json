@@ -27,6 +27,37 @@
       "is_client": true
     }
   ],
+  "levels": {
+    "description": "How much an event matters to someone reading a list of events, as a log level. Every event has one. Each emitter's catalog gives its own events theirs, and a view that colors events by level uses the colors here, where normal is the view's usual text. default is the level of an event whose client sent none, as clients built for API 0.1.1 do.",
+    "default": "info",
+    "levels": [
+      {
+        "name": "debug",
+        "color": "gray",
+        "description": "Detail that matters only when looking closely, such as a click or a closed window."
+      },
+      {
+        "name": "info",
+        "color": "normal",
+        "description": "What the user or the service did."
+      },
+      {
+        "name": "success",
+        "color": "green",
+        "description": "Heavy work is done: an agent's output, or new audio."
+      },
+      {
+        "name": "warning",
+        "color": "orange",
+        "description": "Something a reader should notice, and that is no failure of the app: a microphone that is blocked, a deleted account."
+      },
+      {
+        "name": "error",
+        "color": "red",
+        "description": "Something failed."
+      }
+    ]
+  },
   "envelope": [
     {
       "name": "event_id",
@@ -48,6 +79,13 @@
       "nullable_in_record": false,
       "from_client": "never",
       "description": "Who emitted the event. The service sets server for its own events and client_system.client for events it receives."
+    },
+    {
+      "name": "level",
+      "type": "level name",
+      "nullable_in_record": false,
+      "from_client": "optional",
+      "description": "How much the event matters to a reader: one of the levels below. The service sets the default level when the client sends none."
     },
     {
       "name": "time_server",

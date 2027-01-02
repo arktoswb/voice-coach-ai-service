@@ -317,6 +317,33 @@ class FromClient(StrEnum):
     NEVER = "never"
 
 
+class TelemetryLevel(_Model):
+    name: str
+    color: str
+    description: str
+
+
+class TelemetryLevels(_Model):
+    """How much an event matters to a reader, as a log level."""
+
+    description: str
+    # The level of an event whose client sent none.
+    default: str
+    levels: list[TelemetryLevel]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len(set(self.names)) != len(self.levels):
+            raise ValueError("level names must be unique")
+        if self.default not in self.names:
+            raise ValueError(f"the default level {self.default!r} is not a level")
+        return self
+
+    @property
+    def names(self) -> list[str]:
+        return [level.name for level in self.levels]
+
+
 class TelemetryEnvelopeField(_Model):
     name: str
     type: str
@@ -389,6 +416,7 @@ class TelemetryContract(_Model):
     max_string_length: int = Field(ge=1)
     client_events: TelemetryClientEvents
     emitters: list[TelemetryEmitter]
+    levels: TelemetryLevels
     envelope: list[TelemetryEnvelopeField]
     request_headers: TelemetryRequestHeaders
     ingest: TelemetryIngest
@@ -423,11 +451,40 @@ class TelemetryEventField(TelemetryField):
     required: bool
 
 
+class TelemetryLevelBy(_Model):
+    """Another level for some values of one enum field."""
+
+    field: str
+    levels: dict[str, str]
+
+
 class TelemetryServerEvent(_Model):
     name: str
     description: str
+    level: str
+    level_by: TelemetryLevelBy | None = None
     requires_user: bool
     fields: dict[str, TelemetryEventField]
+
+    @model_validator(mode="after")
+    def _check_level_by(self) -> Self:
+        if self.level_by is None:
+            return self
+        field = self.fields.get(self.level_by.field)
+        unknown = set(self.level_by.levels) - set((field and field.values) or [])
+        if unknown:
+            raise ValueError(
+                f"{self.name}: level_by needs an enum field with the values "
+                f"{sorted(unknown)}"
+            )
+        return self
+
+    def level_of(self, event_data: dict[str, Any]) -> str:
+        """The level of one event of this name."""
+        if self.level_by is None:
+            return self.level
+        value = event_data.get(self.level_by.field)
+        return self.level_by.levels.get(str(value), self.level)
 
 
 class TelemetryServerEvents(_Model):
@@ -457,6 +514,11 @@ class TelemetryConfig(_Model):
         for name in [*names, *field_names]:
             if not pattern.fullmatch(name):
                 raise ValueError(f"{name!r} does not match name_pattern")
+        for event in server.events:
+            by = event.level_by.levels.values() if event.level_by else ()
+            unknown = {event.level, *by} - set(self.contract.levels.names)
+            if unknown:
+                raise ValueError(f"{event.name}: unknown level {sorted(unknown)}")
         return self
 
     def find_server_event(self, name: str) -> TelemetryServerEvent | None:

@@ -1,33 +1,38 @@
 {
-  "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields. Server events have no state: the server has no screen.",
+  "description": "The closed list of events the server emits. An event is added here when the server code that emits it is written. Each event defines its own event_data fields and its level, from the levels of contract.json. level_by gives another level for some values of one enum field, such as error for a task that failed. Server events have no state: the server has no screen.",
   "events": [
     {
       "name": "user_registered",
       "description": "A new user was created by typing a name, and logged in. Not followed by user_logged_in.",
+      "level": "info",
       "requires_user": true,
       "fields": {}
     },
     {
       "name": "user_logged_in",
       "description": "An existing user logged in.",
+      "level": "info",
       "requires_user": true,
       "fields": {}
     },
     {
       "name": "user_logged_out",
       "description": "The user logged out.",
+      "level": "info",
       "requires_user": true,
       "fields": {}
     },
     {
       "name": "user_deleted",
       "description": "The user deleted their account, with their artifacts and Session Log. No artifact_deleted or session_log_deleted is sent for those. Events of a task that was still running can follow.",
+      "level": "warning",
       "requires_user": true,
       "fields": {}
     },
     {
       "name": "settings_changed",
       "description": "The user saved settings that differ from the ones before. event_data holds all settings before and after.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "theme_before": {
@@ -55,6 +60,7 @@
     {
       "name": "artifact_created",
       "description": "An artifact was saved for the first time.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "artifact_id": {
@@ -92,6 +98,7 @@
     {
       "name": "artifact_updated",
       "description": "An artifact's content was changed by hand, by a remake or by undo: changed and changes say how. Not sent when a save changes nothing, nor for an image a step media task put on a step, which step_media_finished tells.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "artifact_id": {
@@ -165,6 +172,7 @@
     {
       "name": "artifact_deleted",
       "description": "An artifact was deleted: by the user, or by undoing the remake that saved it as new.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "artifact_id": {
@@ -206,6 +214,7 @@
     {
       "name": "artifact_ai_access_changed",
       "description": "The user turned the AI permission of an artifact on or off. ai_can_read is the new value. Not sent when the value stays the same.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "artifact_id": {
@@ -229,6 +238,7 @@
     {
       "name": "create_requested",
       "description": "The user asked AI to create an artifact. The task starts.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -252,6 +262,13 @@
     {
       "name": "create_finished",
       "description": "A create task ended. On success, artifact_id is the new artifact.",
+      "level": "success",
+      "level_by": {
+        "field": "task_status",
+        "levels": {
+          "failed": "error"
+        }
+      },
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -304,6 +321,7 @@
     {
       "name": "remake_requested",
       "description": "The user asked AI to remake an open artifact. A task starts. Not sent when a remake of the same artifact is already running.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -332,6 +350,13 @@
     {
       "name": "remake_finished",
       "description": "A remake task ended. On success, the artifact was replaced, or a new artifact was saved and the remade one kept unchanged.",
+      "level": "success",
+      "level_by": {
+        "field": "task_status",
+        "levels": {
+          "failed": "error"
+        }
+      },
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -389,6 +414,7 @@
     {
       "name": "step_media_requested",
       "description": "The user asked AI to draw a step. A task starts. Not sent when one for the same step is already running.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -446,6 +472,13 @@
     {
       "name": "step_media_finished",
       "description": "A step media task ended. On success, the image is on the step; no artifact_updated is sent for it.",
+      "level": "success",
+      "level_by": {
+        "field": "task_status",
+        "levels": {
+          "failed": "error"
+        }
+      },
       "requires_user": true,
       "fields": {
         "task_id": {
@@ -512,6 +545,7 @@
     {
       "name": "session_logged",
       "description": "The user added an entry to the Session Log.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "session_log_id": {
@@ -530,6 +564,7 @@
     {
       "name": "session_log_updated",
       "description": "The user changed the text of a Session Log entry. Not sent when the text is the same.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "session_log_id": {
@@ -554,6 +589,7 @@
     {
       "name": "session_log_deleted",
       "description": "The user deleted a Session Log entry.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "session_log_id": {
@@ -566,6 +602,7 @@
     {
       "name": "speech_generated",
       "description": "The provider made new audio for a text to speech call, which it bills by character. Not sent for audio from the cache, which costs nothing, nor when the call failed: what the coach said is in the client's player events.",
+      "level": "success",
       "requires_user": true,
       "fields": {
         "voice_id": {
@@ -583,6 +620,7 @@
     {
       "name": "feature_request_submitted",
       "description": "The user sent a feature request.",
+      "level": "info",
       "requires_user": true,
       "fields": {
         "feature_request_id": {
@@ -601,6 +639,7 @@
     {
       "name": "contact_message_submitted",
       "description": "Someone sent a contact message. Also allowed before login, with no user_id then.",
+      "level": "info",
       "requires_user": false,
       "fields": {
         "contact_message_id": {

@@ -24,7 +24,7 @@ This repo is the DB and API service. It has no frontend: the website and the ana
     - `api.json`. Version check headers, exempt paths and the answers to clients that fail it.
     - `web_tools.json`. Host and port of the local pages in `web_tools/`.
     - `analytics_change_feed.json`. The change feed analytics reads: the analytics entities and their fields, the key header and secret, page sizes, retention of changes, error answers.
-  - `telemetry/`. The telemetry format and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
+  - `telemetry/`. The telemetry format, the levels of events with their colors, and the server's events, read as one config. Clients keep their own screens and events in their own repos. `integration_docs/TELEMETRY.md` is generated from it.
     - `contract.json`. Rules, emitters, envelope, request headers, the format of client events, ingest limits. Accepted events are stored in the DB.
     - `client_system.json`. Optional fields describing the client's device, OS and browser.
     - `server_events.json`. The closed list of server events, each with its own `event_data` fields. An event is added with the server code that emits it.

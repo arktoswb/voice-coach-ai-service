@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Iterator
 from datetime import timedelta
@@ -532,6 +533,34 @@ def test_telemetry_events_are_kept_only_in_the_feed_by_event_id(
     )
     service.prune(db, keyed, later)
     assert store.read() == [], "pruned from the feed, the events are gone"
+
+
+def test_migration_gives_waiting_events_a_level(config: AppConfig) -> None:
+    events: list[dict[str, Any]] = [
+        {"event": "clicked", "event_data": {}},
+        {"event": "artifact_created", "event_data": None},
+        {"event": "remake_finished", "event_data": {"task_status": "succeeded"}},
+        {"event": "remake_finished", "event_data": {"task_status": "failed"}},
+        {"event": "clicked", "event_data": {}, "level": "warning"},
+    ]
+    engine = make_engine(config.database.resolved_url)
+    alembic = alembic_config()
+    with migration_connection(engine) as connection:
+        alembic.attributes["connection"] = connection
+        command.upgrade(alembic, "0011")
+        for event in events:
+            connection.exec_driver_sql(
+                "INSERT INTO analytics_changes (created_at, entity, entity_id, "
+                "operation, payload) VALUES ('2026-12-02 00:00:00', "
+                "'telemetry_events', 'e', 'telemetry_event', ?)",
+                (json.dumps(event),),
+            )
+    upgrade(engine)
+    with make_session_factory(engine)() as db:
+        found = [service.payload_of(change) for change in _changes(db)]
+    engine.dispose()
+    levels = ["debug", "info", "success", "error", "warning"]
+    assert found == [{**e, "level": v} for e, v in zip(events, levels, strict=True)]
 
 
 def test_an_event_id_repeated_in_a_batch_keeps_the_first(

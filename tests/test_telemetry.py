@@ -48,6 +48,7 @@ TEST_SERVER_EVENTS: list[dict[str, Any]] = [
             "step_count": _field("integer"),
             "task_id": _field("string", required=False),
         },
+        "level_by": {"field": "origin", "levels": {"ai": "success"}},
     },
     {
         "name": "artifact_deleted",
@@ -60,7 +61,9 @@ TEST_SERVER_EVENTS: list[dict[str, Any]] = [
         "fields": {"message": _field("string", max_length=10000)},
     },
 ]
-TEST_SERVER_EVENTS = [{**e, "description": "Test."} for e in TEST_SERVER_EVENTS]
+TEST_SERVER_EVENTS = [
+    {"description": "Test.", "level": "info", **e} for e in TEST_SERVER_EVENTS
+]
 
 
 @pytest.fixture
@@ -124,6 +127,23 @@ def test_valid_event_is_stored_with_server_fields(
     assert record.client_version == "web 1.2.3"
     assert record.api_version == current_version
     assert record.event_data == event["event_data"]
+
+
+def test_client_event_keeps_its_level_or_gets_the_default(
+    client: TestClient,
+    headers: dict[str, str],
+    config: AppConfig,
+    telemetry_store: TelemetryStore,
+) -> None:
+    levels = config.telemetry.contract.levels
+    sent = [_event(level=name) for name in levels.names]
+    assert _send(client, headers, *sent, _event()).status_code == 200
+    found = [record.level for record in telemetry_store.read()]
+    assert found == [*levels.names, levels.default]
+    response = _send(client, headers, _event(level="loud"))
+    assert response.status_code == 422
+    [rejected] = response.json()["rejected"]
+    assert "level must be one of" in rejected["errors"][0]
 
 
 def test_client_defines_its_own_events_and_screens(
@@ -426,6 +446,16 @@ def test_server_event_with_event_data_is_stored(
     assert record.event_data == data
 
 
+def test_server_event_level_follows_the_catalog_and_the_outcome(
+    server_client: TestClient, headers: dict[str, str], telemetry_store: TelemetryStore
+) -> None:
+    for origin in ("manual", "ai"):
+        data = {"artifact_id": "a1", "origin": origin, "step_count": 4}
+        body = {"event": "artifact_created", "event_data": data}
+        server_client.post("/emit", json=body, headers=headers)
+    assert [r.level for r in telemetry_store.read()] == ["info", "success"]
+
+
 @pytest.mark.parametrize(
     ("body", "error"),
     [
@@ -564,6 +594,22 @@ def test_server_event_in_config_loads(configs_copy: Path) -> None:
         (SERVER, _add(fields={"Bad Field": _field("string")})),
         (SERVER, _add(fields={"note": _reserved})),
         (SERVER, _add(state_before=None)),
+        (SERVER, _add(name="example_event", level="loud")),
+        (
+            SERVER,
+            _add(
+                name="example_event",
+                level_by={"field": "origin", "levels": {"ai": "loud"}},
+            ),
+        ),
+        (
+            SERVER,
+            _add(
+                name="example_event",
+                level_by={"field": "origin", "levels": {"robot": "info"}},
+            ),
+        ),
+        ("contract.json", lambda d: d["levels"].update(default="loud")),
         (SERVER, _add(fields={"x": _field("enum")})),
         (SERVER, _add(fields={"x": _field("integer", max_length=5)})),
         ("contract.json", lambda d: d["emitters"][1].update(is_client=False)),
@@ -578,6 +624,10 @@ def test_server_event_in_config_loads(configs_copy: Path) -> None:
         "bad-field-name",
         "field-without-required",
         "state-on-server-event",
+        "unknown-level",
+        "unknown-level-by-value",
+        "level-by-unknown-value",
+        "unknown-default-level",
         "enum-without-values",
         "max-length-on-integer",
         "two-servers",

@@ -9,6 +9,7 @@ from app.core.config import (
     FromClient,
     TelemetryConfig,
     TelemetryField,
+    TelemetryServerEvent,
     load_config,
 )
 
@@ -29,6 +30,16 @@ def _field(name: str, field: TelemetryField) -> str:
     return f"- `{name}` ({kind}). {field.description}"
 
 
+def _level(event: TelemetryServerEvent) -> str:
+    text = f"`{event.level}`"
+    if by := event.level_by:
+        text += "".join(
+            f", or `{level}` when `{by.field}` is `{value}`"
+            for value, level in by.levels.items()
+        )
+    return text
+
+
 def _fields(fields: dict[str, TelemetryField]) -> list[str]:
     return [_field(n, f) for n, f in fields.items()] or ["No fields."]
 
@@ -41,6 +52,14 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
 
     lines += ["", "## Emitters", ""]
     lines += [f"- `{e.name}`: {e.description}" for e in contract.emitters]
+
+    levels = contract.levels
+    lines += ["", "## Levels", "", levels.description, ""]
+    lines += [
+        f"- `{v.name}` ({v.color}). {v.description}"
+        + (" The default." if v.name == levels.default else "")
+        for v in levels.levels
+    ]
 
     sent = {
         FromClient.REQUIRED: "a client must send it, not null",
@@ -106,6 +125,7 @@ def render_catalog(telemetry: TelemetryConfig) -> str:
     for event in telemetry.server_events.events:
         lines += [f"### `{event.name}`", "", event.description, ""]
         needs = "required" if event.requires_user else "may be null"
+        lines.append(f"- `level`: {_level(event)}")
         lines.append(f"- `user_id`: {needs}")
         lines.append("- `event_data`:")
         for name, field in event.fields.items():
