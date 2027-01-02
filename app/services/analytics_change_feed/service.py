@@ -238,17 +238,27 @@ def snapshot_start(db: Session, config: AppConfig) -> SnapshotStart:
 
 
 def snapshot_page(
-    db: Session, config: AppConfig, entity: str, after_id: int, limit: int | None
+    db: Session,
+    config: AppConfig,
+    entity: str,
+    after_id: int,
+    limit: int | None,
+    user_id: int | None = None,
 ) -> SnapshotPage:
     """The entity as it is now: its rows with ids after after_id, by id, each
-    with its id and payload as changes give them."""
+    with its id and payload as changes give them. With user_id, only that
+    user's rows, for an entity whose fields have user_id."""
     size = _page_size(config, limit)
     found = config.analytics_change_feed.entities.get(entity)
     mapper = mapper_of(found.table) if found else None
-    if mapper is None:
+    if found is None or mapper is None:
         raise ApiError(config.analytics_change_feed.answers.entity_unknown)
     key = mapper.primary_key[0]
     query = select(mapper).where(key > after_id).order_by(key).limit(size + 1)
+    if user_id is not None:
+        if "user_id" not in found.fields:
+            raise ApiError(config.analytics_change_feed.answers.entity_has_no_user)
+        query = query.where(mapper.columns["user_id"] == user_id)
     rows = list(db.scalars(query))
     has_more = len(rows) > size
     page = rows[:size]

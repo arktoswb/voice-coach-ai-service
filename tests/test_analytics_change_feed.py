@@ -608,3 +608,54 @@ def test_rows_from_before_the_feed_send_a_new_reader_to_the_snapshot(
         users.register(db, config, "Ben")
         assert [c.sequence for c in service.read(db, config, 1, None).changes] == [2]
     engine.dispose()
+
+
+def test_a_snapshot_of_one_user_pages_over_only_their_rows(
+    feed_client: TestClient, feed_headers: dict[str, str], headers: dict[str, str]
+) -> None:
+    anna = _register(feed_client, headers, "Anna")
+    ben = _register(feed_client, headers, "Ben")
+    # Interleaved, so a page limited before the filter would come out short.
+    texts: dict[int, list[str]] = {anna: [], ben: []}
+    for number in range(3):
+        for user_id in (ben, anna):
+            text = f"user {user_id} entry {number}"
+            auth = {**headers, "Authorization": f"Bearer {user_id}"}
+            response = feed_client.post(
+                "/session-log", json={"text": text}, headers=auth
+            )
+            assert response.status_code == 201, response.text
+            texts[user_id].append(text)
+
+    def page(user_id: int, after_id: int = 0) -> dict[str, Any]:
+        response = feed_client.get(
+            "/analytics/snapshot/session_logs",
+            params={"user_id": user_id, "after_id": after_id, "limit": 2},
+            headers=feed_headers,
+        )
+        assert response.status_code == 200, response.text
+        body: dict[str, Any] = response.json()
+        return body
+
+    first = page(anna)
+    assert [r["payload"]["text"] for r in first["rows"]] == texts[anna][:2]
+    assert first["has_more"]
+    second = page(anna, first["next_after_id"])
+    assert [r["payload"]["text"] for r in second["rows"]] == texts[anna][2:]
+    assert not second["has_more"]
+
+    auth = {**headers, "Authorization": f"Bearer {anna}"}
+    assert feed_client.delete("/users/me", headers=auth).status_code == 204
+    gone = page(anna)
+    assert gone["rows"] == [] and not gone["has_more"]
+    assert len(page(ben)["rows"]) == 2
+
+
+def test_a_snapshot_by_user_needs_user_id_in_the_entitys_fields(
+    feed_client: TestClient, keyed: AppConfig, db: Session
+) -> None:
+    config = _with_artifact_fields(keyed, ["created_at"])
+    with pytest.raises(ApiError) as error:
+        service.snapshot_page(db, config, "artifacts", 0, None, user_id=1)
+    answers = config.analytics_change_feed.answers
+    assert error.value.answer == answers.entity_has_no_user

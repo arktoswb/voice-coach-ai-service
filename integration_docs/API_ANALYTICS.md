@@ -225,6 +225,7 @@ Query:
 
 - `after_id` (optional, default `0`): the last id of the previous page.
 - `limit` (optional): the most rows in the answer. Default and maximum in `page` of the config.
+- `user_id` (optional, since API 0.2.0): only this user's rows, for an entity that has `user_id` in its fields, such as `artifacts` and `session_logs`. Paging is the same. A user with no rows, or a deleted one, gets an empty page.
 
 ```http
 GET /analytics/snapshot/users?after_id=0&limit=2
@@ -242,12 +243,19 @@ GET /analytics/snapshot/users?after_id=0&limit=2
 }
 ```
 
-Each row is an entity as it is now, with its payload as changes give it. Rows come by id. Read the next page with `after_id` set to `next_after_id` while `has_more`.
+Each row is an entity as it is now, with its payload as changes give it. Rows come by id. Read the next page with `after_id` set to `next_after_id` while `has_more`, and the same `user_id` when one is given.
+
+One user's rows are for showing that user's content on demand, such as in a session replay, without storing it in analytics:
+
+```http
+GET /analytics/snapshot/artifacts?user_id=3
+```
 
 Errors:
 
 - Unknown entity: `404`, code `change_feed_entity_unknown`.
 - `limit` below 1 or over the maximum: `422`, code `change_feed_page_size_invalid`.
+- `user_id` given for an entity without `user_id` in its fields, such as `users`: `422`, code `change_feed_entity_has_no_user`.
 
 ## Changing entities
 

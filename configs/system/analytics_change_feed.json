@@ -125,6 +125,11 @@
       "status": 404,
       "code": "change_feed_entity_unknown",
       "message": "No entity of this name. GET /analytics/snapshot lists them."
+    },
+    "entity_has_no_user": {
+      "status": 422,
+      "code": "change_feed_entity_has_no_user",
+      "message": "Rows of this entity do not belong to a user. Read it without user_id."
     }
   }
 }

@@ -220,6 +220,28 @@ def run(client: httpx2.Client, config: AppConfig) -> None:
         "server telemetry events are in the feed",
     )
 
+    for entity, entity_id in [("artifacts", artifact_id), ("session_logs", session_id)]:
+        response = client.get(
+            f"/analytics/snapshot/{entity}",
+            params={"user_id": user_id},
+            headers=feed_headers,
+        )
+        _check(
+            response.status_code == 200
+            and [r["entity_id"] for r in response.json()["rows"]] == [str(entity_id)],
+            f"the {entity} snapshot of one user has only that user's rows",
+            response,
+        )
+    response = client.get(
+        "/analytics/snapshot/users", params={"user_id": user_id}, headers=feed_headers
+    )
+    _check(
+        response.status_code == answers.entity_has_no_user.status
+        and _code(response) == answers.entity_has_no_user.code,
+        "user_id is refused for an entity that has no user",
+        response,
+    )
+
     response = client.delete(f"/artifacts/{artifact_id}", headers=auth)
     _check(response.status_code == 204, "delete the artifact", response)
     response = client.delete(f"/session-log/{session_id}", headers=auth)

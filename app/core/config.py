@@ -246,6 +246,7 @@ class AnalyticsChangeFeedAnswers(_Model):
     sequence_ahead: ErrorAnswer
     page_size_invalid: ErrorAnswer
     entity_unknown: ErrorAnswer
+    entity_has_no_user: ErrorAnswer
 
 
 class AnalyticsChangeFeedEntity(_Model):
